@@ -442,6 +442,8 @@ export class ChatsPageComponent implements OnInit {
         if (this.selectedChatId() !== chatId) return;
         this.selectedContact.set(this.toChatContact(conversation));
         this.loadThread(chatId);
+        this.loadControl(chatId);
+        this.loadAgentHandoffs(chatId);
       },
       error: () => {
         if (this.selectedChatId() === chatId) this.selectedChatId.set(null);

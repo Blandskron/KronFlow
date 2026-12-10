@@ -94,6 +94,8 @@ services:
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
       DATABASE_GRANT_ROLE: ${OPERATIONAL_DATABASE_GRANT_ROLE:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/2}
+      # Revocation markers live where auth writes them (same expression as the auth service).
+      JWT_REVOCATION_REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-${REDIS_URL:-redis://redis:6379/0}}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-kronflow}
       JWT_ISSUER: ${JWT_ISSUER:-kronflow-auth}
       JWT_LEGACY_ISSUERS: ${JWT_LEGACY_ISSUERS-flowkron-auth-service}
@@ -142,6 +144,8 @@ services:
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
       DATABASE_GRANT_ROLE: ${OPERATIONAL_DATABASE_GRANT_ROLE:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/2}
+      # Revocation markers live where auth writes them (same expression as the auth service).
+      JWT_REVOCATION_REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-${REDIS_URL:-redis://redis:6379/0}}
       MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail-service:8000}
       MAIL_INTERNAL_API_KEY: ${MAIL_INTERNAL_API_KEY:-}
       MAIL_SENDER_KEY: ${MAIL_SENDER_KEY:-kronflow}
@@ -169,6 +173,8 @@ services:
       dockerfile: Dockerfile
     environment:
       PERSISTENCE_MODE: ${AGENT_CORE_PERSISTENCE_MODE:-operational}
+      # agent-core only uses Redis to read auth's JWT revocation markers (PRV-007).
+      REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-${REDIS_URL:-redis://redis:6379/0}}
       ALLOW_LOCAL_DB_BOOTSTRAP: ${AGENT_CORE_ALLOW_LOCAL_DB_BOOTSTRAP:-false}
       OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
       KRONFLOW_SETTINGS_DIR: /run/kronflow

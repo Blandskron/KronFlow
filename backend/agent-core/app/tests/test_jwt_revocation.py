@@ -49,3 +49,14 @@ def test_agent_core_accepts_current_then_legacy_issuer_and_audience():
     # Disabling the transition window leaves only the current values.
     assert accepted_claim_values("kronflow-auth", []) == ["kronflow-auth"]
     assert accepted_claim_values("kronflow-auth", ["kronflow-auth", ""]) == ["kronflow-auth"]
+
+
+def test_redis_client_library_is_a_runtime_dependency():
+    # Without it security.redis is None and every revocation check silently passes (PRV-007).
+    from pathlib import Path
+
+    from app.core import security
+
+    assert security.redis is not None
+    requirements = (Path(__file__).resolve().parents[2] / "requirements.txt").read_text(encoding="utf-8")
+    assert any(line.startswith("redis") for line in requirements.splitlines())

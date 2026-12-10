@@ -65,6 +65,17 @@ Fecha: 2026-12-10. Todos los resultados provienen de ejecuciones reales en esta 
 
 La suite final ejercitó **48 de 240 operaciones** por HTTP/WebSocket, con códigos 101, 200, 201, 202, 400, 401, 403, 404, 409, 422 y 429. La mayoría de los módulos prueba la lógica llamando a los servicios directamente, por lo que esta cifra no mide la cobertura funcional total; [ENDPOINTS.md](ENDPOINTS.md) indica por fila qué rutas tienen prueba HTTP.
 
+## Revocación JWT entre servicios (posterior al primer push)
+
+CI falló en `compose-startup (demo, compose.demo.yaml)` sobre el commit de `auth`: tras suspender y reactivar el workspace, `operational` rechazaba con 401 un token que el smoke esperaba válido. La investigación en la pila local mostró que el fallo de fondo era el contrario: los servicios no veían la revocación (`operational` leía otra base Redis y `agent-core` no tenía cliente Redis). Corregido (OPS-P0-02) y verificado:
+
+| Verificación | Resultado |
+| --- | --- |
+| `compose.demo.yaml` sin `.env` (igual que CI) + `smoke.py` | OK: token previo a la suspensión → 401 en `auth`, `operational` y `agent-core`; login durante la suspensión sin workspace → 401 en servicios; reactivación y nuevo login → 2xx |
+| `compose.yaml` sin `.env` + `smoke.py --standard` | OK |
+| `operational`: módulos con revocación/Redis (5) | 34 pruebas OK (incluye la nueva `RevocationRedisTests`) |
+| `agent-core` | 66 passed (incluye la prueba que exige el paquete `redis`) |
+
 ## Errores detectados durante el trabajo y su corrección
 
 | Error | Causa | Corrección |

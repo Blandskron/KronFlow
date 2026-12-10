@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import subprocess
+import time
 from http.cookiejar import CookieJar
 from urllib.parse import unquote_plus, urlencode
 from urllib.error import HTTPError
@@ -159,10 +160,22 @@ def main(project, standard=False):
     assert contact["id"]
     tenant = f"{auth}/api/v1/tenants/{session['tenant_id']}"
     assert fetch(tenant + "/suspend/", {}, headers)["status"] == "suspended"
-    expect_rejected(403, operational + "/api/v1/leads", headers=headers)
-    expect_rejected(403, agent + "/api/v1/context/documents", headers=headers)
+    # Suspension revokes every token already issued for the workspace, in all services.
+    expect_rejected(401, auth + "/api/v1/auth/me/", headers=headers)
+    expect_rejected(401, operational + "/api/v1/leads", headers=headers)
+    expect_rejected(401, agent + "/api/v1/context/documents", headers=headers)
+    time.sleep(1.1)  # revocation epochs cover tokens issued in the same second
+    login = {"email": "admin@example.com", "password": password}
+    suspended = fetch(auth + "/api/v1/auth/login/", login)
+    assert suspended["tenant_id"] is None, "A suspended workspace must not be selected at sign in."
+    headers["Authorization"] = f"Bearer {suspended['access']}"
+    expect_rejected(401, operational + "/api/v1/leads", headers=headers)
+    expect_rejected(401, agent + "/api/v1/context/documents", headers=headers)
     assert fetch(tenant + "/activate/", {}, headers)["status"] == "active"
+    session = fetch(auth + "/api/v1/auth/login/", login)
+    headers = {"Authorization": f"Bearer {session['access']}", "X-Tenant-ID": str(session["tenant_id"])}
     assert isinstance(fetch(operational + "/api/v1/leads", headers=headers), dict)
+    fetch(agent + "/api/v1/context/documents", headers=headers)  # raises unless 2xx
     print("Verified landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection and workspace suspension/reactivation.")
 
 

@@ -55,6 +55,7 @@ En Compose el servicio se llama `operational` (alias de red `kronflow-operationa
 | `CORS_ALLOWED_ORIGINS` | Origenes web permitidos |
 | `OPERATIONAL_PORT` | Puerto host de Compose; no lo lee FastAPI |
 | `ATTACHMENT_STORAGE_DIR` | Directorio de adjuntos privados. La imagen usa `/var/lib/kronflow/attachments` (volumen `kronflow-operational-attachments`, compartido con el worker porque los barridos de retención y borrado eliminan esos archivos) |
+| `JWT_REVOCATION_REDIS_URL` | Redis donde `auth` escribe los marcadores de revocación de JWT (por defecto, `REDIS_URL`; en Compose, el Redis de `auth`) |
 | `PUBLIC_FORM_RATE_LIMIT_PER_MINUTE` | Envíos anónimos por formulario e IP por minuto (por defecto `10`; Redis si `REDIS_URL` está definido) |
 
 Settings adicionales disponibles en `.env.example` y `app/core/config.py`: `APP_NAME`, `ENVIRONMENT`, `DEBUG`, `DATABASE_SCHEMA`, `DATABASE_GRANT_ROLE`, `JWT_ALGORITHM`, `JWT_AUDIENCE`, `JWT_ISSUER`, `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE`, `TENANT_MIGRATION_VERSION` e `INGEST_RATE_LIMIT_PER_MINUTE`.

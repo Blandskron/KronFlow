@@ -14,7 +14,7 @@ Servicio maduro y bien aislado (schema por tenant, RBAC en todas las rutas JWT, 
 | Endpoints analizados | 240 |
 | Endpoints ejercitados por pruebas HTTP/WS | 48 (el resto, con pruebas de servicio o sin prueba; ver ENDPOINTS.md) |
 | Endpoints corregidos | 16 específicos + 3 cambios transversales a todas las rutas (500 controlado, cabeceras de error, IDs de correlación) |
-| Vulnerabilidades / riesgos corregidos | OPS-P0-01, OPS-P1-02, P1-05, P1-07, P1-08, P2-03, P2-05 (y CORS del webchat sin credenciales) |
+| Vulnerabilidades / riesgos corregidos | OPS-P0-01, OPS-P0-02 (revocación JWT entre servicios), OPS-P1-02, P1-05, P1-07, P1-08, P2-03, P2-05 (y CORS del webchat sin credenciales) |
 | Microservicios relacionados | `auth`, `agent-core`, `baileys-services`, `mail-service`, `frontend/app` |
 | Microservicios modificados | `agent-core` (URL por defecto, fixture), `auth` (docstrings, cadena de prueba), `baileys-services` (URL por defecto), Compose |
 | Componentes del frontend modificados | `workflows-page.component.ts`, nuevo `domains/leads/domain/workflow-error.ts` (+ spec) |

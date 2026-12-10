@@ -271,6 +271,29 @@ class PublicFormRateLimitTests(unittest.TestCase):
         self.assertEqual(blocked.json()["error_code"], "OPERATIONAL_429_FORM_SUBMISSION_RATE_LIMIT_EXCEEDED")
 
 
+class RevocationRedisTests(unittest.TestCase):
+    """OPS-P0-02: revocation markers were read from operational's own Redis DB, not auth's."""
+
+    def test_revocation_reads_the_dedicated_url_and_falls_back_to_redis_url(self):
+        from app.core import security
+        from app.core.config import Settings
+
+        class Recorder:
+            def mget(self, keys):
+                return [None] * len(keys)
+
+        claims = {"jti": "j", "user_id": "1", "tenant_id": "2", "iat": 1}
+        cases = [
+            (Settings(redis_url="redis://redis:6379/2", jwt_revocation_redis_url="redis://redis:6379/0"), "redis://redis:6379/0"),
+            (Settings(redis_url="redis://redis:6379/2", jwt_revocation_redis_url=""), "redis://redis:6379/2"),
+        ]
+        for settings, expected in cases:
+            with self.subTest(expected=expected), \
+                 patch.object(security, "_get_revocation_redis", return_value=Recorder()) as get_client:
+                self.assertFalse(security.is_jwt_revoked(claims, settings))
+                get_client.assert_called_once_with(expected)
+
+
 class WorkflowPublishErrorTests(PostgresCase):
     """OPS-P1-03 end to end: publishing an invalid draft returned a Python repr as ``detail``."""
 

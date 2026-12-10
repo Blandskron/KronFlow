@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     tenant_migration_version: str = "tenant_schema_v22"
     ingest_rate_limit_per_minute: int = 120
     redis_url: str = ""
+    # Redis where auth writes JWT revocation markers (PRV-007). Empty: use redis_url.
+    jwt_revocation_redis_url: str = ""
     app_encryption_keys: str = ""
     app_blind_index_key: str = ""
     attachment_storage_dir: str = ""

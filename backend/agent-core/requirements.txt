@@ -7,3 +7,4 @@ cryptography==50.0.2
 python-multipart==0.0.33
 httpx==0.28.1
 psycopg[binary]==3.2.3
+redis>=5.0,<6.0

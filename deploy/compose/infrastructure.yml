@@ -2,19 +2,20 @@ services:
   postgres:
     image: postgres:18
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-flowkron_auth}
-      POSTGRES_USER: ${POSTGRES_USER:-flowkron_admin}
-      POSTGRES_PASSWORD_FILE: /run/flowkron/password
+      # Role, database and password are resolved once by `init` and persisted in the config volume.
+      POSTGRES_DB_FILE: /run/kronflow/database
+      POSTGRES_USER_FILE: /run/kronflow/user
+      POSTGRES_PASSWORD_FILE: /run/kronflow/password
     ports:
-      - "${FLOWKRON_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-15432}:5432"
+      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-15432}:5432"
     volumes:
       - kronflow-postgres-18-cluster:/var/lib/postgresql
-      - kronflow-postgres-config:/run/flowkron:ro
+      - kronflow-postgres-config:/run/kronflow:ro
     depends_on:
       init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$(cat /run/kronflow/user)\" -d \"$$(cat /run/kronflow/database)\""]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -22,12 +23,14 @@ services:
     networks:
       kronflow-network:
         aliases:
+          - kronflow-postgres
+          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-postgres
 
   redis:
     image: redis:7
     ports:
-      - "${FLOWKRON_BIND_HOST:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
+      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     volumes:
       - kronflow-redis-data:/data
     healthcheck:
@@ -39,6 +42,8 @@ services:
     networks:
       kronflow-network:
         aliases:
+          - kronflow-redis
+          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-redis
 
 volumes:

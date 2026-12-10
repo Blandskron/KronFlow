@@ -452,7 +452,7 @@ def _attachment_to_dict(att: PrivateAttachment) -> dict:
 def _lock_calendar_resource(db: Session, schema_name: str, resource_key: str) -> None:
     db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"flowkron-cal:{schema_name}:{resource_key}"},
+        {"key": f"kronflow-cal:{schema_name}:{resource_key}"},
     )
 
 

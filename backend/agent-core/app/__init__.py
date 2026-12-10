@@ -1,1 +1,1 @@
-"""Flowkron Agent Core application package."""
+"""KronFlow Agent Core application package."""

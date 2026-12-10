@@ -66,13 +66,16 @@ def revoke_credential_endpoint(
 @router.post("/integrations/leads", response_model=LeadCaptureAcceptedOut, status_code=status.HTTP_202_ACCEPTED)
 def capture_integration_lead(
     payload: LeadCaptureIn,
-    x_flowkron_key: str | None = Header(default=None, alias="X-Flowkron-Key"),
+    x_kronflow_key: str | None = Header(default=None, alias="X-KronFlow-Key"),
+    x_legacy_key: str | None = Header(default=None, alias="X-Flowkron-Key", include_in_schema=False),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
 ):
+    # X-Flowkron-Key is the pre-rename alias kept for existing integrations.
+    x_kronflow_key = x_kronflow_key or x_legacy_key
     if not idempotency_key or not idempotency_key.strip():
         raise HTTPException(status_code=422, detail="Idempotency-Key header is required")
-    tenant, cred = authenticate_scoped_credential(db, x_flowkron_key, required_scope="leads:create")
+    tenant, cred = authenticate_scoped_credential(db, x_kronflow_key, required_scope="leads:create")
     return capture_lead(
         db,
         tenant,

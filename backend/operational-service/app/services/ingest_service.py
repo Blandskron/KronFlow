@@ -322,7 +322,7 @@ def save_consent(db: Session, tenant: TenantContext, payload: ConsentIn) -> dict
     marker = None
     if payload.external_message_id is not None:
         identity = json.dumps([payload.phone, payload.external_message_id], separators=(",", ":"))
-        marker = f"flowkron:consent:{sha256(identity.encode()).hexdigest()}"
+        marker = f"kronflow:consent:{sha256(identity.encode()).hexdigest()}"
         if _message_already_processed(db, marker):
             result = get_consent(db, tenant, payload.phone)
             db.commit()

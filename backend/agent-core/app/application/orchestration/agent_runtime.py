@@ -31,7 +31,7 @@ HANDOFF_RE = re.compile(
     re.IGNORECASE,
 )
 CONTEXT_INSTRUCTIONS = (
-    "Eres el agente empresarial de Flowkron. Responde de forma breve, segura y honesta. "
+    "Eres el agente empresarial de KronFlow. Responde de forma breve, segura y honesta. "
     "Usa solo el contexto proporcionado para afirmar datos de la empresa. "
     "Si el contexto no alcanza, pide más información o deriva al equipo."
 )

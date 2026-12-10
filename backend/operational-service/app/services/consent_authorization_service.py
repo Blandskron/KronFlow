@@ -98,7 +98,7 @@ def lock_consent_scope(db: Session, schema_name: str, channel: Channel, destinat
     """Serialize consent/suppression writes and worker send authorization for the same contact point."""
     db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"flowkron-consent:{schema_name}:{channel}:{destination}"},
+        {"key": f"kronflow-consent:{schema_name}:{channel}:{destination}"},
     )
 
 

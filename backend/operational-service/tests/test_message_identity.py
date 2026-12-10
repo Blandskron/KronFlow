@@ -1,6 +1,6 @@
 """FK-01 integration tests against an owned, disposable PostgreSQL cluster.
 
-Opt in with FLOWKRON_TEST_POSTGRES_BIN pointing to installed PostgreSQL binaries.
+Opt in with KRONFLOW_TEST_POSTGRES_BIN pointing to installed PostgreSQL binaries.
 Never reads DATABASE_URL or connects to an existing cluster. No extra dependency.
 """
 
@@ -42,14 +42,14 @@ class MessageInputTests(unittest.TestCase):
                 WhatsAppMessageIn(**(payload.model_dump() | changes))
 
 
-@unittest.skipUnless(os.getenv("FLOWKRON_TEST_POSTGRES_BIN"), "Set FLOWKRON_TEST_POSTGRES_BIN for disposable PostgreSQL tests")
+@unittest.skipUnless(os.getenv("KRONFLOW_TEST_POSTGRES_BIN"), "Set KRONFLOW_TEST_POSTGRES_BIN for disposable PostgreSQL tests")
 class PostgresCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory(prefix="flowkron-fk01-")
+        cls.temporary = tempfile.TemporaryDirectory(prefix="kronflow-fk01-")
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.root = Path(cls.temporary.name).resolve()
-        cls.bin = Path(os.environ["FLOWKRON_TEST_POSTGRES_BIN"]).resolve()
+        cls.bin = Path(os.environ["KRONFLOW_TEST_POSTGRES_BIN"]).resolve()
         cls.data = cls.root / "data"
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))

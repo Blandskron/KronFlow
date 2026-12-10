@@ -10,7 +10,7 @@ from app.core.tenant_resolver import TenantContext
 class ContractMetadataTests(unittest.TestCase):
     def request(self):
         request = Request({"type": "http", "method": "GET", "path": "/api/v1/conversations",
-                           "headers": [(b"x-tenant-id", b"999"), (b"x-flowkron-tenant", b"999")]})
+                           "headers": [(b"x-tenant-id", b"999"), (b"x-kronflow-tenant", b"999")]})
         request.state.request_id = "synthetic-request"
         request.state.correlation_id = "synthetic-correlation"
         return request

@@ -17,8 +17,16 @@ except ImportError:  # pragma: no cover
     redis = None
 
 logger = logging.getLogger(__name__)
-REVOCATION_KEY_PREFIX = "flowkron:jwt_revoked:"
+REVOCATION_KEY_PREFIX = "kronflow:jwt_revoked:"
+# Markers written by an IAM deployment that predates the KronFlow rename.
+LEGACY_REVOCATION_KEY_PREFIX = "flowkron:jwt_revoked:"
+REVOCATION_KEY_PREFIXES = (REVOCATION_KEY_PREFIX, LEGACY_REVOCATION_KEY_PREFIX)
 _REVOCATION_CLIENTS: dict[str, Any] = {}
+
+
+def accepted_claim_values(current: str, legacy: list[str]) -> list[str]:
+    """Configured issuer/audience first, then pre-rename values still accepted."""
+    return [current, *[value for value in legacy if value and value != current]]
 
 
 def _get_revocation_redis(redis_url: str):
@@ -53,14 +61,15 @@ def is_jwt_revoked(claims: dict[str, Any], settings: Settings, *, redis_client: 
         iat_val = 0.0
 
     keys: list[tuple[str, str]] = []
-    if jti:
-        keys.append(("exact", f"{REVOCATION_KEY_PREFIX}jti:{jti}"))
-    if session_id:
-        keys.append(("exact", f"{REVOCATION_KEY_PREFIX}session:{session_id}"))
-    if user_id:
-        keys.append(("epoch", f"{REVOCATION_KEY_PREFIX}user:{user_id}"))
-    if tenant_id:
-        keys.append(("epoch", f"{REVOCATION_KEY_PREFIX}tenant:{tenant_id}"))
+    for prefix in REVOCATION_KEY_PREFIXES:
+        if jti:
+            keys.append(("exact", f"{prefix}jti:{jti}"))
+        if session_id:
+            keys.append(("exact", f"{prefix}session:{session_id}"))
+        if user_id:
+            keys.append(("epoch", f"{prefix}user:{user_id}"))
+        if tenant_id:
+            keys.append(("epoch", f"{prefix}tenant:{tenant_id}"))
     if not keys:
         return False
 
@@ -158,8 +167,8 @@ def get_current_principal(
             token,
             public_key,
             algorithms=[settings.jwt_algorithm],
-            audience=settings.jwt_audience,
-            issuer=settings.jwt_issuer,
+            audience=accepted_claim_values(settings.jwt_audience, settings.jwt_legacy_audiences),
+            issuer=accepted_claim_values(settings.jwt_issuer, settings.jwt_legacy_issuers),
             options={"require": ["exp", "iat", "jti", "token_type", "user_id", "tenant_id"]},
         )
         if claims["token_type"] != "access":

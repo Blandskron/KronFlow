@@ -26,7 +26,7 @@ function tenantSession(id: string) {
 
 async function canConnect(id: string) {
   const response = await fetch(new URL("/api/v1/ingest/whatsapp/runtime-ready", operational), {
-    headers: { "X-Flowkron-Tenant": id, "X-Baileys-Token": token },
+    headers: { "X-KronFlow-Tenant": id, "X-Baileys-Token": token },
     redirect: "error",
     signal: AbortSignal.timeout(5000)
   });

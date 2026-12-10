@@ -2,7 +2,7 @@
 
 ## Objetivo del Documento
 
-Este documento define cómo debe comportarse el agente de Flowkron al atender clientes, cuándo puede responder automáticamente, cuándo debe pedir más información y cuándo debe derivar a un humano.
+Este documento define cómo debe comportarse el agente de KronFlow al atender clientes, cuándo puede responder automáticamente, cuándo debe pedir más información y cuándo debe derivar a un humano.
 
 ---
 

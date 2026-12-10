@@ -20,7 +20,7 @@ Use this skill whenever editing `frontend/app` (CRM) or `frontend/landing` (publ
 
 - **HTTP transport:** All API calls go through `HttpClient` and `auth.interceptor.ts` (adds `X-Correlation-ID`, `Authorization: Bearer`, `X-Tenant-ID`, and single 401 refresh retry).
 - **Envelopes:** Auth and Operational return `ApiResponse<T>` / `ApiError`; unwrap `data` inside `data-access` services, never leak raw envelopes into templates.
-- **Session storage:** Keep existing keys `flowkron.access_token`, `flowkron.refresh_token`, `flowkron.tenant_id`, and `theme`. Never inject untrusted HTML (`innerHTML` bypasses) to avoid XSS token exposure.
+- **Session storage:** Keep existing keys `kronflow.access_token`, `kronflow.refresh_token`, `kronflow.tenant_id`, and `theme`. Never inject untrusted HTML (`innerHTML` bypasses) to avoid XSS token exposure.
 - **No internal routes:** Frontends never call `/internal/*` and never pass `schema_name`.
 - **Landing CSRF:** `frontend/landing` submits contact messages to `POST /api/v1/contact/messages/` with Django CSRF cookie + `X-CSRFToken`.
 

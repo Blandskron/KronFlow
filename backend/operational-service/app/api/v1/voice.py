@@ -117,7 +117,11 @@ async def twilio_media_stream_websocket(
     call_id: int,
     db: Session = Depends(get_db),
 ):
-    api_key = websocket.query_params.get("api_key") or websocket.headers.get("x-flowkron-key")
+    api_key = (
+        websocket.query_params.get("api_key")
+        or websocket.headers.get("x-kronflow-key")
+        or websocket.headers.get("x-flowkron-key")  # pre-rename alias
+    )
     if not api_key:
         await websocket.close(code=4401, reason="Missing scoped credential")
         return

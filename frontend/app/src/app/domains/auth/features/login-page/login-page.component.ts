@@ -26,7 +26,7 @@ export class LoginComponent implements AfterViewInit {
   readonly signupEnabled = signal(true);
   readonly googleMfa = signal(false);
   readonly googleError = signal('');
-  readonly googleCode = this.fb.nonNullable.control('', [Validators.required, Validators.pattern('^[0-9]{6}$')]);
+  readonly googleCode = this.fb.nonNullable.control('', [Validators.required, Validators.pattern(/^\s*[A-Za-z0-9-]{6,16}\s*$/)]);
 
   readonly landingUrl = environment.landingUrl;
   showPassword = false;
@@ -84,7 +84,7 @@ export class LoginComponent implements AfterViewInit {
 
   confirmGoogleMfa(): void {
     if (this.googleChallenge && this.googleCode.valid) {
-      this.submitGoogle({ ...this.googleChallenge, mfa_code: this.googleCode.value });
+      this.submitGoogle({ ...this.googleChallenge, mfa_code: this.googleCode.value.trim() });
     }
   }
 

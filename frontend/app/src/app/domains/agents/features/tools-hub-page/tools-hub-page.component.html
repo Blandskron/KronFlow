@@ -347,7 +347,7 @@
             </button>
           </div>
           <p class="desc muted">
-            Expone el catálogo gobernado vía JSON-RPC 2.0 autenticando con JWT (`crm.manage`) o claves `X-Flowkron-Key` con alcances `mcp:read` / `mcp:invoke`.
+            Expone el catálogo gobernado vía JSON-RPC 2.0 autenticando con JWT (`crm.manage`) o claves `X-KronFlow-Key` con alcances `mcp:read` / `mcp:invoke`.
           </p>
           @if (mcpToolsOutput(); as mcpRes) {
             <pre class="result-pre">{{ mcpRes | json }}</pre>

@@ -26,3 +26,26 @@ def test_agent_core_jwt_revocation_checks_jti_session_user_tenant_and_fallback()
     assert not is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{REVOCATION_KEY_PREFIX}user:12": "1999"}))
     assert is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{REVOCATION_KEY_PREFIX}tenant:5": "2010"}))
     assert not is_jwt_revoked(claims, settings, redis_client=_FakeRedis(fail=True))
+
+
+def test_agent_core_honours_pre_rename_revocation_markers():
+    from app.core.security import LEGACY_REVOCATION_KEY_PREFIX
+
+    settings = Settings(_env_file=None, redis_url="")
+    claims = {"jti": "ag-jti-2", "user_id": "12", "iat": 2000}
+    assert LEGACY_REVOCATION_KEY_PREFIX == "flowkron:jwt_revoked:"
+    assert is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{LEGACY_REVOCATION_KEY_PREFIX}jti:ag-jti-2": "1"}))
+    assert is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{LEGACY_REVOCATION_KEY_PREFIX}user:12": "2000"}))
+
+
+def test_agent_core_accepts_current_then_legacy_issuer_and_audience():
+    from app.core.security import accepted_claim_values
+
+    settings = Settings(_env_file=None)
+    assert settings.jwt_issuer == "kronflow-auth"
+    assert settings.jwt_audience == "kronflow"
+    assert accepted_claim_values(settings.jwt_issuer, settings.jwt_legacy_issuers) == ["kronflow-auth", "flowkron-auth-service"]
+    assert accepted_claim_values(settings.jwt_audience, settings.jwt_legacy_audiences) == ["kronflow", "flowkron"]
+    # Disabling the transition window leaves only the current values.
+    assert accepted_claim_values("kronflow-auth", []) == ["kronflow-auth"]
+    assert accepted_claim_values("kronflow-auth", ["kronflow-auth", ""]) == ["kronflow-auth"]

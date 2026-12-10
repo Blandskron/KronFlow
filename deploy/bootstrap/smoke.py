@@ -56,12 +56,12 @@ def main(project, standard=False):
     if standard:
         compose = ["docker", "compose", "-p", project]
         check = "from django.contrib.auth import get_user_model; assert not get_user_model().objects.filter(is_superuser=True).exists()"
-        subprocess.run(compose + ["exec", "-T", "auth-service", "python", "manage.py", "shell", "-c", check], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(compose + ["exec", "-T", "auth", "python", "manage.py", "shell", "-c", check], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         email = f"smoke-{secrets.token_hex(5)}@example.com"
         password = f"Synthetic-{secrets.token_urlsafe(24)}"
         assert fetch(auth + "/api/v1/auth/signup/", {"email": email})["accepted"]
         # Console mail in this disposable instance only. Never print tokens or logs.
-        mail = subprocess.check_output(compose + ["logs", "--no-color", "--tail", "80", "auth-service"], text=True, encoding="utf-8", errors="replace")
+        mail = subprocess.check_output(compose + ["logs", "--no-color", "--tail", "80", "auth"], text=True, encoding="utf-8", errors="replace")
         match = re.search(r"/registrarse#token=([^\s]+)", mail)
         assert match, "No test verification mail was emitted"
         assert fetch(auth + "/api/v1/auth/signup/complete/", {"token": unquote_plus(match.group(1)), "password": password})["created"]
@@ -78,9 +78,9 @@ def main(project, standard=False):
     password = subprocess.check_output(
         compose
         + [
-            "auth-service",
+            "auth",
             "cat",
-            "/run/flowkron/bootstrap_admin_password",
+            "/run/kronflow/bootstrap_admin_password",
         ],
         text=True,
     ).strip()

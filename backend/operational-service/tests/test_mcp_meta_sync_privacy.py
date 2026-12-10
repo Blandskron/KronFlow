@@ -112,7 +112,7 @@ class McpMetaSyncPrivacyTests(PostgresCase):
         client = TestClient(app)
         init_res = client.post(
             "/api/v1/mcp",
-            headers={"X-Flowkron-Key": read_cred["api_key"]},
+            headers={"X-KronFlow-Key": read_cred["api_key"]},
             json={"jsonrpc": "2.0", "id": "1", "method": "initialize", "params": {}},
         )
         self.assertEqual(init_res.status_code, 200)
@@ -120,7 +120,7 @@ class McpMetaSyncPrivacyTests(PostgresCase):
 
         list_res = client.post(
             "/api/v1/mcp",
-            headers={"X-Flowkron-Key": read_cred["api_key"]},
+            headers={"X-KronFlow-Key": read_cred["api_key"]},
             json={"jsonrpc": "2.0", "id": "2", "method": "tools/list", "params": {}},
         )
         self.assertEqual(list_res.status_code, 200)
@@ -130,7 +130,7 @@ class McpMetaSyncPrivacyTests(PostgresCase):
         # Read-only credential cannot invoke tools/call.
         forbidden = client.post(
             "/api/v1/mcp",
-            headers={"X-Flowkron-Key": read_cred["api_key"]},
+            headers={"X-KronFlow-Key": read_cred["api_key"]},
             json={
                 "jsonrpc": "2.0",
                 "id": "3",
@@ -143,7 +143,7 @@ class McpMetaSyncPrivacyTests(PostgresCase):
         # Invoke credential runs proposal_required tool with Idempotency-Key.
         call_1 = client.post(
             "/api/v1/mcp",
-            headers={"X-Flowkron-Key": invoke_cred["api_key"], "Idempotency-Key": "mcp-idem-1"},
+            headers={"X-KronFlow-Key": invoke_cred["api_key"], "Idempotency-Key": "mcp-idem-1"},
             json={
                 "jsonrpc": "2.0",
                 "id": "4",
@@ -158,7 +158,7 @@ class McpMetaSyncPrivacyTests(PostgresCase):
 
         call_dup = client.post(
             "/api/v1/mcp",
-            headers={"X-Flowkron-Key": invoke_cred["api_key"], "Idempotency-Key": "mcp-idem-1"},
+            headers={"X-KronFlow-Key": invoke_cred["api_key"], "Idempotency-Key": "mcp-idem-1"},
             json={
                 "jsonrpc": "2.0",
                 "id": "5",
@@ -178,7 +178,7 @@ class McpMetaSyncPrivacyTests(PostgresCase):
 
         revoked = client.post(
             "/api/v1/mcp",
-            headers={"X-Flowkron-Key": invoke_cred["api_key"]},
+            headers={"X-KronFlow-Key": invoke_cred["api_key"]},
             json={"jsonrpc": "2.0", "id": "6", "method": "tools/list", "params": {}},
         )
         self.assertEqual(revoked.status_code, 401)

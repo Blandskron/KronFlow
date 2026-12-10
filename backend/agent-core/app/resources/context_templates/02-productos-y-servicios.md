@@ -2,7 +2,7 @@
 
 ## Objetivo del Documento
 
-Este documento define los productos, servicios y soluciones que ofrece la empresa para que el agente de Flowkron pueda explicarlos correctamente, identificar oportunidades y orientar al cliente.
+Este documento define los productos, servicios y soluciones que ofrece la empresa para que el agente de KronFlow pueda explicarlos correctamente, identificar oportunidades y orientar al cliente.
 
 ---
 
@@ -134,7 +134,7 @@ Empresas o emprendedores que quieren crear un producto tecnológico escalable.
 
 ## 3. Productos Propios o Soluciones Internas
 
-### 3.1 Flowkron
+### 3.1 KronFlow
 
 **Descripción:**  
 Plataforma SaaS orientada a agentes empresariales, contexto documental, CRM conversacional, automatización y atención omnicanal.

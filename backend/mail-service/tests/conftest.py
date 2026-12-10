@@ -27,7 +27,7 @@ async def client():
     settings = Settings(
         resend_api_key="test-key",
         email_senders_json={"blandskron": SenderConfig.model_validate({"from": "Blandskron <no-reply@example.com>", "reply_to": "reply@example.com"})},
-        internal_clients_json={"flowkron": ClientConfig(api_key="internal-test-key", allowed_senders=["blandskron"])},
+        internal_clients_json={"kronflow": ClientConfig(api_key="internal-test-key", allowed_senders=["blandskron"])},
         rate_limit_requests=100,
         rate_limit_window_seconds=60,
         enable_legacy_mail_endpoint=False,

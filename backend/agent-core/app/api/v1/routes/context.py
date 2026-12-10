@@ -148,7 +148,7 @@ def require_local_persistence() -> None:
     if settings.persistence_mode == "operational":
         raise HTTPException(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="Context persistence is delegated to flowkron-operational-service.",
+            detail="Context persistence is delegated to kronflow-operational-service.",
         )
 
 

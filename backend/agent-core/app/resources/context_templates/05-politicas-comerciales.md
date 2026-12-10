@@ -2,7 +2,7 @@
 
 ## Objetivo del Documento
 
-Este documento define las políticas comerciales y operativas principales de la empresa para que el agente de Flowkron pueda responder de forma segura y coherente.
+Este documento define las políticas comerciales y operativas principales de la empresa para que el agente de KronFlow pueda responder de forma segura y coherente.
 
 ---
 

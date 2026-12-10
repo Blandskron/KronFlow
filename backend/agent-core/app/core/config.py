@@ -8,10 +8,10 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "Flowkron Agent Core"
+    app_name: str = "KronFlow Agent Core"
     environment: str = "local"
     debug: bool = True
-    database_url: str = "sqlite:///./flowkron_agent_core.db"
+    database_url: str = "sqlite:///./kronflow_agent_core.db"
     database_schema: str = "agent_core"
     persistence_mode: str = "operational"
     allow_local_db_bootstrap: bool = False
@@ -24,8 +24,11 @@ class Settings(BaseSettings):
     jwt_public_key: str = ""
     jwt_public_key_path: str = ""
     jwt_algorithm: str = "RS256"
-    jwt_audience: str = "flowkron"
-    jwt_issuer: str = "flowkron-auth-service"
+    jwt_audience: str = "kronflow"
+    jwt_issuer: str = "kronflow-auth"
+    # Accepted (never emitted) until tokens minted before the KronFlow rename expire.
+    jwt_legacy_issuers: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron-auth-service"])
+    jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
     redis_url: str = ""
     allow_insecure_tenant_header: bool = False
     max_upload_bytes: int = 5_242_880
@@ -44,11 +47,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        secrets_dir=os.getenv("FLOWKRON_SETTINGS_DIR"),
+        secrets_dir=os.getenv("KRONFLOW_SETTINGS_DIR"),
         extra="ignore",
     )
 
-    @field_validator("cors_allowed_origins", "allowed_upload_extensions", mode="before")
+    @field_validator("cors_allowed_origins", "allowed_upload_extensions", "jwt_legacy_issuers", "jwt_legacy_audiences", mode="before")
     @classmethod
     def split_list(cls, value):
         if isinstance(value, (list, tuple, set)):

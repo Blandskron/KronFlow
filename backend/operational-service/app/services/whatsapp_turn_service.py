@@ -304,7 +304,7 @@ def _complete_locked(db, tenant, turn, payload, *, reconciled=False, receipt=Fal
         if evidence.status == "unknown":
             evidence.status = "sent"
     incoming = db.get(Message, turn.id)
-    external_id = f"flowkron:turn:{turn.id}:reply"
+    external_id = f"kronflow:turn:{turn.id}:reply"
     outbound = Message(
         whatsapp_id=incoming.whatsapp_id, rol="agente", mensaje=turn.reply_body,
         creado_en=payload.sent_at, connection_id=incoming.connection_id, channel=incoming.channel,

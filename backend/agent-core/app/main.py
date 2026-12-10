@@ -52,7 +52,7 @@ app.include_router(traces_router)
 
 @app.get("/health", tags=["Health"])
 def health():
-    return {"status": "ok", "service": "flowkron-agent-core"}
+    return {"status": "ok", "service": "kronflow-agent-core"}
 
 
 @app.get("/healthz", tags=["Health"])

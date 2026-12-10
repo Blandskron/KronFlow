@@ -16,9 +16,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8002 --reload
 ```
 
-El proyecto mantiene `pyproject.toml` para metadata y configuracion moderna de tooling, pero usa `requirements.txt`/`requirements-dev.txt` como contrato de instalacion para alinearse con `flowkron-auth-service` y `flowkron-operational-service`.
+El proyecto mantiene `pyproject.toml` para metadata y configuracion moderna de tooling, pero usa `requirements.txt`/`requirements-dev.txt` como contrato de instalacion para alinearse con `kronflow-auth` y `kronflow-operational-service`.
 
-La estructura sigue el mapa FastAPI comun de Flowkron: `app/main.py`, `app/core`, `app/api/v1`, `app/schemas`, `app/services`, `app/models` y `docs`. Las carpetas `app/application`, `app/domain` y `app/infrastructure` son la extension intencional para runtime IA, puertos, RAG y adapters externos.
+La estructura sigue el mapa FastAPI comun de KronFlow: `app/main.py`, `app/core`, `app/api/v1`, `app/schemas`, `app/services`, `app/models` y `docs`. Las carpetas `app/application`, `app/domain` y `app/infrastructure` son la extension intencional para runtime IA, puertos, RAG y adapters externos.
 
 El modo por defecto es integrado: `PERSISTENCE_MODE=operational`, `ALLOW_LOCAL_DB_BOOTSTRAP=false`. En ese modo el servicio no crea tablas ni schemas; los endpoints de documentos, status y retrieval delegan en Operational. Para tests aislados se usa `PERSISTENCE_MODE=local`.
 
@@ -35,9 +35,9 @@ Endpoints de salud:
 - `INTERNAL_TOKEN`: token compartido para llamar endpoints internos de Operational.
 - `DATABASE_URL`: solo para modo local/test, no para provisionamiento productivo.
 - `DATABASE_SCHEMA`: metadata local; Operational decide schemas reales.
-- `JWT_PUBLIC_KEY` o `JWT_PUBLIC_KEY_PATH`: clave publica RS256 emitida por `flowkron-auth-service`.
-- `JWT_AUDIENCE`: por defecto `flowkron`.
-- `JWT_ISSUER`: por defecto `flowkron-auth-service`.
+- `JWT_PUBLIC_KEY` o `JWT_PUBLIC_KEY_PATH`: clave publica RS256 emitida por `kronflow-auth`.
+- `JWT_AUDIENCE`: por defecto `kronflow`.
+- `JWT_ISSUER`: por defecto `kronflow-auth`.
 - `ALLOW_INSECURE_TENANT_HEADER`: solo local, permite `X-Tenant-Id`.
 - `MAX_UPLOAD_BYTES`, `ALLOWED_UPLOAD_EXTENSIONS`, `LOW_CONFIDENCE_THRESHOLD`.
 - `CORS_ALLOWED_ORIGINS`: lista JSON o separada por comas.

@@ -248,7 +248,7 @@ class ConversationInboxTests(PostgresCase):
                 {"lead_id": lead["id"], "previous_stage": "nuevo", "stage": "contactado"},
             ])
 
-    @skipUnless(os.getenv("FLOWKRON_TEST_INBOX_BENCHMARK") == "1", "Set FLOWKRON_TEST_INBOX_BENCHMARK=1 for volume checks")
+    @skipUnless(os.getenv("KRONFLOW_TEST_INBOX_BENCHMARK") == "1", "Set KRONFLOW_TEST_INBOX_BENCHMARK=1 for volume checks")
     def test_inbox_query_budget(self):
         tenant = self.tenant()
         self.seed(tenant, 10_000, 10)

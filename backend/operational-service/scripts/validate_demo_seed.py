@@ -9,7 +9,7 @@ from app.services.tenant_provisioning_service import apply_tenant_schema
 def main() -> None:
     schema_name = "tenant_seed_validation_tmp"
     seed_path = Path(__file__).with_name("seed_demo_tenant.sql")
-    seed_sql = seed_path.read_text(encoding="utf-8").replace("SET search_path TO tenant_flowkron_demo;", f"SET search_path TO {schema_name};")
+    seed_sql = seed_path.read_text(encoding="utf-8").replace("SET search_path TO tenant_kronflow_demo;", f"SET search_path TO {schema_name};")
 
     db = SessionLocal()
     try:

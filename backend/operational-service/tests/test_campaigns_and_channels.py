@@ -121,7 +121,7 @@ class CampaignsAndChannelsTests(PostgresCase):
             )
             tmpl = create_template_with_version(
                 db, tenant, name="Launch", channel="email", subject="Novedades",
-                body_text="Hola desde Flowkron", approve_immediately=True, actor_user_id="admin-1", now=T0,
+                body_text="Hola desde KronFlow", approve_immediately=True, actor_user_id="admin-1", now=T0,
             )
             camp = create_campaign(
                 db, tenant, name="Campaña Noviembre", channel="email", purpose="marketing",

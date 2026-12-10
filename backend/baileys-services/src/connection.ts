@@ -21,7 +21,7 @@ async function openSocket(directory: string) {
   const { state, saveCreds } = await useMultiFileAuthState(directory);
   const socket = makeWASocket({
     auth: state,
-    browser: ["Flowkron", "Chrome", "1.0.0"],
+    browser: ["KronFlow", "Chrome", "1.0.0"],
     logger: pino({ level: "silent" }),
     markOnlineOnConnect: false,
     syncFullHistory: false,

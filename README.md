@@ -48,7 +48,7 @@ Capturas reales generadas sobre los builds de producción de KronFlow (modo oscu
 ```text
 KronFlow/
 ├── backend/
-│   ├── auth-service/          # IAM, JWT RS256, tenants, membresías y RBAC (Django)
+│   ├── auth/          # IAM, JWT RS256, tenants, membresías y RBAC (Django)
 │   ├── operational-service/   # CRM multi-schema PG18, inbox HITL, pipeline, campañas y privacidad (FastAPI)
 │   ├── agent-core/            # Runtime conversacional omnicanal, RAG y simulador IA (FastAPI)
 │   ├── mail-service/          # Gateway HTTP de correo transaccional e idempotencia Redis (FastAPI)
@@ -97,7 +97,7 @@ docker compose -f compose.demo.yaml up --build --wait
 En el primer inicio, la demo crea el superusuario verificado `admin@example.com` como propietario de **BLANDSKRON** y carga un contexto empresarial genérico para el agente. Inicia sesión en [KronFlow CRM](http://localhost:8081/login) o [Django admin](http://localhost:8000/admin/) y consulta la contraseña generada desde tu terminal privada:
 
 ```sh
-docker compose -f compose.demo.yaml exec -T auth-service cat /run/flowkron/bootstrap_admin_password
+docker compose -f compose.demo.yaml exec -T auth cat /run/kronflow/bootstrap_admin_password
 ```
 
 El correo de consola en desarrollo, las respuestas locales del agente y el conector de WhatsApp operan sin credenciales externas. Consulta la [guía de despliegue](deploy/README.md) para puertos, persistencia y diagnóstico.
@@ -119,11 +119,11 @@ El servicio incluido [KronFlow Mail Service](backend/mail-service/README.md) env
 EMAIL_BACKEND=apps.shared.email_backend.EmailGatewayBackend
 MAIL_GATEWAY_URL=http://mail-service:8000
 MAIL_INTERNAL_API_KEY=replace-with-a-generated-client-secret
-MAIL_SENDER_KEY=flowkron
+MAIL_SENDER_KEY=kronflow
 EMAIL_TIMEOUT=25
 RESEND_API_KEY=
-EMAIL_SENDERS_JSON='{"flowkron":{"from":"KronFlow <no-reply@example.com>"}}'
-INTERNAL_CLIENTS_JSON='{"iam":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["flowkron"]}}'
+EMAIL_SENDERS_JSON='{"kronflow":{"from":"KronFlow <no-reply@example.com>"}}'
+INTERNAL_CLIENTS_JSON='{"iam":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["kronflow"]}}'
 ```
 
 Consulta `/health` para liveness y `/ready` para verificar configuración completa del proveedor y remitentes. También puede utilizarse un backend SMTP Django explícito o una URL HTTPS externa en `MAIL_GATEWAY_URL`.
@@ -140,7 +140,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Protocolo Agents-First](AGENTS.md) | Mapa operativo del monorepo, invariantes, comandos de validación y skills (`.agents/skills/`) |
 | [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo y fronteras de contratos HTTP/eventos |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
-| [Microservicios backend](backend/operational-service/README.md) | Guías por servicio: [auth](backend/auth-service/README.md) · [operational](backend/operational-service/README.md) · [agent-core](backend/agent-core/README.md) · [mail](backend/mail-service/README.md) · [baileys](backend/baileys-services/README.md) |
+| [Microservicios backend](backend/operational-service/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational-service/README.md) · [agent-core](backend/agent-core/README.md) · [mail](backend/mail-service/README.md) · [baileys](backend/baileys-services/README.md) |
 | [Frontends Angular 21](frontend/app/README.md) | Guías por SPA: [CRM App](frontend/app/README.md) · [Landing Pública](frontend/landing/README.md) |
 | [Contribución y pruebas](CONTRIBUTING.md) | Comandos locales para Angular 21, Python 3.12, Node 24 y Compose |
 | [Release readiness](RELEASE_READINESS.md) | Criterios de liberación RC/producción y checklist operativo |

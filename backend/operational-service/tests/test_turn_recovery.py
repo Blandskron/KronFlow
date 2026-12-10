@@ -351,10 +351,10 @@ class TurnRecoveryTests(PostgresCase):
         path = "/api/v1/ingest/whatsapp/turns/claim"
         message = self.payload().model_dump(mode="json")
         status, rejected, _ = self.http("POST", path, message, {
-            "X-Flowkron-Tenant": "101", "X-Baileys-Token": "untrusted"})
+            "X-KronFlow-Tenant": "101", "X-Baileys-Token": "untrusted"})
         self.assertEqual(status, 401)
         self.assertIsNone(rejected["meta"]["tenant_id"])
-        headers = {"X-Flowkron-Tenant": "101", "X-Baileys-Token": "synthetic-turn-tests"}
+        headers = {"X-KronFlow-Tenant": "101", "X-Baileys-Token": "synthetic-turn-tests"}
         settings = Settings(_env_file=None, baileys_internal_token="synthetic-turn-tests")
         with patch("app.core.tenant_resolver.get_settings", return_value=settings):
             self.assertEqual(self.http("POST", path, message | {"direction": "outbound"}, headers)[0], 422)
@@ -383,7 +383,7 @@ class TurnRecoveryTests(PostgresCase):
             timed_withdrawal = withdrawal | {"sent_at": datetime.now(timezone.utc).isoformat()}
             self.assertEqual(self.http("POST", consent_path, timed_withdrawal, legacy_headers)[0], 401)
             self.assertEqual(self.http("POST", consent_path, withdrawal, {
-                "X-Flowkron-Tenant": "101", "X-Baileys-Token": "untrusted",
+                "X-KronFlow-Tenant": "101", "X-Baileys-Token": "untrusted",
             })[0], 401)
             status, decision, _ = self.http("POST", consent_path, withdrawal, headers)
             self.assertEqual(status, 200)
@@ -413,7 +413,7 @@ class TurnRecoveryTests(PostgresCase):
             self.assertTrue(ready["data"]["provider_receipts_ready"])
             self.assertTrue(ready["data"]["ordered_consent_ready"])
             self.assertEqual(self.http("POST", base + "/next", {"account_key": "a" * 64}, {
-                "X-Flowkron-Tenant": "101", "X-Baileys-Token": "untrusted",
+                "X-KronFlow-Tenant": "101", "X-Baileys-Token": "untrusted",
             })[0], 401)
             status, claimed, _ = self.http("POST", base + "/next", {"account_key": "a" * 64}, headers)
             self.assertEqual(status, 200)
@@ -431,7 +431,7 @@ class TurnRecoveryTests(PostgresCase):
                 "recipient_jids": [queued["recipient_jid"]], "status": "delivered",
             }
             self.assertEqual(self.http("POST", receipt_path, {"receipts": [receipt]}, {
-                "X-Flowkron-Tenant": "101", "X-Baileys-Token": "untrusted",
+                "X-KronFlow-Tenant": "101", "X-Baileys-Token": "untrusted",
             })[0], 401)
             status, applied, _ = self.http("POST", receipt_path, {"receipts": [receipt]}, headers)
             self.assertEqual(status, 200)

@@ -26,7 +26,7 @@ allowed_values:
   erase_actions: [anonymize, redact, delete, retain_proof, unlink_and_delete]
 
 services:
-  auth-service:
+  auth:
     tables:
       auth_user:
         owner_role: controller
@@ -338,7 +338,7 @@ services:
         contains_pii: false
         retention_policy: "token_ttl"
         pii_columns: {}
-        non_pii_columns: [id, user_id, token_hash, used_at, expires_at, created_at]
+        non_pii_columns: [id, user_id, token_hash, failed_attempts, used_at, expires_at, created_at]
 
       iam_mfa_device:
         owner_role: controller

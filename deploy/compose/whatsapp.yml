@@ -3,7 +3,7 @@ services:
     build:
       context: ../../backend/baileys-services
     environment:
-      BAILEYS_INTERNAL_TOKEN_FILE: /run/flowkron/internal_token
+      BAILEYS_INTERNAL_TOKEN_FILE: /run/kronflow/internal_token
       BAILEYS_INGEST_TENANT_CODE: ${BAILEYS_INGEST_TENANT_CODE:-}
       BAILEYS_INGEST_KEY: ${BAILEYS_INGEST_KEY:-}
       AGENT_CORE_URL: http://agent-core:8002
@@ -11,7 +11,7 @@ services:
       OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational-service:8001}
     volumes:
       - baileys-lab-sessions:/app/sessions
-      - kronflow-channel-config:/run/flowkron:ro
+      - kronflow-channel-config:/run/kronflow:ro
     depends_on:
       init:
         condition: service_completed_successfully
@@ -21,6 +21,8 @@ services:
     networks:
       kronflow-network:
         aliases:
+          - kronflow-baileys-services
+          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-baileys-services
 
 volumes:

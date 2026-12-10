@@ -31,3 +31,27 @@ describe('AuthService MFA enrollment', () => {
     httpMock.verify();
   });
 });
+
+describe('AuthService password reset', () => {
+  it('binds the reset code to the account email', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()]
+    });
+    const service = TestBed.inject(AuthService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    let done = false;
+    service.resetPassword('person@example.test', '123-456', 'new-pass-phrase').subscribe(() => (done = true));
+    const req = httpMock.expectOne(`${API_BASE_URL}/auth/password/reset/`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({
+      email: 'person@example.test',
+      token: '123-456',
+      new_password: 'new-pass-phrase'
+    });
+    req.flush({ data: { reset: true } });
+    expect(done).toBe(true);
+
+    httpMock.verify();
+  });
+});

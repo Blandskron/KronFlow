@@ -27,7 +27,7 @@ class TenantAgentProfile(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     tenant_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
-    name: Mapped[str] = mapped_column(String(160), nullable=False, default="Flowkron Agent")
+    name: Mapped[str] = mapped_column(String(160), nullable=False, default="KronFlow Agent")
     role: Mapped[str] = mapped_column(String(160), nullable=False, default="assistant", server_default=text("'assistant'"))
     tone: Mapped[str] = mapped_column(String(120), nullable=False, default="professional")
     language: Mapped[str] = mapped_column(String(16), nullable=False, default="es", server_default=text("'es'"))

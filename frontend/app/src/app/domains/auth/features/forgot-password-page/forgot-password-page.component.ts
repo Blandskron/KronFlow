@@ -38,7 +38,7 @@ export class ForgotPasswordComponent {
     this.auth.requestPasswordReset(email).subscribe({
       next: () => {
         this.successMessage.set('Si el correo existe, enviaremos un codigo de recuperacion.');
-        setTimeout(() => void this.router.navigate(['/reset-password'], { queryParams: { email } }), 700);
+        setTimeout(() => void this.router.navigate(['/reset-password'], { state: { email } }), 700);
       },
       error: (error: AuthError) => {
         this.errorMessage.set(error.message || 'No pudimos enviar el codigo.');

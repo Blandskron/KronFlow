@@ -80,7 +80,7 @@ export function tenantIngest(
   operational: string,
   agent: string
 ): InboundHandler {
-  const headers = { "X-Flowkron-Tenant": tenant, "X-Baileys-Token": token, "Content-Type": "application/json" };
+  const headers = { "X-KronFlow-Tenant": tenant, "X-Baileys-Token": token, "Content-Type": "application/json" };
   const base = new URL("/api/v1/ingest/whatsapp/", operational);
   const agentUrl = new URL(`/api/v1/agent/internal/whatsapp/${tenant}`, agent);
   const prompted = new Map<string, number>();
@@ -106,7 +106,7 @@ export function tenantIngest(
       const decision = {
         phone: message.phone,
         accepted: command === "ACEPTO",
-        policy_version: "flowkron-whatsapp-v1",
+        policy_version: "kronflow-whatsapp-v1",
         external_message_id: message.external_message_id,
         sent_at: message.sent_at
       };

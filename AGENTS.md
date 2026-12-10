@@ -13,7 +13,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Dominio | Ruta | Stack | Puerto local | Documentación |
 | --- | --- | --- | --- | --- |
 | Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
-| IAM & Tenants | `backend/auth-service` | Django 5 / DRF / PG / Redis | `8000` | [backend/auth-service/README.md](backend/auth-service/README.md) |
+| IAM & Tenants | `backend/auth` | Django 5 / DRF / PG / Redis | `8000` | [backend/auth/README.md](backend/auth/README.md) |
 | CRM & Operaciones | `backend/operational-service` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` | [backend/operational-service/README.md](backend/operational-service/README.md) |
 | Runtime IA & RAG | `backend/agent-core` | FastAPI / RAG / Groq opcional | `8002` | [backend/agent-core/README.md](backend/agent-core/README.md) |
 | Correo transaccional | `backend/mail-service` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail-service/README.md](backend/mail-service/README.md) |
@@ -35,7 +35,8 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
    - **Ingesta de canales → Operational:** `X-Tenant-Code` + `X-Ingest-Key` (o firma HMAC-SHA256 verificada por ruta de webhook).
    - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` compartido; jamás expuesto a clientes públicos ni invocado desde Angular.
 3. **Compatibilidad criptográfica y de sesión:**
-   - Preservar defaults `JWT_ISSUER=flowkron-auth-service`, `JWT_AUDIENCE=flowkron`, `SIGNING_KEY_ENCRYPTION_SALT=flowkron-auth-service`, montajes `/run/flowkron` y claves `localStorage` (`flowkron.access_token`, `flowkron.refresh_token`, `flowkron.tenant_id`, `theme`).
+   - Preservar defaults `JWT_ISSUER=kronflow-auth`, `JWT_AUDIENCE=kronflow`, `SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`, montajes `/run/kronflow` y claves `localStorage` (`kronflow.access_token`, `kronflow.refresh_token`, `kronflow.tenant_id`, `theme`).
+   - Ventana de transición del renombrado *Flowkron* → *KronFlow*: los valores heredados (`flowkron-auth-service`, `flowkron`, prefijo Redis `flowkron:jwt_revoked:`, cabeceras `X-Flowkron-*`, claves `flowkron.*`) se **aceptan pero nunca se emiten** (`JWT_LEGACY_ISSUERS`, `JWT_LEGACY_AUDIENCES`, `SIGNING_KEY_ENCRYPTION_LEGACY_SALTS`). Su retiro está planificado en `backend/auth/apps/shared/legacy.py`.
 4. **Efectos durables y gobernanza HITL:**
    - Envíos salientes, campañas, webhooks y notificaciones pasan por `action_outbox_jobs` y el worker durable (`worker.py` + `outbox_dispatcher.py`).
    - Propuestas IA se ejecutan `at-most-once`; la toma humana (`CAS`) y las bajas (`consent_ledger` / `contact_suppressions`) bloquean salidas automáticas.
@@ -55,7 +56,7 @@ Carga la skill correspondiente antes de editar cada dominio:
 | Skill | Ruta | Cuándo usarla |
 | --- | --- | --- |
 | `ui-ux-pro-max` | [.agents/skills/ui-ux-pro-max/SKILL.md](.agents/skills/ui-ux-pro-max/SKILL.md) | Diseño visual, Design System, accesibilidad WCAG 2.2 AA, layout y componentes UI |
-| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational-service`, `auth-service`, `agent-core`, `mail-service`, schemas y migraciones |
+| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational-service`, `auth`, `agent-core`, `mail-service`, schemas y migraciones |
 | `angular-frontend` | [.agents/skills/angular-frontend/SKILL.md](.agents/skills/angular-frontend/SKILL.md) | Cambios en `frontend/app` o `frontend/landing`, rutas, servicios HTTP, Vitest y ESLint |
 | `compose-deploy-and-ci` | [.agents/skills/compose-deploy-and-ci/SKILL.md](.agents/skills/compose-deploy-and-ci/SKILL.md) | Cambios en `deploy/`, `compose*.yaml`, smoke tests, CI (`validate.yml`) y `gitleaks` |
 | `docs-and-agents-protocol` | [.agents/skills/docs-and-agents-protocol/SKILL.md](.agents/skills/docs-and-agents-protocol/SKILL.md) | Actualizar `README.md`, `ARCHITECTURE.md`, `AGENTS.md` o skills manteniendo estructura minimalista |
@@ -77,7 +78,7 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 
 | Área modificada | Comando de verificación |
 | --- | --- |
-| `backend/auth-service` | `ruff check --select E9,F63,F7,F82 .` · `python manage.py check` · `python manage.py test` |
+| `backend/auth` | `ruff check --select E9,F63,F7,F82 .` · `python manage.py check` · `python manage.py test` |
 | `backend/operational-service` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
 | `backend/agent-core` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail-service` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |

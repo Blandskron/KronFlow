@@ -1,11 +1,11 @@
 -- Demo seed for a provisioned tenant schema.
 -- Usage:
---   Replace tenant_flowkron_demo with the target tenant schema and run it with psql/pgAdmin.
+--   Replace tenant_kronflow_demo with the target tenant schema and run it with psql/pgAdmin.
 --
 -- This seed is intentionally not executed automatically by the service.
 -- The target schema must already have the current operational tables.
 
-SET search_path TO tenant_flowkron_demo;
+SET search_path TO tenant_kronflow_demo;
 
 INSERT INTO ejecutivos (id, nombre, whatsapp, activo, leads_asignados, ultimo_asignado_at)
 VALUES

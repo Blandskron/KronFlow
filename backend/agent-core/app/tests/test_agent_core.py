@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-Path("flowkron_agent_core.db").unlink(missing_ok=True)
+Path("kronflow_agent_core.db").unlink(missing_ok=True)
 os.environ["PERSISTENCE_MODE"] = "local"
 os.environ["ALLOW_LOCAL_DB_BOOTSTRAP"] = "true"
 os.environ["ALLOW_INSECURE_TENANT_HEADER"] = "true"
@@ -41,7 +41,7 @@ def test_forms_and_submission():
     forms = client.get("/api/v1/context/forms", headers=HEADERS_A)
     assert forms.status_code == 200
     form_id = unwrap(forms)[0]["id"]
-    submission = client.post(f"/api/v1/context/forms/{form_id}/submit", headers=HEADERS_A, json={"payload": {"company_name": "Flowkron"}})
+    submission = client.post(f"/api/v1/context/forms/{form_id}/submit", headers=HEADERS_A, json={"payload": {"company_name": "KronFlow"}})
     assert submission.status_code == 201
     assert unwrap(submission)["tenant_id"] == "tenant-a"
 

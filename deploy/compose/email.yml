@@ -16,4 +16,6 @@ services:
     networks:
       kronflow-network:
         aliases:
+          - kronflow-mail-service
+          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-mail-service

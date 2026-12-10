@@ -1,5 +1,5 @@
 services:
-  auth-service:
+  auth:
     environment:
-      FLOWKRON_BOOTSTRAP_ADMIN: "True"
-      FLOWKRON_DEMO_CONTEXT: "true"
+      KRONFLOW_BOOTSTRAP_ADMIN: "True"
+      KRONFLOW_DEMO_CONTEXT: "true"

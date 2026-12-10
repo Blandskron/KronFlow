@@ -69,7 +69,7 @@ export function createHttpServer(
   const expected = Buffer.from(`Bearer ${token}`);
   return createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/health") {
-      return json(res, 200, { status: "ok", service: "flowkron-baileys-services" });
+      return json(res, 200, { status: "ok", service: "kronflow-baileys-services" });
     }
 
     const supplied = Buffer.from(req.headers.authorization ?? "");

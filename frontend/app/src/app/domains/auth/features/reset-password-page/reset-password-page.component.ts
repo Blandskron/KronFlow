@@ -21,14 +21,18 @@ export class ResetPasswordComponent {
   readonly errorMessage = signal('');
   readonly successMessage = signal('');
 
+  // The email comes from the forgot-password step through navigation state, never the URL.
+  private readonly initialEmail = this.readNavigationEmail();
+
   readonly form = this.fb.nonNullable.group({
-    token: ['', [Validators.required, Validators.pattern(/^\\d{3}-?\\d{3}$/)]],
+    email: [this.initialEmail, [Validators.required, Validators.email, Validators.maxLength(254)]],
+    token: ['', [Validators.required, Validators.pattern(/^\s*\d{3}[\s-]?\d{3}\s*$/)]],
     password: ['', Validators.required],
     confirmPassword: ['', Validators.required]
   });
 
   reset(): void {
-    const { token, password, confirmPassword } = this.form.getRawValue();
+    const { email, token, password, confirmPassword } = this.form.getRawValue();
     if (this.form.invalid || password !== confirmPassword) {
       this.form.markAllAsTouched();
       if (password !== confirmPassword) {
@@ -40,7 +44,7 @@ export class ResetPasswordComponent {
     this.isSubmitting.set(true);
     this.errorMessage.set('');
     this.successMessage.set('');
-    this.auth.resetPassword(this.normalizeToken(token), password).subscribe({
+    this.auth.resetPassword(email.trim(), this.normalizeToken(token), password).subscribe({
       next: () => {
         this.successMessage.set('Contrasena actualizada. Ya puedes iniciar sesion.');
         setTimeout(() => void this.router.navigate(['/login']), 900);
@@ -51,6 +55,12 @@ export class ResetPasswordComponent {
       },
       complete: () => this.isSubmitting.set(false)
     });
+  }
+
+  private readNavigationEmail(): string {
+    const state = this.router.getCurrentNavigation()?.extras.state ?? history.state;
+    const email = (state as { email?: unknown } | null)?.email;
+    return typeof email === 'string' ? email : '';
   }
 
   private normalizeToken(token: string): string {

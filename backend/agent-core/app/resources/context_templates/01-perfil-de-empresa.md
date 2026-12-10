@@ -2,7 +2,7 @@
 
 ## Objetivo del Documento
 
-Este documento define la información base de la empresa para que el agente de Flowkron comprenda quién es la organización, qué hace, cómo comunica y cuáles son sus límites principales.
+Este documento define la información base de la empresa para que el agente de KronFlow comprenda quién es la organización, qué hace, cómo comunica y cuáles son sus límites principales.
 
 ---
 

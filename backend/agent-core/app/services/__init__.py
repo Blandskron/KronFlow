@@ -1,1 +1,1 @@
-"""Service aliases aligned with the other Flowkron FastAPI services."""
+"""Service aliases aligned with the other KronFlow FastAPI services."""

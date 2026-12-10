@@ -84,12 +84,15 @@ def resolve_tenant_from_ingest_headers(
     request: Request,
     x_tenant_code: str | None = Header(default=None, alias="X-Tenant-Code"),
     x_ingest_key: str | None = Header(default=None, alias="X-Ingest-Key"),
-    bridge_tenant: int | None = Header(default=None, alias="X-Flowkron-Tenant"),
+    bridge_tenant: int | None = Header(default=None, alias="X-KronFlow-Tenant"),
+    legacy_bridge_tenant: int | None = Header(default=None, alias="X-Flowkron-Tenant", include_in_schema=False),
     bridge_token: str | None = Header(default=None, alias="X-Baileys-Token"),
     db: Session = Depends(get_db),
 ) -> TenantContext:
     if not getattr(request.state, "ingest_admitted", False):
         admit_ingest_request(request)
+    # X-Flowkron-Tenant is sent by Baileys connectors deployed before the rename.
+    bridge_tenant = bridge_tenant if bridge_tenant is not None else legacy_bridge_tenant
     if bridge_tenant is not None or bridge_token is not None:
         expected = get_settings().baileys_internal_token
         if not expected or not bridge_token or not bridge_tenant or not hmac.compare_digest(expected.encode(), bridge_token.encode()):

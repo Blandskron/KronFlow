@@ -63,7 +63,7 @@ def error_envelope(
 ) -> dict[str, Any]:
     normalized = normalize_error_code(error_code, status_code)
     return {
-        "type": f"urn:flowkron:problem:{normalized.lower().replace('_', '-')}",
+        "type": f"urn:kronflow:problem:{normalized.lower().replace('_', '-')}",
         "title": title or default_error_title(status_code),
         "status": status_code,
         "detail": str(detail),

@@ -1,15 +1,15 @@
 ---
 name: backend-multitenant
-description: Guidelines and verification workflows for modifying KronFlow backend microservices (operational-service, auth-service, agent-core, mail-service, baileys-services), PostgreSQL 18 schema-per-tenant models, repeatable migrations, outbox workers, and RBAC boundaries.
+description: Guidelines and verification workflows for modifying KronFlow backend microservices (operational-service, auth, agent-core, mail-service, baileys-services), PostgreSQL 18 schema-per-tenant models, repeatable migrations, outbox workers, and RBAC boundaries.
 ---
 
 # Backend Multi-Tenant Skill — KronFlow
 
-Use this skill whenever editing `backend/operational-service`, `backend/auth-service`, `backend/agent-core`, `backend/mail-service`, or `backend/baileys-services`.
+Use this skill whenever editing `backend/operational-service`, `backend/auth`, `backend/agent-core`, `backend/mail-service`, or `backend/baileys-services`.
 
 ## 1. Service Ownership Rules
 
-- **`backend/auth-service` (Django 5 / DRF):** Owns users, memberships, plans, RBAC, MFA TOTP, RS256 JWT issuance, signing keys, and service accounts. Never stores tenant CRM tables.
+- **`backend/auth` (Django 5 / DRF):** Owns users, memberships, plans, RBAC, MFA TOTP, RS256 JWT issuance, signing keys, and service accounts. Never stores tenant CRM tables.
 - **`backend/operational-service` (FastAPI / PG 18):** Owns `public` runtime metadata (`tenant_runtime`, `migration_registry`, `system_events`, `webchat_widgets`, `channel_webhook_routes`, `capture_access`) and all per-tenant schemas (`tenant_schema_v21`). Also runs the durable outbox worker (`app/worker.py` + `app/services/outbox_dispatcher.py`).
 - **`backend/agent-core` (FastAPI):** Channel-agnostic AI runtime, document extraction, RAG, and simulator. In production (`PERSISTENCE_MODE=operational`), it delegates storage/retrieval to Operational over `/internal/*` and never creates tenant schemas.
 - **`backend/mail-service` (FastAPI / Redis):** Transactional email gateway over Resend HTTPS. Uses Redis for distributed idempotency; never accepts SMTP credentials.
@@ -30,7 +30,7 @@ Use this skill whenever editing `backend/operational-service`, `backend/auth-ser
 
 Run from the modified service directory:
 
-- **`backend/auth-service`:**
+- **`backend/auth`:**
   ```powershell
   ruff check --select E9,F63,F7,F82 .
   python manage.py check

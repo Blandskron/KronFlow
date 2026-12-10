@@ -23,8 +23,8 @@
         </div>
 
         @if (mfaRequired()) {
-          <label for="login-mfa">Código MFA</label>
-          <input class="field" id="login-mfa" type="text" formControlName="mfaCode" autocomplete="one-time-code" inputmode="numeric" placeholder="123456">
+          <label for="login-mfa">Código MFA o código de recuperación</label>
+          <input class="field" id="login-mfa" type="text" formControlName="mfaCode" autocomplete="one-time-code" maxlength="16" spellcheck="false" placeholder="123456">
         }
 
         @if (errorMessage()) {
@@ -44,8 +44,8 @@
       <div #googleButton class="google-button"></div>
       @if (googleMfa()) {
         <form class="google-mfa" (submit)="$event.preventDefault(); confirmGoogleMfa()">
-          <label for="google-mfa-code">Código de autenticación de KronFlow</label>
-          <input class="field" id="google-mfa-code" [formControl]="googleCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6">
+          <label for="google-mfa-code">Código de autenticación de KronFlow o de recuperación</label>
+          <input class="field" id="google-mfa-code" [formControl]="googleCode" autocomplete="one-time-code" maxlength="16" spellcheck="false">
           <button class="btn btn-primary" type="submit" [disabled]="googleCode.invalid || auth.isLoading()">Verificar código</button>
           <button class="btn btn-secondary" type="button" (click)="cancelGoogleMfa()">Cancelar</button>
         </form>

@@ -23,6 +23,23 @@ def credential(path: Path, variable: str = "") -> str:
     return write(path, value)
 
 
+# Defaults used by volumes bootstrapped before the KronFlow rename (flowkron_*).
+LEGACY_POSTGRES_USER = "flowkron_admin"
+LEGACY_POSTGRES_DB = "flowkron_auth"
+POSTGRES_USER = "kronflow_admin"
+POSTGRES_DB = "kronflow_auth"
+
+
+def identity(path: Path, variable: str, default: str, legacy: str, legacy_volume: bool) -> str:
+    """Persist the cluster role/database once so renaming defaults never orphans a volume."""
+    explicit = os.environ.get(variable)
+    if explicit:
+        return write(path, explicit)
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
+    return write(path, legacy if legacy_volume else default)
+
+
 def initialize():
     postgres = Path("/bootstrap/postgres")
     iam = Path("/bootstrap/iam")
@@ -30,9 +47,12 @@ def initialize():
     agent = Path("/bootstrap/agent")
     channel = Path("/bootstrap/channel")
 
+    legacy_volume = (postgres / "password").is_file() and not (postgres / "user").is_file()
+    user_name = identity(postgres / "user", "POSTGRES_USER", POSTGRES_USER, LEGACY_POSTGRES_USER, legacy_volume)
+    database_name = identity(postgres / "database", "POSTGRES_DB", POSTGRES_DB, LEGACY_POSTGRES_DB, legacy_volume)
     password = credential(postgres / "password", "POSTGRES_PASSWORD")
-    user = quote(os.environ["POSTGRES_USER"], safe="")
-    database = quote(os.environ["POSTGRES_DB"], safe="")
+    user = quote(user_name, safe="")
+    database = quote(database_name, safe="")
     target = f"{user}:{quote(password, safe='')}@postgres:5432/{database}"
     write(iam / "database_url", os.environ.get("DATABASE_URL") or f"postgresql://{target}")
     write(

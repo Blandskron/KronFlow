@@ -331,7 +331,7 @@ def upgrade_privacy_policy_schema(db: Session, schema_name: str) -> None:
 
 def apply_tenant_schema(db: Session, schema_name: str) -> None:
     # Serialize upgrades of the same schema, including first-time provisioning.
-    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"flowkron-schema:{schema_name}"})
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"kronflow-schema:{schema_name}"})
     connection = db.connection()
     connection.execute(CreateSchema(schema_name, if_not_exists=True))
     tenant_tables = [
@@ -387,7 +387,7 @@ def register_migration(db: Session, schema_name: str, status: str, error_message
 
 def _lock_runtime_transition(db: Session, auth_tenant_id: int) -> None:
     if db.get_bind().dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"flowkron-runtime:{auth_tenant_id}"})
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"kronflow-runtime:{auth_tenant_id}"})
 
 
 def provision_tenant(db: Session, request: TenantProvisionRequest) -> tuple[TenantRuntime, str | None, bool]:

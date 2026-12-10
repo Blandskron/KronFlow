@@ -100,12 +100,6 @@ export class TenantService {
       .pipe(map((response) => response.data));
   }
 
-  activateSubscription(tenantId: number, plan = 'starter'): Observable<Tenant> {
-    return this.http
-      .post<ApiResponse<Tenant>>(`${API_BASE_URL}/tenants/${tenantId}/subscription/activate/`, { plan })
-      .pipe(map((response) => response.data));
-  }
-
   private unwrap<T>(response: ApiResponse<T> | T): T {
     if (this.isApiResponse(response)) {
       return response.data;

@@ -14,7 +14,7 @@ SUPPORTED_FORMATS = ("docx", "pdf")
 APP_ROOT = Path(__file__).resolve().parents[1]
 MONOREPO_ROOT = Path(__file__).resolve().parents[3]
 PACKAGED_TEMPLATE_ROOT = APP_ROOT / "resources" / "context_templates"
-MONOREPO_TEMPLATE_ROOT = MONOREPO_ROOT / "flowkron_context_templates_md" / "flowkron_context_templates"
+MONOREPO_TEMPLATE_ROOT = MONOREPO_ROOT / "kronflow_context_templates_md" / "kronflow_context_templates"
 CONTEXT_TEMPLATE_ROOT_ENV = "CONTEXT_TEMPLATE_ROOT"
 
 

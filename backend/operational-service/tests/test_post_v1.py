@@ -61,7 +61,7 @@ class PostV1CapabilitiesTests(PostgresCase):
                 self.assertEqual(ctx.exception.status_code, 422)
 
             sub = create_webhook_subscription(
-                db, tenant, name="CRM Hook", target_url="https://hooks.partner.example/flowkron",
+                db, tenant, name="CRM Hook", target_url="https://hooks.partner.example/kronflow",
                 event_types=["lead.captured"], max_attempts=2, actor_user_id="admin-1", now=T0,
             )
             payload = {"lead_id": 1}

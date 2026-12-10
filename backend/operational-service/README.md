@@ -5,7 +5,7 @@ Microservicio FastAPI de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) que 
 ## Capacidades reales
 
 - Provisiona schemas `tenant_<slug>` con aislamiento estricto y registra su runtime en tablas públicas.
-- Valida JWT RS256 emitidos por `auth-service` para APIs de dashboard y aplica permisos RBAC por recurso (`users.read`, `crm.manage`, `agents.create`, `audit.read`).
+- Valida JWT RS256 emitidos por `auth` para APIs de dashboard y aplica permisos RBAC por recurso (`users.read`, `crm.manage`, `agents.create`, `audit.read`).
 - Valida `X-Tenant-Code` + `X-Ingest-Key` para ingesta de canales y ejecuta outbox transaccional (`FK-03`), ledger de consentimiento (`FK-04`), turnos recuperables (`FK-02`/`FK-07`) y control HITL CAS (`FK-06`/`FK-19`).
 - Administra contactos canónicos, captura pública (`FK-28`), pipeline de oportunidades con control optimista (`FK-29`), propuestas tipadas IA `at-most-once` (`FK-17`/`FK-18`), campañas/conexiones delegadas (`FK-23`/`FK-24`/`FK-30`), webhooks HMAC/SSRF (`FK-11`), adjuntos privados (`FK-13`), agenda (`FK-22`), eventos de dominio (`FK-10`), KPIs consolidados (`FK-09`) y ciclo de privacidad (`export`, `erase`, `retention`, `FK-27`).
 - Persiste documentos y chunks de contexto empresarial consumidos por `agent-core` mediante endpoints `/internal/*` autenticados con `X-Internal-Token`.

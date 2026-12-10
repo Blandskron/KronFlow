@@ -76,6 +76,24 @@ class Cycle2SecurityFoundationsTests(unittest.TestCase):
         # Safe fallback when Redis is unreachable.
         self.assertFalse(is_jwt_revoked(claims, settings, redis_client=_FakeRedis(fail=True)))
 
+    def test_legacy_revocation_prefix_and_claims_stay_honoured_during_rename_window(self):
+        from app.core.security import LEGACY_REVOCATION_KEY_PREFIX, accepted_claim_values
+
+        settings = Settings(_env_file=None, redis_url="")
+        claims = {"jti": "jti-legacy", "user_id": "7", "iat": 1000}
+        self.assertEqual(LEGACY_REVOCATION_KEY_PREFIX, "flowkron:jwt_revoked:")
+        self.assertTrue(
+            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{LEGACY_REVOCATION_KEY_PREFIX}jti:jti-legacy": "1"}))
+        )
+        self.assertTrue(
+            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{LEGACY_REVOCATION_KEY_PREFIX}user:7": "1000"}))
+        )
+        self.assertEqual(
+            accepted_claim_values(settings.jwt_issuer, settings.jwt_legacy_issuers),
+            ["kronflow-auth", "flowkron-auth-service"],
+        )
+        self.assertEqual(accepted_claim_values(settings.jwt_audience, []), ["kronflow"])
+
     def test_prv008_envelope_encryption_rotation_and_blind_index(self):
         key_v1 = "synthetic-test-key-v1"
         key_v2 = "synthetic-test-key-v2"

@@ -21,16 +21,19 @@ router = APIRouter(prefix="/api/v1", tags=["MCP Server"])
 def mcp_jsonrpc_endpoint(
     rpc_req: JsonRpcRequestIn,
     request: Request,
-    x_flowkron_key: str | None = Header(default=None, alias="X-Flowkron-Key"),
+    x_kronflow_key: str | None = Header(default=None, alias="X-KronFlow-Key"),
+    x_legacy_key: str | None = Header(default=None, alias="X-Flowkron-Key", include_in_schema=False),
     authorization: str | None = Header(default=None, alias="Authorization"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ):
     method = rpc_req.method.strip()
-    if x_flowkron_key:
+    # X-Flowkron-Key is the pre-rename alias kept for existing MCP clients.
+    x_kronflow_key = x_kronflow_key or x_legacy_key
+    if x_kronflow_key:
         required = "mcp:invoke" if method == "tools/call" else "mcp:read"
-        tenant, cred = authenticate_scoped_credential(db, x_flowkron_key, required_scope=required)
+        tenant, cred = authenticate_scoped_credential(db, x_kronflow_key, required_scope=required)
         return handle_mcp_request(
             db,
             tenant,

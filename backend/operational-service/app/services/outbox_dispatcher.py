@@ -288,6 +288,10 @@ class StdlibOutboxTransport:
                 "X-KronFlow-Signature": signature,
                 "X-KronFlow-Event-Id": event_id,
                 "X-KronFlow-Event-Type": event_type,
+                # Pre-rename aliases so existing receivers keep verifying deliveries.
+                "X-Flowkron-Signature": signature,
+                "X-Flowkron-Event-Id": event_id,
+                "X-Flowkron-Event-Type": event_type,
             },
             allow_redirects=False,
         )

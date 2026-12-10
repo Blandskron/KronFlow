@@ -97,7 +97,7 @@ test("a delayed withdrawal preserves a newer explicit acceptance queued for the 
 });
 
 test("stop invalidates a delayed positive workspace check", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "flowkron-queue-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "kronflow-queue-test-"));
   let allow;
   const authorized = new Promise(resolve => { allow = resolve; });
   let connections = 0;
@@ -367,7 +367,7 @@ test("requires consent, stores each conversation and relays its agent response o
   await handler({ ...message, body: "ACEPTO" }, reply);
   await handler(message, reply);
   const agentRequest = requests.find((request) => request.url.endsWith("/internal/whatsapp/15"));
-  assert.equal(agentRequest.headers["x-flowkron-tenant"], "15");
+  assert.equal(agentRequest.headers["x-kronflow-tenant"], "15");
   assert.equal(agentRequest.body.message.content, message.body);
   assert.equal(replies.at(-1), "Respuesta de prueba");
   assert.ok(requests.at(-1).url.endsWith("/complete"));

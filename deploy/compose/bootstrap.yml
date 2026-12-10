@@ -4,8 +4,9 @@ services:
     network_mode: none
     command: ["python", "/initialize.py"]
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-flowkron_admin}
-      POSTGRES_DB: ${POSTGRES_DB:-flowkron_auth}
+      # Empty means: reuse the identity persisted in the config volume (or the default on first boot).
+      POSTGRES_USER: ${POSTGRES_USER:-}
+      POSTGRES_DB: ${POSTGRES_DB:-}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       DATABASE_URL: ${DATABASE_URL:-}
       OPERATIONAL_DATABASE_URL: ${OPERATIONAL_DATABASE_URL:-}

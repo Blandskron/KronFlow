@@ -149,7 +149,7 @@ class OutboxWorkerAndUnsubscribeTests(PostgresCase):
 
     def test_worker_dispatches_all_five_outbox_types_with_failures_and_retries(self):
         tenant = self._seed_tenant("tenant_worker_all", 4102)
-        settings = Settings(mail_sender_key="flowkron", worker_allow_stub_dispatch=True)
+        settings = Settings(mail_sender_key="kronflow", worker_allow_stub_dispatch=True)
         transport = FakeOutboxTransport()
 
         with Session(self.engine) as db:

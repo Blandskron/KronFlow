@@ -2,7 +2,7 @@
 
 ## Objetivo del Documento
 
-Este documento contiene preguntas y respuestas oficiales para que el agente de Flowkron pueda responder de forma consistente, clara y segura.
+Este documento contiene preguntas y respuestas oficiales para que el agente de KronFlow pueda responder de forma consistente, clara y segura.
 
 ---
 

@@ -494,7 +494,7 @@ class CommerceVoiceMcpClientTests(PostgresCase):
                     server_key="kron-peer",
                     name="KronFlow Peer MCP",
                     base_url="https://mcp.partner.example/api/v1/mcp",
-                    auth_header_name="X-Flowkron-Key",
+                    auth_header_name="X-KronFlow-Key",
                     auth_token=scoped["api_key"],
                     allowed_tools=["crm.contact.rename"],
                 ),

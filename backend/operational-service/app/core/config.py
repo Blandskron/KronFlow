@@ -9,11 +9,11 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "Flowkron Operational Service"
+    app_name: str = "KronFlow Operational Service"
     environment: str = "local"
     debug: bool = True
 
-    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/flowkron_auth"
+    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/kronflow_auth"
     database_schema: str = "operational"
     database_grant_role: str = ""
     cors_allowed_origins: Annotated[List[str], NoDecode] = Field(
@@ -25,8 +25,11 @@ class Settings(BaseSettings):
     jwt_public_key: str = ""
     jwt_public_key_path: str = ""
     jwt_algorithm: str = "RS256"
-    jwt_audience: str = "flowkron"
-    jwt_issuer: str = "flowkron-auth-service"
+    jwt_audience: str = "kronflow"
+    jwt_issuer: str = "kronflow-auth"
+    # Accepted (never emitted) until tokens minted before the KronFlow rename expire.
+    jwt_legacy_issuers: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron-auth-service"])
+    jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
 
     default_page_size: int = 50
     max_page_size: int = 200
@@ -40,7 +43,7 @@ class Settings(BaseSettings):
 
     mail_gateway_url: str = ""
     mail_internal_api_key: str = ""
-    mail_sender_key: str = "flowkron"
+    mail_sender_key: str = "kronflow"
     baileys_service_url: str = ""
     worker_poll_interval_seconds: float = 2.0
     worker_batch_size: int = 20
@@ -52,11 +55,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        secrets_dir=os.getenv("FLOWKRON_SETTINGS_DIR"),
+        secrets_dir=os.getenv("KRONFLOW_SETTINGS_DIR"),
         extra="ignore",
     )
 
-    @field_validator("cors_allowed_origins", mode="before")
+    @field_validator("cors_allowed_origins", "jwt_legacy_issuers", "jwt_legacy_audiences", mode="before")
     @classmethod
     def split_origins(cls, value):
         if isinstance(value, (list, tuple, set)):

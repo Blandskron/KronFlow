@@ -165,9 +165,10 @@ export class AuthService {
     );
   }
 
-  resetPassword(token: string, newPassword: string): Observable<void> {
+  resetPassword(email: string, token: string, newPassword: string): Observable<void> {
     return this.http
       .post<ApiResponse<{ reset: boolean }>>(`${API_BASE_URL}/auth/password/reset/`, {
+        email,
         token,
         new_password: newPassword
       })

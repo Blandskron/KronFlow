@@ -218,16 +218,16 @@ class SubscriptionAndWorkspaceStateTests(IsolatedThrottleTestCase):
     def test_runtime_failures_do_not_leak_internal_endpoints(self):
         import requests
 
-        error = requests.ConnectionError("HTTPConnectionPool(host='operational-service', port=8001): refused")
+        error = requests.ConnectionError("HTTPConnectionPool(host='kronflow-operational', port=8001): refused")
         self.assertEqual(_describe_sync_failure(error), "operational_ConnectionError")
         with patch("apps.tenants.services.requests.post", side_effect=error):
             response = self.client.post(
                 f"/api/v1/tenants/{self.tenant.pk}/runtime/provision/", HTTP_X_TENANT_ID=str(self.tenant.pk)
             )
         self.assertEqual(response.status_code, 502)
-        self.assertNotIn("operational-service", response.content.decode())
+        self.assertNotIn("kronflow-operational", response.content.decode())
         runtime = TenantOperationalRuntime.objects.get(tenant=self.tenant)
-        self.assertNotIn("operational-service", runtime.last_error)
+        self.assertNotIn("kronflow-operational", runtime.last_error)
 
     def test_role_assignment_revokes_member_tokens(self):
         member = make_verified_user("role-member@example.com")

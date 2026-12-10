@@ -12,7 +12,7 @@ flowchart LR
   end
   subgraph Backend
     AUTH[auth<br/>Django · :8000]
-    OPS[operational-service<br/>FastAPI · :8001]
+    OPS[operational<br/>FastAPI · :8001]
     AGENT[agent-core<br/>FastAPI · :8002]
     BAILEYS[baileys-services<br/>Node · :3001 interno]
     MAIL[mail-service<br/>FastAPI · interno]
@@ -37,7 +37,7 @@ flowchart LR
   APP -- "Bearer JWT (verificado localmente)" --> AGENT
 ```
 
-`operational-service` y `agent-core` **no** llaman a la API IAM por request: verifican el access token RS256 con la clave pública montada desde el volumen compartido `kronflow-jwt-public` y consultan los marcadores de revocación en Redis.
+`operational` y `agent-core` **no** llaman a la API IAM por request: verifican el access token RS256 con la clave pública montada desde el volumen compartido `kronflow-jwt-public` y consultan los marcadores de revocación en Redis.
 
 ## 2. Fronteras de confianza
 
@@ -48,7 +48,7 @@ flowchart LR
 | auth → operational | `X-Internal-Token` (secreto compartido en `/run/kronflow/*`) | Rutas `/internal/*`, nunca invocadas desde Angular |
 | auth → baileys / mail | `Authorization: Bearer <token interno>` | Rutas internas de cada servicio |
 | Máquina → auth | Service account `client_credentials` → token firmado con una `SigningKey` administrada (publicada en JWKS) | `ClientCredentialsView`; `TokenIntrospectionView` exige scope `auth.verify_token` |
-| Ingesta de canal → operational | `X-Tenant-Code` + `X-KronFlow-Key` (se acepta el heredado `X-Flowkron-Key`) | operational-service |
+| Ingesta de canal → operational | `X-Tenant-Code` + `X-KronFlow-Key` (se acepta el heredado `X-Flowkron-Key`) | operational |
 
 ## 3. Flujos clave
 
@@ -59,7 +59,7 @@ sequenceDiagram
   participant U as Navegador (CRM)
   participant A as auth
   participant R as Redis
-  participant O as operational-service
+  participant O as operational
   U->>A: POST /auth/login {email, password, mfa_code?}
   A->>A: bloqueo axes por IP real (TRUSTED_PROXY_COUNT)
   A->>A: contraseña + TOTP (sin replay) o código de recuperación
@@ -104,7 +104,7 @@ sequenceDiagram
 sequenceDiagram
   participant U as Owner del tenant
   participant A as auth
-  participant O as operational-service
+  participant O as operational
   participant B as baileys-services
   U->>A: POST /tenants/onboarding {name}
   A->>O: POST /internal/tenants/provision
@@ -127,9 +127,9 @@ Los valores heredados se **aceptan, nunca se emiten**. Plan de retiro en `apps/s
 | Prefijo de revocación en Redis | `kronflow:jwt_revoked:` | `flowkron:jwt_revoked:` (auth escribe ambos; verificadores leen ambos) | `revocation.py`, `app/core/security.py` |
 | Enlaces firmados (signup, nonce Google) | salts `kronflow.*` | salts `flowkron.*` | `public_auth._loads_with_salts` |
 | Cookie de refresh | `kronflow_refresh` | `flowkron_refresh` (se lee y se borra) | `apps/accounts/views.py` |
-| Cabeceras de ingesta / MCP / voz | `X-KronFlow-Key`, `X-KronFlow-Tenant` | `X-Flowkron-Key`, `X-Flowkron-Tenant` | operational-service |
+| Cabeceras de ingesta / MCP / voz | `X-KronFlow-Key`, `X-KronFlow-Tenant` | `X-Flowkron-Key`, `X-Flowkron-Tenant` | operational |
 | Cabeceras de webhooks salientes | `X-KronFlow-Signature/Event-Id/Event-Type` | también se envían `X-Flowkron-*` | `outbox_dispatcher.py` |
 | Almacenamiento del navegador | `kronflow.access_token`, … | `flowkron.*` se migra una vez y se borra | `token-storage.ts` |
 | Tenant y proveedor de plataforma | `kronflow-platform`, `kronflow-local` | migración de datos `tenants.0008` (reversible) | auth |
 | Identidad de base de datos en Compose | `kronflow_admin` / `kronflow_auth` | volúmenes creados antes del renombrado conservan `flowkron_*` (persistido en el volumen de configuración) | `deploy/bootstrap/initialize.py` |
-| Alias de red | `kronflow-auth`, `kronflow-operational-service`, `kronflow-agent-core`, `kronflow-postgres`, `kronflow-redis`, `kronflow-mail-service`, `kronflow-baileys-services` | los mismos con prefijo `flowkron-` (y `flowkron-auth-service`), para `.env` privados que aún los referencian | `deploy/compose/{backend,infrastructure,email,whatsapp}.yml` |
+| Alias de red | `kronflow-auth`, `kronflow-operational`, `kronflow-agent-core`, `kronflow-postgres`, `kronflow-redis`, `kronflow-mail-service`, `kronflow-baileys-services` | los mismos con prefijo `flowkron-` (y `flowkron-auth-service`), para `.env` privados que aún los referencian | `deploy/compose/{backend,infrastructure,email,whatsapp}.yml` |

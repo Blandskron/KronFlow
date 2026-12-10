@@ -45,7 +45,7 @@ Mejoras aplicadas, con su justificación, archivos y beneficio. Las métricas in
 
 ## 5. Calidad y pruebas
 
-- 45 pruebas nuevas en `backend/auth` (27 de regresión + 18 de contrato), dos reforzadas, más 1 en operational-service, 2 en agent-core y 5 specs de frontend.
+- 45 pruebas nuevas en `backend/auth` (27 de regresión + 18 de contrato), dos reforzadas, más 1 en operational, 2 en agent-core y 5 specs de frontend.
 - Cobertura HTTP real de operaciones: de 38/91 a **91/91** ejercitadas y **65/91** con éxito probado.
 
 ## 6. Oportunidades futuras

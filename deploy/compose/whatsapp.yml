@@ -8,14 +8,14 @@ services:
       BAILEYS_INGEST_KEY: ${BAILEYS_INGEST_KEY:-}
       AGENT_CORE_URL: http://agent-core:8002
       BAILEYS_SESSIONS_DIR: /app/sessions
-      OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational-service:8001}
+      OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
     volumes:
       - baileys-lab-sessions:/app/sessions
       - kronflow-channel-config:/run/kronflow:ro
     depends_on:
       init:
         condition: service_completed_successfully
-      operational-service:
+      operational:
         condition: service_healthy
     restart: unless-stopped
     networks:

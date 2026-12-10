@@ -2,7 +2,7 @@
 
 Núcleo conversacional omnicanal de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Recibe eventos normalizados desde adaptadores externos, construye respuestas usando contexto empresarial por tenant y devuelve un contrato estándar sin depender de WhatsApp ni de un canal específico.
 
-`agent-core` no provisiona tenants, no crea schemas y no decide en qué schema escribir. La resolución de runtime y schema físico pertenece a `operational-service`; este core opera con contratos transversales y delega persistencia y RAG por API interna.
+`agent-core` no provisiona tenants, no crea schemas y no decide en qué schema escribir. La resolución de runtime y schema físico pertenece a `operational`; este core opera con contratos transversales y delega persistencia y RAG por API interna.
 
 ## Por que existe
 
@@ -16,7 +16,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8002 --reload
 ```
 
-El proyecto mantiene `pyproject.toml` para metadata y configuracion moderna de tooling, pero usa `requirements.txt`/`requirements-dev.txt` como contrato de instalacion para alinearse con `kronflow-auth` y `kronflow-operational-service`.
+El proyecto mantiene `pyproject.toml` para metadata y configuracion moderna de tooling, pero usa `requirements.txt`/`requirements-dev.txt` como contrato de instalacion para alinearse con `kronflow-auth` y `kronflow-operational`.
 
 La estructura sigue el mapa FastAPI comun de KronFlow: `app/main.py`, `app/core`, `app/api/v1`, `app/schemas`, `app/services`, `app/models` y `docs`. Las carpetas `app/application`, `app/domain` y `app/infrastructure` son la extension intencional para runtime IA, puertos, RAG y adapters externos.
 

@@ -55,7 +55,7 @@ services:
       EMAIL_TIMEOUT: ${EMAIL_TIMEOUT:-10}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-${EMAIL_HOST_USER:-no-reply@kronflow.example}}
       EMAIL_LOG_TOKEN_ON_FAILURE: ${EMAIL_LOG_TOKEN_ON_FAILURE:-False}
-      OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational-service:8001}
+      OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
       OPERATIONAL_INTERNAL_TOKEN_FILE: /run/kronflow/operational_internal_token
     ports:
       - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${AUTH_PORT:-8000}:8000"
@@ -69,7 +69,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      operational-service:
+      operational:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz/', timeout=5).read()\""]
@@ -85,9 +85,9 @@ services:
           # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-auth-service
 
-  operational-service:
+  operational:
     build:
-      context: ../../backend/operational-service
+      context: ../../backend/operational
       dockerfile: Dockerfile
     environment:
       KRONFLOW_SETTINGS_DIR: /run/kronflow
@@ -111,6 +111,8 @@ services:
     volumes:
       - ${KRONFLOW_JWT_PUBLIC_MOUNT:-kronflow-jwt-public}:/keys:ro
       - kronflow-operational-config:/run/kronflow:ro
+      # Shared with the worker: retention/erasure sweeps delete these files.
+      - kronflow-operational-attachments:/var/lib/kronflow/attachments
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/readyz', timeout=4).read()"]
       interval: 15s
@@ -121,15 +123,20 @@ services:
     networks:
       kronflow-network:
         aliases:
+          - kronflow-operational
+          # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).
+          - operational-service
           - kronflow-operational-service
-          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-operational-service
 
   operational-worker:
     build:
-      context: ../../backend/operational-service
+      context: ../../backend/operational
       dockerfile: Dockerfile
     command: ["python", "-m", "app.worker"]
+    healthcheck:
+      # No HTTP server in the worker; the image healthcheck only fits the API.
+      disable: true
     environment:
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
@@ -146,10 +153,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      operational-service:
+      operational:
         condition: service_healthy
     volumes:
       - kronflow-operational-config:/run/kronflow:ro
+      # Shared with the worker: retention/erasure sweeps delete these files.
+      - kronflow-operational-attachments:/var/lib/kronflow/attachments
     restart: unless-stopped
     networks:
       - kronflow-network
@@ -161,7 +170,7 @@ services:
     environment:
       PERSISTENCE_MODE: ${AGENT_CORE_PERSISTENCE_MODE:-operational}
       ALLOW_LOCAL_DB_BOOTSTRAP: ${AGENT_CORE_ALLOW_LOCAL_DB_BOOTSTRAP:-false}
-      OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational-service:8001}
+      OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       JWT_PUBLIC_KEY_PATH: ${AGENT_CORE_JWT_PUBLIC_KEY_PATH:-/keys/jwt_public.pem}
       JWT_PUBLIC_KEY: ${AGENT_CORE_JWT_PUBLIC_KEY:-}
@@ -182,7 +191,7 @@ services:
     depends_on:
       auth:
         condition: service_healthy
-      operational-service:
+      operational:
         condition: service_healthy
     volumes:
       - ${KRONFLOW_JWT_PUBLIC_MOUNT:-kronflow-jwt-public}:/keys:ro
@@ -207,5 +216,6 @@ networks:
 
 volumes:
   kronflow-jwt-keys:
+  kronflow-operational-attachments:
   kronflow-jwt-public:
   kronflow-auth-media:

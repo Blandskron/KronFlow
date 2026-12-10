@@ -14,7 +14,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | --- | --- | --- | --- | --- |
 | Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
 | IAM & Tenants | `backend/auth` | Django 5 / DRF / PG / Redis | `8000` | [backend/auth/README.md](backend/auth/README.md) |
-| CRM & Operaciones | `backend/operational-service` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` | [backend/operational-service/README.md](backend/operational-service/README.md) |
+| CRM & Operaciones | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` | [backend/operational/README.md](backend/operational/README.md) |
 | Runtime IA & RAG | `backend/agent-core` | FastAPI / RAG / Groq opcional | `8002` | [backend/agent-core/README.md](backend/agent-core/README.md) |
 | Correo transaccional | `backend/mail-service` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail-service/README.md](backend/mail-service/README.md) |
 | WhatsApp Lab | `backend/baileys-services` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys-services/README.md](backend/baileys-services/README.md) |
@@ -27,7 +27,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 ## 2. Invariantes críticas (no romper)
 
 1. **Aislamiento multi-tenant (`schema_translate_map`):**
-   - Nunca aceptar `schema_name` desde requests públicos o del frontend; `operational-service` resuelve el schema desde el JWT validado y `TenantRuntime` activo.
+   - Nunca aceptar `schema_name` desde requests públicos o del frontend; `operational` resuelve el schema desde el JWT validado y `TenantRuntime` activo.
    - Nunca interpolar identificadores SQL sin `sanitize_schema_name` y quoting seguro.
    - Toda mutación sobre modelos tenant debe mantener migraciones repetibles `v3–v22` (o incrementar `TENANT_MIGRATION_VERSION` con prueba en `test_tenant_upgrade_matrix.py`).
 2. **Tres fronteras estrictas de autenticación:**
@@ -56,7 +56,7 @@ Carga la skill correspondiente antes de editar cada dominio:
 | Skill | Ruta | Cuándo usarla |
 | --- | --- | --- |
 | `ui-ux-pro-max` | [.agents/skills/ui-ux-pro-max/SKILL.md](.agents/skills/ui-ux-pro-max/SKILL.md) | Diseño visual, Design System, accesibilidad WCAG 2.2 AA, layout y componentes UI |
-| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational-service`, `auth`, `agent-core`, `mail-service`, schemas y migraciones |
+| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational`, `auth`, `agent-core`, `mail-service`, schemas y migraciones |
 | `angular-frontend` | [.agents/skills/angular-frontend/SKILL.md](.agents/skills/angular-frontend/SKILL.md) | Cambios en `frontend/app` o `frontend/landing`, rutas, servicios HTTP, Vitest y ESLint |
 | `compose-deploy-and-ci` | [.agents/skills/compose-deploy-and-ci/SKILL.md](.agents/skills/compose-deploy-and-ci/SKILL.md) | Cambios en `deploy/`, `compose*.yaml`, smoke tests, CI (`validate.yml`) y `gitleaks` |
 | `docs-and-agents-protocol` | [.agents/skills/docs-and-agents-protocol/SKILL.md](.agents/skills/docs-and-agents-protocol/SKILL.md) | Actualizar `README.md`, `ARCHITECTURE.md`, `AGENTS.md` o skills manteniendo estructura minimalista |
@@ -79,7 +79,7 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 | Área modificada | Comando de verificación |
 | --- | --- |
 | `backend/auth` | `ruff check --select E9,F63,F7,F82 .` · `python manage.py check` · `python manage.py test` |
-| `backend/operational-service` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
+| `backend/operational` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
 | `backend/agent-core` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail-service` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/baileys-services` | `npm test` |

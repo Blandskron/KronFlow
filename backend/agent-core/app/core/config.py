@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     database_schema: str = "agent_core"
     persistence_mode: str = "operational"
     allow_local_db_bootstrap: bool = False
-    operational_service_url: str = "http://operational-service:8001"
+    operational_service_url: str = "http://operational:8001"
     cors_allowed_origins: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:4200", "http://localhost:8080"]
     )

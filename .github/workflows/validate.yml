@@ -85,7 +85,7 @@ jobs:
               export DJANGO_DEBUG=True JWT_PRIVATE_KEY_PATH=keys/jwt_private.pem JWT_PUBLIC_KEY_PATH=keys/jwt_public.pem
               python manage.py check
               python manage.py test
-          - service: backend/operational-service
+          - service: backend/operational
             requirements: requirements-dev.txt
             checks: |
               export KRONFLOW_TEST_POSTGRES_BIN="$(pg_config --bindir)"
@@ -161,7 +161,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Operational privacy & compliance gates (PII parity, scrubber, CSP/HSTS, crypto, ARCOP, hash-chain, SLAs)
-        working-directory: backend/operational-service
+        working-directory: backend/operational
         run: |
           python -m pip install -r requirements-dev.txt
           python -m unittest \

@@ -4,7 +4,7 @@ Simple JWT only validates signature, expiry and token type. Access tokens issued
 by this service carry ``session_id``; this authenticator also rejects them once
 the session is revoked/expired/compromised (logout, logout-all, password change,
 refresh reuse) or when a fast revocation marker exists in Redis, so this service
-enforces the same revocation guarantees as operational-service and agent-core.
+enforces the same revocation guarantees as operational and agent-core.
 """
 
 from django.conf import settings

@@ -9,7 +9,7 @@ process.umask(0o077);
 const directory = process.env.BAILEYS_SESSIONS_DIR || "./sessions";
 const tokenFile = process.env.BAILEYS_INTERNAL_TOKEN_FILE;
 const token = process.env.BAILEYS_INTERNAL_TOKEN || (tokenFile ? readFileSync(tokenFile, "utf8").trim() : "");
-const operational = process.env.OPERATIONAL_SERVICE_URL || "http://operational-service:8001";
+const operational = process.env.OPERATIONAL_SERVICE_URL || "http://operational:8001";
 const agent = process.env.AGENT_CORE_URL || "http://agent-core:8002";
 const legacy = new WhatsAppConnection(directory, operationalIngest(process.env));
 const sessions = new Map<string, WhatsAppConnection>();

@@ -1,6 +1,6 @@
 # AUDIT — `backend/auth` (IAM & Tenants)
 
-Auditoría integral del microservicio IAM de KronFlow (antes `backend/auth-service`) y de todo lo que lo consume: CRM Web App, Landing, `operational-service`, `agent-core`, `baileys-services`, `mail-service` y el stack Compose. Fecha de corte: 2026-12-10.
+Auditoría integral del microservicio IAM de KronFlow (antes `backend/auth-service`) y de todo lo que lo consume: CRM Web App, Landing, `operational`, `agent-core`, `baileys-services`, `mail-service` y el stack Compose. Fecha de corte: 2026-12-10.
 
 Documentos relacionados: [ENDPOINTS.md](ENDPOINTS.md) · [INTEGRATIONS.md](INTEGRATIONS.md) · [ROADMAP.md](ROADMAP.md) · [TEST_REPORT.md](TEST_REPORT.md) · [IMPROVEMENTS.md](IMPROVEMENTS.md) · [FINAL_REPORT.md](FINAL_REPORT.md).
 

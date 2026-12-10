@@ -26,8 +26,8 @@ Informe consolidado de la auditoría, corrección y evolución del microservicio
 | Endpoints probados (HTTP) | 91 / 91 (65 con camino de éxito) |
 | Endpoints corregidos (comportamiento o contrato) | 21: `password/reset`, `password/forgot`, `password/initial-set`, `email/confirm`, `password/change`, `login`, `google`, `refresh`, `logout`, `introspect`, `mfa/setup`, `mfa/confirm`, `tenants` (list/retrieve), `tenants/{id}` DELETE, `activate`, `subscription/activate`, `members/{id}` PATCH/DELETE, `runtime/provision`, `runtime/rotate-ingest-key`, `profile/avatar` + `logo`, `rbac` (asignación de rol, permisos de rol, borrado de rol) |
 | Vulnerabilidades corregidas | 4 críticas/altas (P0) + 2 altas (AUTH-P1-01/02) + 7 medias (AUTH-P1-03/05/06/07/08/11/14); además 5 defectos funcionales (AUTH-P1-04/09/10/12/13) |
-| Microservicios relacionados | `operational-service`, `agent-core`, `mail-service`, `baileys-services`, `frontend/app`, `frontend/landing`, `deploy/` |
-| Microservicios modificados | `operational-service` (issuer/audiencia/prefijo heredados, cabeceras `X-KronFlow-*` + alias), `agent-core` (ídem), `mail-service` (renombrado), `deploy/` (servicio `auth`, readiness, bootstrap con identidad persistida, alias heredados, variables nuevas) |
+| Microservicios relacionados | `operational`, `agent-core`, `mail-service`, `baileys-services`, `frontend/app`, `frontend/landing`, `deploy/` |
+| Microservicios modificados | `operational` (issuer/audiencia/prefijo heredados, cabeceras `X-KronFlow-*` + alias), `agent-core` (ídem), `mail-service` (renombrado), `deploy/` (servicio `auth`, readiness, bootstrap con identidad persistida, alias heredados, variables nuevas) |
 | Componentes de frontend modificados | `token-storage.ts`, `auth-api.service.ts`, `tenant.service.ts`, `forgot-password-page`, `reset-password-page`, `login-page`, `tools-hub-page` (texto de cabecera), `nginx.conf`, spec visual |
 | Pruebas ejecutadas (suites) | auth 101 · operational 174 (+5) · agent-core 65 · mail 11 · baileys 33 · frontend 38 · smoke E2E 1 |
 | Pruebas exitosas | Todas las anteriores (1 skip intencional en operational) |

@@ -27,6 +27,7 @@ import { Conversation } from '@domains/conversations/domain/conversation.model';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { LeadsApiService } from '@domains/leads/data-access/leads-api.service';
 import { WorkflowsApiService } from '@domains/leads/data-access/workflows-api.service';
+import { workflowErrorMessage } from '@domains/leads/domain/workflow-error';
 import { ConversationsApiService } from '@domains/conversations/data-access/conversations-api.service';
 import {
   AlertComponent,
@@ -439,14 +440,7 @@ export class WorkflowsPageComponent implements OnInit {
       this.loadStudio(this.selectedWorkflowId());
       return;
     }
-    const detail = err.error?.detail;
-    const msg =
-      typeof detail === 'string'
-        ? detail
-        : Array.isArray(detail?.errors)
-          ? String(detail.errors.join(' · '))
-          : fallback;
-    this.studioNotice.set({ tone: 'danger', text: msg });
+    this.studioNotice.set({ tone: 'danger', text: workflowErrorMessage(err, fallback) });
   }
 
   loadWorkflow(): void {

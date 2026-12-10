@@ -37,7 +37,7 @@ services:
     depends_on:
       auth:
         condition: service_healthy
-      operational-service:
+      operational:
         condition: service_healthy
       agent-core:
         condition: service_healthy

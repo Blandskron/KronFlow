@@ -206,7 +206,7 @@ def test_operational_context_client_unwraps_standard_success_envelope(monkeypatc
                 "success": True,
                 "status": {"code": 201, "message": "Request completed successfully"},
                 "data": document_payload,
-                "meta": {"service": "operational-service"},
+                "meta": {"service": "operational"},
             }
 
     class FakeHttpClient:

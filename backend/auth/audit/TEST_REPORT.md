@@ -7,7 +7,7 @@ Todas las cifras son salidas reales de comandos ejecutados el 2026-12-10 en Wind
 | Área | Comando | Resultado |
 | --- | --- | --- |
 | `backend/auth` | `ruff check --select E9,F63,F7,F82 .` · `python manage.py check` · `python manage.py makemigrations --check --dry-run` · `python manage.py test` | Ruff OK · 0 issues · sin migraciones pendientes · **101/101 OK** |
-| `backend/operational-service` | `ruff …` · `KRONFLOW_TEST_POSTGRES_BIN=…/PostgreSQL/18/bin python -m unittest discover -s tests` · `python -c "from app.main import app; assert app.openapi()['paths']"` | Ruff OK · **174 OK (1 skip)** en 965,8 s · OpenAPI OK. La prueba nueva de compatibilidad se añadió después y se ejecutó aparte: `tests.test_cycle2_security_foundations` **5/5 OK** |
+| `backend/operational` | `ruff …` · `KRONFLOW_TEST_POSTGRES_BIN=…/PostgreSQL/18/bin python -m unittest discover -s tests` · `python -c "from app.main import app; assert app.openapi()['paths']"` | Ruff OK · **174 OK (1 skip)** en 965,8 s · OpenAPI OK. La prueba nueva de compatibilidad se añadió después y se ejecutó aparte: `tests.test_cycle2_security_foundations` **5/5 OK** |
 | `backend/agent-core` | `ruff …` · `python -m pytest -q` | Ruff OK · **65 passed** |
 | `backend/mail-service` | `ruff …` · `python -m pytest -q` | Ruff OK · **11 passed** |
 | `backend/baileys-services` | `npm ci` · `npm test` | **33/33 pass** |
@@ -42,7 +42,7 @@ Las 26 operaciones sin 2xx en la suite se detallan en [ENDPOINTS.md](ENDPOINTS.m
 | `backend/auth/apps/shared/test_endpoint_contracts.py` | 18 | Matriz de acceso sobre **todo** el esquema (públicos exactos; tenant ajeno nunca 2xx) y caminos felices de administración, sesiones, API keys, service accounts, firma e introspección |
 | `backend/auth/apps/accounts/test_security_cycle2.py` | reforzada | Tras logout el access token previo debe dar 401 |
 | `backend/auth/apps/rbac/test_boundaries.py` | reforzada | Borrado con dependencia caída: 503 + `AUTH_503_WORKSPACE_UNAVAILABLE` (antes aceptaba 500) |
-| `backend/operational-service/tests/test_cycle2_security_foundations.py` | 1 | Prefijo Redis e issuer heredados aceptados; ventana cerrable |
+| `backend/operational/tests/test_cycle2_security_foundations.py` | 1 | Prefijo Redis e issuer heredados aceptados; ventana cerrable |
 | `backend/agent-core/app/tests/test_jwt_revocation.py` | 2 | Ídem en agent-core |
 | `frontend/app/src/app/core/utils/token-storage.spec.ts` | 2 | Migración única `flowkron.*` → `kronflow.*` sin pisar sesión vigente |
 | `frontend/app/src/app/domains/auth/data-access/auth-api.service.spec.ts` | 1 | `resetPassword` envía `email`, `token`, `new_password` |

@@ -14,13 +14,13 @@ See [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SE
 
 ## Encrypted Backup/Restore & Tombstone Reconciliation Drill (`FK-15` / `PRV-028`)
 
-Automated verification runs in `backend/operational-service/tests/test_operational_restore.py` (`test_restore_reapplies_erasure_tombstones_with_zero_pii_resurrection`) against PostgreSQL 18 in CI. Before promoting a production deployment, operators must execute and archive an isolated restore drill recording commit SHA, dump checksum, measured RPO/RTO, and zero PII resurrection:
+Automated verification runs in `backend/operational/tests/test_operational_restore.py` (`test_restore_reapplies_erasure_tombstones_with_zero_pii_resurrection`) against PostgreSQL 18 in CI. Before promoting a production deployment, operators must execute and archive an isolated restore drill recording commit SHA, dump checksum, measured RPO/RTO, and zero PII resurrection:
 
 1. Create an encrypted PostgreSQL custom dump (`pg_dump --format=custom`) and store its SHA-256 checksum separately from the encryption key.
 2. Restore into an isolated target database (`pg_restore --exit-on-error --single-transaction --no-owner --no-privileges`).
 3. Reapply the post-backup erasure ledger so previously erased subjects are never resurrected:
    ```sh
-   python backend/operational-service/scripts/reapply_erasure_tombstones.py
+   python backend/operational/scripts/reapply_erasure_tombstones.py
    ```
 4. Verify audit chain integrity via `GET /api/v1/operational/log-limpiezas/verify-chain` and confirm `reapplied_clients` / zero residual PII.
 

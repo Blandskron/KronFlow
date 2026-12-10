@@ -15,7 +15,7 @@ SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con
 - **Privacidad y auditoría (`/app/settings/privacy`, `/app/settings/audit-events`):** solicitudes de exportación/supresión y feed histórico filtrado.
 - **Canal WhatsApp (`/app/whatsapp`):** vinculación QR multi-tenant, transiciones de estado y desconexión segura.
 
-El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent-core`; para CRM, pipeline, campañas y analítica consume `operational-service`; para identidad y sesión consume `auth`.
+El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent-core`; para CRM, pipeline, campañas y analítica consume `operational`; para identidad y sesión consume `auth`.
 
 ## Desarrollo local
 

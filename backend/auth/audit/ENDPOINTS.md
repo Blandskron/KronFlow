@@ -3,7 +3,7 @@
 Inventario completo generado desde el esquema OpenAPI vivo (`python manage.py spectacular`) y cruzado con:
 
 - **Acceso**: clases de permiso declaradas en las vistas (`apps/*/views.py`) y verificado por `SchemaWideAccessTests` (las 74 operaciones privadas responden `401` sin token; las 17 públicas son exactamente las declaradas en `PUBLIC_OPERATIONS`).
-- **Consumidores**: URLs construidas con `API_BASE_URL` en `frontend/app/src`, llamadas de `frontend/landing/src` y el smoke E2E `deploy/bootstrap/smoke.py`. `operational-service` y `agent-core` **no** llaman a esta API: validan el JWT localmente (clave pública RS256 + marcadores Redis).
+- **Consumidores**: URLs construidas con `API_BASE_URL` en `frontend/app/src`, llamadas de `frontend/landing/src` y el smoke E2E `deploy/bootstrap/smoke.py`. `operational` y `agent-core` **no** llaman a esta API: validan el JWT localmente (clave pública RS256 + marcadores Redis).
 - **Estados observados**: códigos HTTP reales devueltos durante `python manage.py test`, registrados instrumentando `django.test.Client.request` (no son estimaciones).
 
 ## Resumen
@@ -131,5 +131,5 @@ Todas tienen control de acceso probado (401 anónimo / 403-404 fuera del tenant)
 | `auth/me` (GET), `auth/signup*`, `tenants/onboarding` | Smoke E2E sobre el stack Docker completo (`smoke.py --standard`, verificado). |
 | `auth/mfa/setup`, `auth/mfa/confirm`, `auth/mfa/verify` | Lógica de servicio probada en `MfaHardeningTests` (TOTP, anti-replay, códigos de recuperación); el endpoint HTTP de éxito queda pendiente (AUTH-P3-04). |
 | `auth/password/forgot`, `auth/email/resend`, `auth/email/confirm`, `auth/password/initial-set` | Servicios probados en `PasswordResetHardeningTests` / pruebas de registro; envío real de correo deshabilitado en pruebas por diseño. |
-| `tenants/{id}/runtime/provision`, `rotate-ingest-key`, `whatsapp` (POST/DELETE) | Dependen de `operational-service`/`baileys-services`; se prueba el manejo de fallo (502/503) y la autorización. El éxito se verifica en el smoke E2E (aprovisionamiento al crear el primer workspace). |
+| `tenants/{id}/runtime/provision`, `rotate-ingest-key`, `whatsapp` (POST/DELETE) | Dependen de `operational`/`baileys-services`; se prueba el manejo de fallo (502/503) y la autorización. El éxito se verifica en el smoke E2E (aprovisionamiento al crear el primer workspace). |
 | `PUT/PATCH/DELETE security/api-keys/{id}`, `PUT/PATCH security/service-accounts/{id}`, `PATCH/DELETE rbac/roles/{id}`, `PUT tenants/{id}`, `POST tenants/`, `POST tenants/{id}/members/`, `POST tenants/{id}/logo/`, `profile/avatar`, `invitations/preview|reject` | CRUD genérico de DRF o flujos con archivo; recomendaciones de contrato en ROADMAP (AUTH-P3-01..03). |

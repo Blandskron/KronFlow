@@ -361,7 +361,7 @@ services:
         pii_columns: {}
         non_pii_columns: [id, user_id, code_hash, used_at, created_at]
 
-  operational-service:
+  operational:
     tables:
       billing_reference:
         owner_role: processor

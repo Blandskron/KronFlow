@@ -34,9 +34,7 @@
         </div>
       }
       @case ('error') {
-        <kronflow-empty-state title="No pudimos consultar los contactos" [description]="state.message">
-          <button class="btn btn-secondary" type="button" (click)="retry()">Reintentar</button>
-        </kronflow-empty-state>
+        <kronflow-state-view state="error" title="No pudimos consultar los contactos" [description]="state.message" (retry)="retry()" />
       }
       @case ('ready') {
         @if (state.page.items.length) {

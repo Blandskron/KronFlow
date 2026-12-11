@@ -46,7 +46,7 @@ export class AuthService {
   readonly requiresTenantOnboarding = computed(() => this.isAuthenticated() && Boolean(this.currentUser()) && !this.currentTenant());
   readonly displayName = computed(() => {
     const user = this.currentUser();
-    return user?.profile.display_name || user?.email.split('@')[0] || 'Usuario';
+    return user?.profile?.display_name || user?.email?.split('@')[0] || 'Usuario';
   });
 
   getAccessToken(): string | null {

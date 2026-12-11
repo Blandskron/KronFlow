@@ -223,7 +223,9 @@ function populated(path, url) {
     [/\/templates$/, () => []],
     [/\/channels\/connections$/, () => connections],
     [/\/workflows\/templates$/, () => []],
-    [/\/operational\/audit-events$/, () => ({ items: [{ id: 3184, event_type: 'lead.stage_changed', occurred_at: iso(12), actor: 'operador@example.test', resource_type: 'lead', resource_id: '1', outcome: 'success', correlation_id: 'c0ffee00-0000-4000-8000-000000000001' }], next_before_id: null })],
+    // Endpoints whose real contract is a bare array (see data-access services)
+    [/\/(workflows|tools|tool-invocations|webchat\/widgets|integrations\/webhook-routes|integrations\/mappings|mcp-clients|commerce\/orders|voice\/calls|agent\/rules|context\/templates|members\/|invitations\/|handoffs)$/, () => []],
+    [/\/operational\/audit-events$/, () => ({ items: [{ event_id: 'evt-3184', event_type: 'lead.stage_changed', occurred_at: iso(12), correlation_id: 'c0ffee00-0000-4000-8000-000000000001', data: { lead_id: 1, previous_stage: 'nuevo', stage: 'en_proceso' } }, { event_id: 'evt-3183', event_type: 'conversation.human_takeover', occurred_at: iso(30), correlation_id: 'c0ffee00-0000-4000-8000-000000000002', data: { conversation_id: 3 } }], next_before_id: null })],
     [/\/operational\/privacy-cases$/, () => page([])]
   ];
   for (const [pattern, build] of routes) {

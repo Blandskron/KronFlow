@@ -19,7 +19,7 @@
   /* Borders */
   --kf-border: var(--kf-gray-200);
   --kf-border-strong: var(--kf-gray-300);
-  --kf-border-input: var(--kf-gray-300);
+  --kf-border-input: var(--kf-gray-450); /* ≥ 3:1 on bg (WCAG 1.4.11) */
 
   /* Text */
   --kf-text: var(--kf-gray-900);
@@ -83,7 +83,7 @@
 
   --kf-border: var(--kf-gray-750);
   --kf-border-strong: #3d3d3d;
-  --kf-border-input: #3d3d3d;
+  --kf-border-input: var(--kf-gray-500); /* ≥ 3:1 on bg (WCAG 1.4.11) */
 
   --kf-text: var(--kf-gray-100);
   --kf-text-secondary: var(--kf-gray-400);

@@ -67,7 +67,7 @@
         <span class="nav-label">Configuración</span>
       </a>
       <div class="user-row">
-        <a class="user" routerLink="/app/settings" [queryParams]="{ tab: 'profile' }" (click)="closeNav()" aria-label="Tu perfil">
+        <a class="user" routerLink="/app/settings" [queryParams]="{ tab: 'profile' }" (click)="closeNav()" title="Tu perfil">
           <span class="avatar" aria-hidden="true">{{ initials() }}</span>
           <span class="user-name">
             <strong>{{ displayName() }}</strong>

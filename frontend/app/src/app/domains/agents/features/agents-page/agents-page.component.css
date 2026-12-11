@@ -17,7 +17,7 @@
 
 @media (max-width: 960px) {
   .agents-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -176,4 +176,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* Fieldsets default to min-inline-size: min-content; long tool keys must wrap at 320px */
+.scope-fieldset {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

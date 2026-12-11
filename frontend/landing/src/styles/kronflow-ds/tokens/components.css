@@ -33,7 +33,7 @@
   --kf-input-bg: var(--kf-surface);
   --kf-input-fg: var(--kf-text);
   --kf-input-border: var(--kf-border-input);
-  --kf-input-border-hover: var(--kf-text-tertiary);
+  --kf-input-border-hover: var(--kf-text-secondary);
   --kf-input-border-focus: var(--kf-focus-ring);
   --kf-input-placeholder: var(--kf-text-tertiary);
   --kf-input-invalid: var(--kf-danger);

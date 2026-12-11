@@ -257,7 +257,11 @@ test.describe('KronFlow app visual smoke', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${baseUrl}/app/contacts`);
-    await expect(page.getByRole('link', { name: 'Contactos' })).toHaveAttribute('aria-current', 'page');
+    // On mobile the CRM navigation lives in a drawer: open it, check the active item, close it.
+    await page.getByRole('button', { name: 'Abrir navegación' }).click();
+    await expect(page.getByRole('link', { name: 'Contactos', exact: true })).toHaveAttribute('aria-current', 'page');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Abrir navegación' })).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('alert')).toContainText('No pudimos consultar los contactos');
     await page.getByRole('button', { name: 'Reintentar' }).click();
     await expect(page.getByText('Contacto inicial')).toBeVisible();

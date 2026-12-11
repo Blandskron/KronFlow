@@ -44,7 +44,11 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 5. **Frontend Angular 21 Zoneless:**
    - Mantener componentes standalone, `ChangeDetectionStrategy.OnPush`, lazy loading, tipado estricto y paso obligatorio por `HttpClient` + `auth.interceptor.ts`.
    - Los guards de Angular son UX, nunca seguridad: la autorización real siempre reside en backend.
-6. **Cero secretos en Git:**
+6. **KronFlow Design System como fuente única de interfaz:**
+   - Los tokens y estilos base viven solo en `frontend/design-system/`; las copias en `src/styles/kronflow-ds/` de cada app se regeneran con `npm run ds:sync` y nunca se editan a mano (`npm run lint` falla si divergen).
+   - La interfaz usa tokens `--kf-*` (sin colores sueltos), mantiene la paleta neutra claro/oscuro, WCAG 2.2 AA en ambos temas y el logo oficial sin modificar; el tema respeta la clave `localStorage['theme']` y, sin ella, la preferencia del sistema.
+   - Cada pantalla de datos expone estados de carga, vacío, error, sin permiso y sin conexión (`kronflow-state-view`); la landing solo describe capacidades verificadas en el código, sin cifras, testimonios ni precios inventados.
+7. **Cero secretos en Git:**
    - Nunca leer, imprimir ni versionar `.env`, claves privadas PEM, tokens reales o sesiones de WhatsApp.
    - Los valores sintéticos en tests no deben parecer secretos reales de alta entropía; toda la historia pasa por `gitleaks` en CI.
 

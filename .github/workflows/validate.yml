@@ -137,7 +137,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: docker compose -f ${{ matrix.compose }} -p kronflow-smoke up --build --wait --wait-timeout 180
+      # Registry hiccups (e.g. Docker Hub token 504) must not fail the smoke: retry pulls and builds with backoff.
+      - name: Pull and build images (with retries)
+        run: |
+          for attempt in 1 2 3; do
+            docker compose -f ${{ matrix.compose }} -p kronflow-smoke pull --ignore-buildable \
+              && docker compose -f ${{ matrix.compose }} -p kronflow-smoke build \
+              && exit 0
+            echo "Attempt $attempt failed; retrying in $((attempt * 20)) s" >&2
+            sleep $((attempt * 20))
+          done
+          exit 1
+      - run: docker compose -f ${{ matrix.compose }} -p kronflow-smoke up --wait --wait-timeout 180
       - run: python deploy/bootstrap/smoke.py kronflow-smoke ${{ matrix.smoke_args }}
       - if: failure()
         run: docker compose -f ${{ matrix.compose }} -p kronflow-smoke ps --all

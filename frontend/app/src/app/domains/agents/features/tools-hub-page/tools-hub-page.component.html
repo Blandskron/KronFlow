@@ -44,7 +44,7 @@
     <div class="hub-grid">
       <section class="card glass-surface panel-card" aria-label="Catálogo de herramientas">
         <h2>Catálogo gobernado ({{ tools().length }})</h2>
-        @if (!tools().length) {
+        @if (!tools().length && !catalogFailed()) {
           <kronflow-empty-state title="Sin herramientas" description="Registra una herramienta para comenzar." />
         } @else {
           <div class="stack-list">

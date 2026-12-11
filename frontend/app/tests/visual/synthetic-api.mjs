@@ -74,11 +74,11 @@ export const conversations = people.slice(0, 7).map(([name, temperature, , chann
 }));
 
 const messages = [
-  ['customer', 'Hola, vi su página. ¿KronFlow sirve para atender WhatsApp con varias personas del equipo?'],
+  ['lead', 'Hola, vi su página. ¿KronFlow sirve para atender WhatsApp con varias personas del equipo?'],
   ['agent', 'Hola Valentina. Sí: la bandeja es compartida y cada conversación puede pasar del agente IA a una persona del equipo cuando lo necesites.'],
-  ['customer', '¿Y el agente responde con información de mi negocio?'],
+  ['lead', '¿Y el agente responde con información de mi negocio?'],
   ['agent', 'Responde con el contexto que cargues (catálogo, políticas, preguntas frecuentes) y muestra las fuentes que usó. Las acciones sensibles quedan como propuestas para revisión humana.'],
-  ['customer', '¿Tienen disponibilidad para una demo el jueves?']
+  ['lead', '¿Tienen disponibilidad para una demo el jueves?']
 ].map(([sender, body], i) => ({
   id: 100 + i,
   conversation_id: 1,
@@ -206,7 +206,7 @@ function populated(path, url) {
     [/\/conversations\/(\d+)\/control$/, (m) => ({ conversation_id: Number(m[1]), mode: 'ai_active', owner_user_id: null, ai_enabled: true, tenant_ai_enabled: true, control_version: 1, handoff_reason: null, resolution_reason: null, updated_by: null, updated_at: iso(10) })],
     [/\/conversations\/(\d+)\/agent-handoffs$/, () => page([])],
     [/\/conversations\/(\d+)$/, (m) => conversations.find((c) => c.id === Number(m[1])) ?? conversations[0]],
-    [/\/conversations$/, () => ({ ...page(conversations), next_cursor: null })],
+    [/\/conversations$/, () => ({ ...page(url.searchParams.get('requires_human') === 'true' ? conversations.filter((c) => c.requires_human) : conversations), next_cursor: null })],
     [/\/opportunities\/stages$/, () => ({ items: stages })],
     [/\/opportunities$/, () => page(opportunities)],
     [/\/ai-proposals$/, () => {

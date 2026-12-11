@@ -61,6 +61,8 @@
       <kronflow-skeleton height="88px" />
       <kronflow-skeleton height="88px" />
     </div>
+  } @else if (loadState() !== 'ready' && loadState() !== 'loading') {
+    <kronflow-state-view [state]="loadState()" (retry)="reload()" />
   } @else if (!items().length) {
     <kronflow-empty-state
       title="Sin oportunidades"

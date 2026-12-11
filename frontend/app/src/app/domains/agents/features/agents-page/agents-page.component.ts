@@ -60,6 +60,7 @@ export class AgentsPageComponent implements OnInit {
   readonly loading = signal(false);
   readonly revisionsLoading = signal(false);
   readonly saving = signal(false);
+  readonly catalogFailed = signal(false);
   readonly notice = signal<{ tone: 'success' | 'danger' | 'info'; text: string } | null>(null);
 
   readonly canEdit = computed(() => this.auth.hasPermission('agents.create'));
@@ -91,6 +92,7 @@ export class AgentsPageComponent implements OnInit {
 
   reloadAll(preferredId?: number | null): void {
     this.loading.set(true);
+    this.catalogFailed.set(false);
     this.api
       .listAgents()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -108,6 +110,7 @@ export class AgentsPageComponent implements OnInit {
         },
         error: () => {
           this.loading.set(false);
+          this.catalogFailed.set(true);
           this.notice.set({ tone: 'danger', text: 'No pudimos cargar el catálogo de agentes IA.' });
         }
       });

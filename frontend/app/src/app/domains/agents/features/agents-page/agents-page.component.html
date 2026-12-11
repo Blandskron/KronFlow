@@ -45,7 +45,7 @@
           <span class="muted">{{ agents().length }} registrados</span>
         </div>
 
-        @if (!agents().length) {
+        @if (!agents().length && !catalogFailed()) {
           <kronflow-empty-state
             title="Sin agentes configurados"
             description="Crea tu primer borrador para definir tono, documentos y herramientas."

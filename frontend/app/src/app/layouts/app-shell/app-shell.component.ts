@@ -1,25 +1,40 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   LucideBarChart3,
   LucideBell,
   LucideBookOpen,
   LucideBot,
   LucideHome,
+  LucideKanban,
   LucideLogOut,
   LucideMegaphone,
+  LucideMenu,
   LucideMessageSquare,
   LucidePlug,
+  LucideSettings,
   LucideSmartphone,
   LucideSparkles,
-  LucideUser,
+  LucideTarget,
   LucideUsers,
-  LucideWorkflow
+  LucideWifiOff,
+  LucideWorkflow,
+  LucideX
 } from '@lucide/angular';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
+import { NetworkStatusService } from '@core/services/network-status.service';
 import { WorkspaceStateService } from '@core/services/workspace-state.service';
 import { ThemeToggleComponent, ToastContainerComponent } from '@shared/ui';
 
+interface NavItem {
+  path: string;
+  label: string;
+  icon: string;
+}
+
+/** CRM application frame: grouped sidebar, slim top bar, mobile drawer and offline banner. */
 @Component({
   selector: 'kronflow-app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -35,42 +50,91 @@ import { ThemeToggleComponent, ToastContainerComponent } from '@shared/ui';
     LucideWorkflow,
     LucideBarChart3,
     LucideBell,
-    LucideUser,
     LucideUsers,
     LucideLogOut,
     LucideBookOpen,
     LucideBot,
     LucideMegaphone,
     LucidePlug,
-    LucideSparkles
+    LucideSparkles,
+    LucideSettings,
+    LucideMenu,
+    LucideX,
+    LucideTarget,
+    LucideKanban,
+    LucideWifiOff
   ],
   templateUrl: './app-shell.component.html',
-  styleUrl: './app-shell.component.css'
+  styleUrl: './app-shell.component.css',
+  host: { '(document:keydown.escape)': 'closeNav()' }
 })
 export class AppShellComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly workspace = inject(WorkspaceStateService);
   private readonly auth = inject(AuthService);
+  readonly online = inject(NetworkStatusService).online;
+
+  readonly navOpen = signal(false);
   readonly notificationCount = computed(() => 0);
   readonly tenantLogo = computed(() => this.auth.currentTenant()?.logo_url || '');
   readonly brandName = computed(() => this.auth.currentTenant()?.name || 'KronFlow');
+  readonly displayName = computed(() => this.auth.displayName() || 'Tu cuenta');
+  readonly email = computed(() => this.auth.currentUser()?.email ?? '');
+  readonly initials = computed(() =>
+    this.displayName()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join('') || 'K'
+  );
 
-  readonly navItems = [
-    { path: '/app/home', label: 'Inicio', icon: 'home' },
-    { path: '/app/conversations', label: 'Bandeja', icon: 'message-square' },
-    { path: '/app/contacts', label: 'Contactos', icon: 'users' },
-    { path: '/app/whatsapp', label: 'WhatsApp', icon: 'smartphone' },
-    { path: '/app/business-context', label: 'Contexto', icon: 'book-open' },
-    { path: '/app/agents', label: 'Agentes', icon: 'bot' },
-    { path: '/app/tools', label: 'Herramientas', icon: 'plug' },
-    { path: '/app/opportunities', label: 'Pipeline', icon: 'workflow' },
-    { path: '/app/campaigns', label: 'Campañas', icon: 'megaphone' },
-    { path: '/app/ai-proposals', label: 'Propuestas IA', icon: 'sparkles' },
-    { path: '/app/analytics', label: 'Métricas', icon: 'bar-chart-3' }
+  readonly navGroups: { id: string; label: string; items: NavItem[] }[] = [
+    {
+      id: 'operate',
+      label: 'Operación',
+      items: [
+        { path: '/app/home', label: 'Inicio', icon: 'home' },
+        { path: '/app/conversations', label: 'Bandeja', icon: 'inbox' },
+        { path: '/app/contacts', label: 'Contactos', icon: 'users' },
+        { path: '/app/leads', label: 'Leads', icon: 'target' },
+        { path: '/app/opportunities', label: 'Pipeline', icon: 'pipeline' }
+      ]
+    },
+    {
+      id: 'ai',
+      label: 'Inteligencia',
+      items: [
+        { path: '/app/business-context', label: 'Contexto', icon: 'book' },
+        { path: '/app/agents', label: 'Agentes', icon: 'bot' },
+        { path: '/app/ai-proposals', label: 'Propuestas IA', icon: 'sparkles' },
+        { path: '/app/workflows', label: 'Automatizaciones', icon: 'workflow' }
+      ]
+    },
+    {
+      id: 'channels',
+      label: 'Canales y crecimiento',
+      items: [
+        { path: '/app/whatsapp', label: 'WhatsApp', icon: 'smartphone' },
+        { path: '/app/tools', label: 'Integraciones', icon: 'plug' },
+        { path: '/app/campaigns', label: 'Campañas', icon: 'megaphone' },
+        { path: '/app/analytics', label: 'Métricas', icon: 'chart' }
+      ]
+    }
   ];
+
+  constructor() {
+    this.router.events
+      .pipe(filter((event) => event instanceof NavigationEnd), takeUntilDestroyed())
+      .subscribe(() => this.navOpen.set(false));
+  }
 
   ngOnInit(): void {
     this.auth.loadCurrentUser().subscribe({ error: () => undefined });
+  }
+
+  closeNav(): void {
+    this.navOpen.set(false);
   }
 
   logout(): void {

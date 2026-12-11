@@ -79,7 +79,7 @@
       <div class="studio-grid">
         <aside class="card glass-surface studio-card" aria-label="Flujos configurados">
           <h2>Flujos registrados ({{ workflows().length }})</h2>
-          @if (!workflows().length) {
+          @if (!workflows().length && !loadError()) {
             <kronflow-empty-state
               title="Sin automatizaciones"
               description="Crea un borrador desde plantilla o edita un grafo JSON nuevo."

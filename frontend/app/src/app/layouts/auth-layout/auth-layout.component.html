@@ -1,24 +1,21 @@
 <main class="auth-page">
+  <header class="auth-top">
+    <span class="auth-brand"><span class="app-logo" aria-hidden="true"></span>KronFlow</span>
+    <kronflow-theme-toggle />
+  </header>
   <section class="auth-panel">
-    <div class="auth-theme"><kronflow-theme-toggle /></div>
-    <div class="card glass-surface auth-surface"><ng-content /></div>
+    <div class="auth-surface"><ng-content /></div>
   </section>
-  <section class="auth-visual" aria-label="Resumen de KronFlow">
-    <div class="auth-visual-copy">
-      <div class="auth-visual-brand">
-        <span class="app-logo" aria-hidden="true"></span>
-        <div>
-          <p class="eyebrow">KRONFLOW · OPEN SOURCE BY BLANDSKRON</p>
-          <span class="auth-subtitle">Intelligent CRM</span>
-        </div>
-      </div>
-      <h2>Smart conversations. Seamless automation.</h2>
-      <p class="auth-lead">Centraliza WhatsApp, entrena agentes con contexto RAG verificable y opera tu pipeline comercial con gobernanza Human-in-the-Loop.</p>
-      <div class="auth-chips">
-        <span>WhatsApp QR</span>
-        <span>RAG Context</span>
-        <span>HITL Governance</span>
-      </div>
+  <aside class="auth-aside" aria-label="Qué es KronFlow">
+    <div class="auth-aside-copy">
+      <p class="eyebrow">Intelligent CRM · Open source</p>
+      <h2>Smart conversations.<br><span>Seamless automation.</span></h2>
+      <ul>
+        <li>Bandeja compartida para WhatsApp, webchat y correo.</li>
+        <li>Agente de IA que responde con el contexto de tu empresa.</li>
+        <li>Cada acción sensible queda en manos de una persona.</li>
+      </ul>
     </div>
-  </section>
+    <p class="auth-foot subtle">By BLANDSKRON · Apache 2.0</p>
+  </aside>
 </main>

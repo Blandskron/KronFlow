@@ -11,12 +11,14 @@
 
       h1 {
         margin: 14px 0 0;
-        font-size: 34px;
+        font-size: var(--kf-font-size-24);
       }
 
       .back {
-        color: var(--primary);
-        font-weight: 700;
+        color: var(--kf-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+        font-weight: var(--kf-font-weight-medium);
         width: fit-content;
       }
 
@@ -25,9 +27,11 @@
         padding: 6px 10px;
         border-radius: 8px;
         background: var(--primary-50);
-        color: var(--primary);
+        color: var(--kf-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
         font-size: 13px;
-        font-weight: 800;
+        font-weight: var(--kf-font-weight-semibold);
       }
 
       .status.success {
@@ -38,5 +42,5 @@
       .form-error {
         margin: 0;
         color: var(--error-text);
-        font-weight: 700;
+        font-weight: var(--kf-font-weight-medium);
       }

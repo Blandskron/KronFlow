@@ -12,11 +12,11 @@
 
       h1 {
         margin: 16px 0 0;
-        font-size: 34px;
+        font-size: var(--kf-font-size-24);
       }
 
       label {
-        font-weight: 700;
+        font-weight: var(--kf-font-weight-medium);
         margin-top: 8px;
       }
 
@@ -45,8 +45,10 @@
       .back {
         border: 0;
         background: transparent;
-        color: var(--primary);
-        font-weight: 700;
+        color: var(--kf-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+        font-weight: var(--kf-font-weight-medium);
         width: fit-content;
       }
 
@@ -64,10 +66,12 @@
       .form-error {
         margin: 0;
         color: var(--error-text);
-        font-weight: 700;
+        font-weight: var(--kf-font-weight-medium);
       }
 
 .signup-link { color: var(--muted-foreground); margin: 16px 0 0; }
-.signup-link a { color: var(--primary); font-weight: 700; }
+.signup-link a { color: var(--kf-text);
+  text-decoration: underline;
+  text-underline-offset: 3px; font-weight: var(--kf-font-weight-medium); }
 .google-button:not(:empty), .google-mfa, .google-button ~ .form-error { margin-top: 16px; }
 .google-button { display: flex; }

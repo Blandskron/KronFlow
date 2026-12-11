@@ -2,6 +2,8 @@ import { DatePipe, JsonPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { classifyHttpError } from '@core/utils/http-error';
+import { StateViewComponent, type ViewState } from '@shared/ui/state-view.component';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { AIProposalItem, AIProposalsApiService } from '@domains/agents/data-access/ai-proposals-api.service';
 import {
@@ -16,7 +18,7 @@ import {
 @Component({
   selector: 'kronflow-ai-proposals-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, JsonPipe, PageHeaderComponent, AlertComponent, BadgeComponent, EmptyStateComponent, SkeletonComponent],
+  imports: [DatePipe, JsonPipe, PageHeaderComponent, AlertComponent, BadgeComponent, EmptyStateComponent, SkeletonComponent, StateViewComponent],
   templateUrl: './ai-proposals-page.component.html',
   styleUrl: './ai-proposals-page.component.css'
 })
@@ -29,6 +31,7 @@ export class AIProposalsPageComponent implements OnInit {
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly statusFilter = signal('pending');
+  readonly loadState = signal<ViewState>('loading');
   readonly notice = signal<{ error: boolean; text: string } | null>(null);
   readonly canManage = computed(() => this.auth.hasPermission('crm.manage'));
 
@@ -62,11 +65,13 @@ export class AIProposalsPageComponent implements OnInit {
     this.api.list(this.statusFilter()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (page) => {
         this.items.set(page.items);
+        this.loadState.set('ready');
         this.loading.set(false);
       },
-      error: () => {
+      error: (error: unknown) => {
         this.loading.set(false);
-        this.notice.set({ error: true, text: 'No pudimos cargar las propuestas IA.' });
+        const kind = classifyHttpError(error);
+        this.loadState.set(kind === 'forbidden' ? 'forbidden' : kind === 'offline' ? 'offline' : 'error');
       }
     });
   }

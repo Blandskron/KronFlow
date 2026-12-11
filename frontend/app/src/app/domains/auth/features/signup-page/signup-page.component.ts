@@ -51,7 +51,9 @@ import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component'
   styles: `
     h1 { margin: 16px 0 8px; }
     form { display: grid; gap: 12px; }
-    .back { color: var(--primary); font-weight: 700; }
+    .back { color: var(--kf-text);
+  text-decoration: underline;
+  text-underline-offset: 3px; font-weight: var(--kf-font-weight-medium); }
     .error { margin: 0; color: var(--error-text); }
   `
 })

@@ -122,7 +122,7 @@ export const routes: Routes = [
       },
       {
         path: 'workflows',
-        title: 'Oportunidades · KronFlow',
+        title: 'Automatizaciones · KronFlow',
         loadComponent: () =>
           import('@domains/leads/features/workflows-page/workflows-page.component').then(
             (m) => m.WorkflowsPageComponent

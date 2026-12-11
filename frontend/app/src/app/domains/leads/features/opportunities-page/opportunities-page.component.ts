@@ -2,6 +2,8 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { classifyHttpError } from '@core/utils/http-error';
+import { StateViewComponent, type ViewState } from '@shared/ui/state-view.component';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import {
@@ -29,7 +31,7 @@ import {
     BadgeComponent,
     EmptyStateComponent,
     SkeletonComponent
-  ],
+  , StateViewComponent],
   templateUrl: './opportunities-page.component.html',
   styleUrl: './opportunities-page.component.css'
 })
@@ -44,6 +46,7 @@ export class OpportunitiesPageComponent implements OnInit {
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly outcomeFilter = signal('');
+  readonly loadState = signal<ViewState>('loading');
   readonly notice = signal<{ error: boolean; text: string } | null>(null);
   readonly canManage = computed(() => this.auth.hasPermission('crm.manage'));
 
@@ -90,11 +93,13 @@ export class OpportunitiesPageComponent implements OnInit {
     this.api.list({ outcome, limit: 50 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (page) => {
         this.items.set(page.items);
+        this.loadState.set('ready');
         this.loading.set(false);
       },
-      error: () => {
+      error: (error: unknown) => {
         this.loading.set(false);
-        this.notice.set({ error: true, text: 'No pudimos cargar las oportunidades.' });
+        const kind = classifyHttpError(error);
+        this.loadState.set(kind === 'forbidden' ? 'forbidden' : kind === 'offline' ? 'offline' : 'error');
       }
     });
   }

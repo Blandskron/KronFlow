@@ -57,10 +57,12 @@
         }
       </div>
     } @empty {
+      @if (!connectionsFailed()) {
       <kronflow-empty-state
         title="Sin conexiones configuradas"
         description="Crea una conexión de correo delegada para habilitar envíos."
       />
+      }
     }
   </section>
 

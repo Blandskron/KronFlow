@@ -93,23 +93,27 @@
   max-height: min(60dvh, 540px);
   overflow: auto;
   padding: 16px;
-  background: var(--muted);
+  background: var(--kf-bg-subtle);
   border-radius: 0 0 12px 12px;
 }
 .message-row { display: flex; margin-bottom: 12px; }
 .message-row.agent { justify-content: flex-end; }
 .delivery-detail { display: block; margin-block-start: 4px; }
 .bubble {
-  max-width: 86%;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 3px 14px 14px;
-  background: var(--card);
+  max-width: min(72%, 560px);
+  padding: 8px 12px;
+  border: 1px solid var(--kf-border);
+  border-radius: 4px 12px 12px;
+  background: var(--kf-surface);
+  font-size: var(--kf-font-size-14);
 }
 .agent .bubble {
-  background: var(--selected);
-  border-radius: 14px 3px 14px 14px;
+  border-color: transparent;
+  background: var(--kf-action);
+  color: var(--kf-on-action);
+  border-radius: 12px 4px 12px 12px;
 }
+.agent .bubble small { color: color-mix(in srgb, var(--kf-on-action) 72%, transparent); }
 .bubble p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble small { color: var(--muted-foreground); }
 .thread-empty {

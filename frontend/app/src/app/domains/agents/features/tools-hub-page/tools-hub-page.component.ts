@@ -73,6 +73,7 @@ export class ToolsHubPageComponent implements OnInit {
   readonly selectedWidgetId = signal<number | null>(null);
   readonly loading = signal(false);
   readonly busy = signal(false);
+  readonly catalogFailed = signal(false);
   readonly notice = signal<{ tone: 'success' | 'danger' | 'info'; text: string } | null>(null);
 
   readonly selectedWidget = computed(
@@ -151,6 +152,7 @@ export class ToolsHubPageComponent implements OnInit {
 
   reloadAll(preferredWidgetId?: number | null): void {
     this.loading.set(true);
+    this.catalogFailed.set(false);
     forkJoin({
       tools: this.api.listTools(),
       invocations: this.api.listInvocations({ limit: 25 }),
@@ -184,6 +186,7 @@ export class ToolsHubPageComponent implements OnInit {
         },
         error: () => {
           this.loading.set(false);
+          this.catalogFailed.set(true);
           this.notice.set({ tone: 'danger', text: 'No pudimos cargar el Hub de herramientas y webchat.' });
         }
       });

@@ -29,6 +29,7 @@ export class CampaignsPageComponent implements OnInit {
     this.connections().filter((c) => c.channel === 'email' && c.status === 'active' && c.verified)
   );
   readonly busy = signal(false);
+  readonly connectionsFailed = signal(false);
   readonly notice = signal<{ error: boolean; text: string } | null>(null);
   readonly lastCampaign = signal<CampaignSummary | null>(null);
   readonly audiencePreview = signal<CampaignAudiencePreview | null>(null);
@@ -53,8 +54,14 @@ export class CampaignsPageComponent implements OnInit {
 
   loadConnections(): void {
     this.api.listConnections().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (items) => this.connections.set(items),
-      error: () => this.notice.set({ error: true, text: 'No pudimos cargar las conexiones de canal.' })
+      next: (items) => {
+        this.connectionsFailed.set(false);
+        this.connections.set(items);
+      },
+      error: () => {
+        this.connectionsFailed.set(true);
+        this.notice.set({ error: true, text: 'No pudimos cargar las conexiones de canal.' });
+      }
     });
   }
 

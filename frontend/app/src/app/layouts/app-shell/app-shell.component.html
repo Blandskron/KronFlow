@@ -1,94 +1,122 @@
-<div class="dashboard">
+<div class="shell" [class.nav-open]="navOpen()">
   <a class="skip-link" href="#workspace-content" (click)="$event.preventDefault(); workspaceContent.focus()">Ir al contenido</a>
-  <aside class="sidebar glass-surface">
-    <a class="brand product-brand" routerLink="/app/home">
-      <span class="app-logo" aria-hidden="true"></span>
-      <span><strong>KronFlow</strong><small>by BLANDSKRON</small></span>
-    </a>
-    <nav aria-label="Navegación del CRM">
-      @for (item of navItems; track item.path) {
-        <a
-          [routerLink]="item.path"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: false }"
-          ariaCurrentWhenActive="page"
-        >
-          @switch (item.icon) {
-            @case ('home') {
-              <span class="nav-icon"><svg lucideHome size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('message-square') {
-              <span class="nav-icon"><svg lucideMessageSquare size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('users') {
-              <span class="nav-icon"><svg lucideUsers size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('smartphone') {
-              <span class="nav-icon"><svg lucideSmartphone size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('book-open') {
-              <span class="nav-icon"><svg lucideBookOpen size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('bot') {
-              <span class="nav-icon"><svg lucideBot size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('plug') {
-              <span class="nav-icon"><svg lucidePlug size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('workflow') {
-              <span class="nav-icon"><svg lucideWorkflow size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('megaphone') {
-              <span class="nav-icon"><svg lucideMegaphone size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('sparkles') {
-              <span class="nav-icon"><svg lucideSparkles size="20" aria-hidden="true"></svg></span>
-            }
-            @case ('bar-chart-3') {
-              <span class="nav-icon"><svg lucideBarChart3 size="20" aria-hidden="true"></svg></span>
-            }
-          }
-          <span class="nav-label">{{ item.label }}</span>
-        </a>
-      }
-    </nav>
-    <kronflow-theme-toggle />
-  </aside>
 
-  <section class="workspace">
-    <header class="topbar glass-surface">
-      <div class="brand">
-        <span class="app-logo small" [class.has-image]="tenantLogo()">
+  <aside id="app-sidebar" class="sidebar" aria-label="Barra lateral">
+    <div class="sidebar-head">
+      <a class="workspace-switch" routerLink="/app/home" (click)="closeNav()">
+        <span class="workspace-logo" [class.has-image]="tenantLogo()" aria-hidden="true">
           @if (tenantLogo(); as logo) {
             <img [src]="logo" alt="">
+          } @else {
+            <span class="app-logo"></span>
           }
         </span>
-        <span class="workspace-brand">
+        <span class="workspace-name">
           <strong>{{ brandName() }}</strong>
-          <small>KronFlow · by BLANDSKRON</small>
+          <small>KronFlow</small>
         </span>
-      </div>
-      <div class="actions">
-        <kronflow-theme-toggle class="mobile-theme" />
-        <a class="notify" routerLink="/app/notifications" routerLinkActive="active" ariaCurrentWhenActive="page" aria-label="Notificaciones">
-          <svg lucideBell size="20" aria-hidden="true"></svg>
-          @if (notificationCount() > 0) {
-            <span>{{ notificationCount() }}</span>
-          }
+      </a>
+      <button type="button" class="icon-btn nav-close" aria-label="Cerrar navegación" (click)="closeNav()">
+        <svg lucideX size="18" aria-hidden="true"></svg>
+      </button>
+    </div>
+
+    <nav class="nav" aria-label="Navegación del CRM">
+      @for (group of navGroups; track group.label) {
+        <div class="nav-group">
+          <span class="nav-group-label" [id]="'nav-' + group.id">{{ group.label }}</span>
+          <ul [attr.aria-labelledby]="'nav-' + group.id">
+            @for (item of group.items; track item.path) {
+              <li>
+                <a
+                  class="nav-item"
+                  [routerLink]="item.path"
+                  routerLinkActive="active"
+                  ariaCurrentWhenActive="page"
+                  (click)="closeNav()"
+                >
+                  <span class="nav-icon" aria-hidden="true">
+                    @switch (item.icon) {
+                      @case ('home') { <svg lucideHome size="16"></svg> }
+                      @case ('inbox') { <svg lucideMessageSquare size="16"></svg> }
+                      @case ('users') { <svg lucideUsers size="16"></svg> }
+                      @case ('target') { <svg lucideTarget size="16"></svg> }
+                      @case ('pipeline') { <svg lucideKanban size="16"></svg> }
+                      @case ('book') { <svg lucideBookOpen size="16"></svg> }
+                      @case ('bot') { <svg lucideBot size="16"></svg> }
+                      @case ('sparkles') { <svg lucideSparkles size="16"></svg> }
+                      @case ('workflow') { <svg lucideWorkflow size="16"></svg> }
+                      @case ('plug') { <svg lucidePlug size="16"></svg> }
+                      @case ('smartphone') { <svg lucideSmartphone size="16"></svg> }
+                      @case ('megaphone') { <svg lucideMegaphone size="16"></svg> }
+                      @case ('chart') { <svg lucideBarChart3 size="16"></svg> }
+                    }
+                  </span>
+                  <span class="nav-label">{{ item.label }}</span>
+                </a>
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </nav>
+
+    <div class="sidebar-foot">
+      <a class="nav-item" routerLink="/app/settings" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeNav()">
+        <span class="nav-icon" aria-hidden="true"><svg lucideSettings size="16"></svg></span>
+        <span class="nav-label">Configuración</span>
+      </a>
+      <div class="user-row">
+        <a class="user" routerLink="/app/settings" [queryParams]="{ tab: 'profile' }" (click)="closeNav()" aria-label="Tu perfil">
+          <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+          <span class="user-name">
+            <strong>{{ displayName() }}</strong>
+            <small>{{ email() }}</small>
+          </span>
         </a>
-        <a class="user" routerLink="/app/settings" [queryParams]="{ tab: 'profile' }" routerLinkActive="active" ariaCurrentWhenActive="page" aria-label="Configuración">
-          <svg lucideUser size="18" aria-hidden="true"></svg>
-        </a>
-        <button class="btn btn-ghost logout" type="button" title="Cerrar sesión" aria-label="Salir — Cerrar sesión" (click)="logout()">
-          <svg lucideLogOut size="18" aria-hidden="true"></svg>
-          <span>Salir</span>
+        <kronflow-theme-toggle />
+        <button class="icon-btn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" (click)="logout()">
+          <svg lucideLogOut size="16" aria-hidden="true"></svg>
         </button>
       </div>
+    </div>
+  </aside>
+
+  <button type="button" class="scrim" aria-label="Cerrar navegación" tabindex="-1" (click)="closeNav()"></button>
+
+  <div class="workspace">
+    <header class="topbar">
+      <button
+        type="button"
+        class="icon-btn nav-toggle"
+        aria-label="Abrir navegación"
+        aria-controls="app-sidebar"
+        [attr.aria-expanded]="navOpen()"
+        (click)="navOpen.set(true)"
+      >
+        <svg lucideMenu size="18" aria-hidden="true"></svg>
+      </button>
+      <span class="topbar-title">{{ brandName() }}</span>
+      <div class="topbar-actions">
+        <a class="icon-btn" routerLink="/app/notifications" routerLinkActive="active" ariaCurrentWhenActive="page" aria-label="Notificaciones">
+          <svg lucideBell size="18" aria-hidden="true"></svg>
+          @if (notificationCount() > 0) {
+            <span class="count notify-count">{{ notificationCount() }}</span>
+          }
+        </a>
+      </div>
     </header>
+
+    @if (!online()) {
+      <div class="offline-banner" role="status">
+        <svg lucideWifiOff size="16" aria-hidden="true"></svg>
+        <span>Sin conexión. Los cambios no se guardarán hasta que vuelvas a estar en línea.</span>
+      </div>
+    }
 
     <main #workspaceContent id="workspace-content" class="content" tabindex="-1">
       <router-outlet />
     </main>
-  </section>
+  </div>
   <kronflow-toast-container />
 </div>

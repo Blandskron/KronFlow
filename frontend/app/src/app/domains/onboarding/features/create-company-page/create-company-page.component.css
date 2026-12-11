@@ -14,18 +14,20 @@
         padding: 6px 10px;
         border-radius: 8px;
         background: var(--primary-50);
-        color: var(--primary);
+        color: var(--kf-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
         font-size: 13px;
-        font-weight: 800;
+        font-weight: var(--kf-font-weight-semibold);
       }
 
       h1 {
         margin: 8px 0 0;
-        font-size: 34px;
+        font-size: var(--kf-font-size-24);
       }
 
       label {
-        font-weight: 700;
+        font-weight: var(--kf-font-weight-medium);
       }
 
       .country {
@@ -36,5 +38,5 @@
       .form-error {
         margin: 0;
         color: var(--error-500);
-        font-weight: 700;
+        font-weight: var(--kf-font-weight-medium);
       }

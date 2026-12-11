@@ -1,34 +1,108 @@
 <section class="page-section">
-  <header class="heading">
-    <span class="eyebrow">WORKSPACE · KRONFLOW</span>
-    <h1>Hola, {{ displayName() }}</h1>
-    <p class="muted">{{ tenantName() }}</p>
-  </header>
-
-  <div class="overview">
-    <article class="card workspace glass-surface">
-      <span class="icon ready"><svg lucideLink size="24" aria-hidden="true"></svg></span>
-      <h2>Conecta tu WhatsApp</h2>
-      <p class="muted">Vincula tu cuenta con un código QR para recibir conversaciones y responder con tu agente.</p>
-      <a class="btn btn-primary" routerLink="/app/whatsapp">Conectar WhatsApp</a>
-    </article>
-
-    <a class="card shortcut glass-surface context" routerLink="/app/business-context">
-      <span class="icon"><svg lucideBookOpen size="22" aria-hidden="true"></svg></span>
-      <strong>Configurar agente</strong>
-      <span class="muted">Agrega tu catálogo, políticas y preguntas frecuentes. Prueba las respuestas antes de conectar el canal.</span>
+  <kronflow-page-header [title]="'Hola, ' + displayName()" [subtitle]="tenantName()">
+    <a class="btn btn-secondary btn-sm" routerLink="/app/contacts/new">Nuevo contacto</a>
+    <a class="btn btn-primary btn-sm" routerLink="/app/conversations">
+      <svg lucideMessageSquare size="16" aria-hidden="true"></svg>
+      Abrir bandeja
     </a>
+  </kronflow-page-header>
 
-    <a class="card shortcut glass-surface" routerLink="/app/conversations">
-      <span class="icon"><svg lucideMessageSquare size="22" aria-hidden="true"></svg></span>
-      <strong>Conversaciones</strong>
-      <span class="muted">Revisa los mensajes y las solicitudes de atención.</span>
-    </a>
+  <section class="metrics" aria-label="Resumen de actividad">
+    @if (store.summaryState() === 'ready') {
+      @for (metric of metrics(); track metric.label) {
+        <a class="metric-tile" [routerLink]="metric.link" [class.emphasis]="metric.emphasis">
+          <span class="metric-label">{{ metric.label }}</span>
+          <span class="metric-value">{{ metric.value | number }}</span>
+          @if (metric.hint) {
+            <span class="metric-hint">{{ metric.hint }}</span>
+          }
+        </a>
+      }
+    } @else {
+      <kronflow-state-view class="metrics-state" [state]="store.summaryState()" [compact]="true" title="" (retry)="store.load()" />
+    }
+  </section>
 
-    <a class="card shortcut glass-surface" routerLink="/app/settings">
-      <span class="icon"><svg lucideSettings size="22" aria-hidden="true"></svg></span>
-      <strong>Configuración</strong>
-      <span class="muted">Administra tu empresa y el acceso de tu equipo.</span>
-    </a>
+  <div class="layout">
+    <section class="panel" aria-labelledby="attention-title">
+      <header class="panel-header">
+        <h2 id="attention-title">Requieren atención</h2>
+        <a class="btn btn-ghost btn-sm" routerLink="/app/conversations">Ver bandeja <svg lucideArrowRight size="14" aria-hidden="true"></svg></a>
+      </header>
+      @switch (store.attentionState()) {
+        @case ('ready') {
+          <ul class="attention-list">
+            @for (conversation of store.attention(); track conversation.id) {
+              <li>
+                <a class="attention-item" routerLink="/app/conversations" [queryParams]="{ conversation: conversation.id }">
+                  <span class="avatar" aria-hidden="true">{{ conversation.lead_name.charAt(0) }}</span>
+                  <span class="attention-copy">
+                    <strong>{{ conversation.lead_name }}</strong>
+                    <span class="muted">{{ conversation.last_message || 'Sin mensajes' }}</span>
+                  </span>
+                  <span class="attention-meta">
+                    <span class="badge badge-warning">Solicita persona</span>
+                    @if (conversation.last_message_at) {
+                      <time class="subtle" [attr.datetime]="conversation.last_message_at">{{ conversation.last_message_at | date: 'shortTime' }}</time>
+                    }
+                  </span>
+                </a>
+              </li>
+            }
+          </ul>
+        }
+        @case ('empty') {
+          <div class="panel-body">
+            <kronflow-state-view state="empty" [compact]="true" title="Nada pendiente" description="Ninguna conversación espera a una persona en este momento." />
+          </div>
+        }
+        @default {
+          <div class="panel-body">
+            <kronflow-state-view [state]="store.attentionState()" [compact]="true" (retry)="store.load()" />
+          </div>
+        }
+      }
+    </section>
+
+    <div class="side">
+      <section class="panel" aria-labelledby="steps-title">
+        <header class="panel-header">
+          <h2 id="steps-title">Primeros pasos</h2>
+          <span class="subtle">{{ pendingSteps() === 0 ? 'Completado' : pendingSteps() + ' pendientes' }}</span>
+        </header>
+        <ol class="steps">
+          @for (step of store.checklist(); track step.id) {
+            <li [class.done]="step.done">
+              <span class="step-mark" aria-hidden="true">
+                @if (step.done) { <svg lucideCheck size="12"></svg> } @else { <svg lucideCircle size="12"></svg> }
+              </span>
+              <a [routerLink]="step.link">{{ step.label }}</a>
+              <span class="sr-only">{{ step.done ? 'completado' : 'pendiente' }}</span>
+            </li>
+          }
+        </ol>
+      </section>
+
+      <section class="panel" aria-labelledby="context-title">
+        <header class="panel-header">
+          <h2 id="context-title">Contexto del agente</h2>
+          <a class="btn btn-ghost btn-sm" routerLink="/app/business-context">Gestionar</a>
+        </header>
+        <div class="panel-body">
+          @if (store.contextState() === 'ready') {
+            <dl class="desc-list">
+              <dt>Estado</dt>
+              <dd><span class="badge badge-neutral with-dot">{{ contextLabel() }}</span></dd>
+              <dt>Documentos activos</dt>
+              <dd class="mono">{{ store.context()?.active_documents_count ?? 0 }}</dd>
+              <dt>Actualizado</dt>
+              <dd>{{ store.context()?.last_updated_at ? (store.context()?.last_updated_at | date: 'medium') : 'Nunca' }}</dd>
+            </dl>
+          } @else {
+            <kronflow-state-view [state]="store.contextState()" [compact]="true" (retry)="store.load()" />
+          }
+        </div>
+      </section>
+    </div>
   </div>
 </section>

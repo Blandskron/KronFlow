@@ -15,7 +15,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
 | IAM & Tenants | `backend/auth` | Django 5 / DRF / PG / Redis | `8000` | [backend/auth/README.md](backend/auth/README.md) |
 | CRM & Operaciones | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` | [backend/operational/README.md](backend/operational/README.md) |
-| Runtime IA & RAG | `backend/agent-core` | FastAPI / RAG / Groq opcional | `8002` | [backend/agent-core/README.md](backend/agent-core/README.md) |
+| Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail-service` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail-service/README.md](backend/mail-service/README.md) |
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `8081` (`4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
@@ -56,7 +56,7 @@ Carga la skill correspondiente antes de editar cada dominio:
 | Skill | Ruta | Cuándo usarla |
 | --- | --- | --- |
 | `ui-ux-pro-max` | [.agents/skills/ui-ux-pro-max/SKILL.md](.agents/skills/ui-ux-pro-max/SKILL.md) | Diseño visual, Design System, accesibilidad WCAG 2.2 AA, layout y componentes UI |
-| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational`, `auth`, `agent-core`, `mail-service`, schemas y migraciones |
+| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational`, `auth`, `agent`, `mail-service`, schemas y migraciones |
 | `angular-frontend` | [.agents/skills/angular-frontend/SKILL.md](.agents/skills/angular-frontend/SKILL.md) | Cambios en `frontend/app` o `frontend/landing`, rutas, servicios HTTP, Vitest y ESLint |
 | `compose-deploy-and-ci` | [.agents/skills/compose-deploy-and-ci/SKILL.md](.agents/skills/compose-deploy-and-ci/SKILL.md) | Cambios en `deploy/`, `compose*.yaml`, smoke tests, CI (`validate.yml`) y `gitleaks` |
 | `docs-and-agents-protocol` | [.agents/skills/docs-and-agents-protocol/SKILL.md](.agents/skills/docs-and-agents-protocol/SKILL.md) | Actualizar `README.md`, `ARCHITECTURE.md`, `AGENTS.md` o skills manteniendo estructura minimalista |
@@ -80,7 +80,7 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 | --- | --- |
 | `backend/auth` | `ruff check --select E9,F63,F7,F82 .` · `python manage.py check` · `python manage.py test` |
 | `backend/operational` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
-| `backend/agent-core` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
+| `backend/agent` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail-service` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/baileys` | `npm test` |
 | `frontend/app` / `frontend/landing` | `npm run lint` · `npm test` · `npm run build` |

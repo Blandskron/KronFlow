@@ -6,7 +6,7 @@ services:
       BAILEYS_INTERNAL_TOKEN_FILE: /run/kronflow/internal_token
       BAILEYS_INGEST_TENANT_CODE: ${BAILEYS_INGEST_TENANT_CODE:-}
       BAILEYS_INGEST_KEY: ${BAILEYS_INGEST_KEY:-}
-      AGENT_CORE_URL: http://agent-core:8002
+      AGENT_CORE_URL: http://agent:8002
       BAILEYS_SESSIONS_DIR: /app/sessions
       OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
     volumes:

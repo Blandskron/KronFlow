@@ -1,7 +1,7 @@
 """Fast JWT revocation markers in shared Redis (PRV-007).
 
 Writes compact denylist / revocation-epoch keys read by operational,
-agent-core and this service so logout, session revocation, role changes, or
+agent and this service so logout, session revocation, role changes, or
 tenant suspension invalidate active access tokens immediately (<5s).
 
 Markers are also written under the pre-rename prefix so verifiers that have not
@@ -100,7 +100,7 @@ def revoke_tenant_tokens(
 
 
 def is_token_revoked(claims: dict, *, client=None) -> bool:
-    """Mirror of the verifier check in operational / agent-core.
+    """Mirror of the verifier check in operational / agent.
 
     ``jti`` and ``session`` markers are exact denylist entries; ``user`` and
     ``tenant`` markers are epochs that revoke tokens issued at or before them.

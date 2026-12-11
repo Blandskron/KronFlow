@@ -9,7 +9,7 @@
       }
     </div>
 
-    <div class="chat-messages">
+    <div class="chat-messages" #chatScroller aria-live="polite">
       @if (simMessages().length === 0) {
         <kronflow-empty-state
           title="Sin mensajes aún"
@@ -19,7 +19,11 @@
         </kronflow-empty-state>
       }
       @for (msg of simMessages(); track msg.id) {
-        @if (msg.sender === 'bot') {
+        @if (msg.isError) {
+          <div class="chat-bubble bot error" role="alert">
+            <span class="bubble-text">{{ msg.text }}</span>
+          </div>
+        } @else if (msg.sender === 'bot') {
           <button
             type="button"
             class="chat-bubble bot interactive-bubble"
@@ -94,6 +98,9 @@
       <button class="btn btn-secondary full-width" type="button" (click)="openCorrectionModal()">
         Corregir respuesta (crear regla)
       </button>
+      @if (ruleSaved()) {
+        <p class="rule-saved" role="status">{{ ruleSaved() }}</p>
+      }
     } @else {
       <kronflow-empty-state
         title="Inspecciona una respuesta"
@@ -118,9 +125,14 @@
       <label for="context-rule-body">Regla o respuesta esperada</label>
       <textarea id="context-rule-body" class="field" rows="5" formControlName="content" placeholder="Ej: La empresa atiende emergencias 24/7…"></textarea>
     </div>
+    @if (ruleError()) {
+      <p class="rule-error" role="alert">{{ ruleError() }}</p>
+    }
     <div class="dialog-actions">
       <button class="btn btn-secondary" type="button" (click)="correctionDialog.close()">Cancelar</button>
-      <button class="btn btn-primary" type="submit" [disabled]="ruleForm.invalid">Guardar regla</button>
+      <button class="btn btn-primary" type="submit" [disabled]="ruleForm.invalid || ruleSaving()">
+        {{ ruleSaving() ? 'Guardando…' : 'Guardar regla' }}
+      </button>
     </div>
   </form>
 </kronflow-dialog>

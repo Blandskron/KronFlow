@@ -21,6 +21,8 @@ export interface AgentMessageRequest {
     campaign_id?: string | null;
     raw_payload: Record<string, unknown>;
   };
+  agent_id?: number | null;
+  agent_revision_id?: number | null;
 }
 
 export interface AgentSource {
@@ -41,21 +43,37 @@ export interface AgentMessageResponse {
     content: string;
   };
   actions: Array<{
-    type: 'create_lead' | 'schedule_meeting' | 'send_email' | 'handoff_human' | 'create_ticket' | 'none';
+    type:
+      | 'create_lead'
+      | 'schedule_meeting'
+      | 'send_email'
+      | 'handoff_human'
+      | 'create_ticket'
+      | 'crm.contact.rename'
+      | 'crm.lead.update_stage'
+      | 'crm.opportunity.add_note'
+      | 'crm.conversation.request_handoff'
+      | 'none';
     payload: Record<string, unknown>;
   }>;
   requires_human: boolean;
   confidence: number;
   sources: AgentSource[];
   next_step: 'continue_conversation' | 'wait_user' | 'handoff' | 'close';
+  agent_id?: number | null;
+  agent_revision_id?: number | null;
+  ai_disclosure?: string;
 }
+
+/** Lifecycle states a person may set; processing/error states are assigned by the platform. */
+export type WritableDocumentStatus = 'draft' | 'active' | 'deprecated';
 
 export interface ContextDocumentPayload {
   title: string;
   filename: string;
   content: string;
   content_type: string;
-  status: 'pending' | 'uploading' | 'received' | 'processing' | 'active' | 'rejected' | 'error' | 'draft' | 'deprecated';
+  status: WritableDocumentStatus;
   priority: number;
 }
 
@@ -111,6 +129,9 @@ export interface SetupSessionRead {
 
 export interface GeneratedContextRead {
   summary: string;
+  status?: string;
+  /** Draft document the assistant saved into the business context, when persistence is available. */
+  document_id?: number | null;
 }
 
 export interface RuleRead {
@@ -133,7 +154,6 @@ export interface RuleCreate {
 
 export interface RulePatch {
   name?: string;
-  rule_type?: string;
   content?: string;
   priority?: number;
   is_active?: boolean;

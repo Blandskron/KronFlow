@@ -1,9 +1,21 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideInfo, LucideMessageSquare, LucideSend } from '@lucide/angular';
-import { AgentCoreService } from '@domains/agents/data-access';
+import { AgentCoreService, agentErrorMessage } from '@domains/agents/data-access';
 import { AgentActionItem, AgentSource } from '@domains/agents/domain';
 import { BadgeComponent, DialogComponent, EmptyStateComponent } from '@shared/ui';
 
@@ -15,7 +27,12 @@ export interface SimulatorMessage {
   requiresHuman?: boolean;
   sources?: AgentSource[];
   actions?: AgentActionItem[];
+  /** A failed simulation: shown as a notice, never as an agent reply with 0% confidence. */
+  isError?: boolean;
 }
+
+/** Keeps the correction title inside the rule name limit (160). */
+const MAX_PROMPT_IN_RULE_NAME = 120;
 
 @Component({
   selector: 'kronflow-agent-simulator-panel',
@@ -37,16 +54,24 @@ export class AgentSimulatorPanelComponent {
   private readonly agentService = inject(AgentCoreService);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   readonly hasDraftDocuments = input(false);
   readonly publishDrafts = output<void>();
   readonly errorOccurred = output<string>();
 
   private readonly correctionDialog = viewChild.required<DialogComponent>('correctionDialog');
+  private readonly chatScroller = viewChild<ElementRef<HTMLElement>>('chatScroller');
 
   readonly simMessages = signal<SimulatorMessage[]>([]);
   readonly simLoading = signal(false);
   readonly selectedMessage = signal<SimulatorMessage | null>(null);
+  readonly ruleSaving = signal(false);
+  readonly ruleError = signal('');
+  readonly ruleSaved = signal('');
+
+  /** One simulated conversation per panel, so traces never mix with other users' simulations. */
+  private readonly conversationId = `sim-${crypto.randomUUID()}`;
 
   readonly simForm = this.fb.nonNullable.group({
     prompt: ['', [Validators.required, Validators.maxLength(2000)]]
@@ -65,11 +90,12 @@ export class AgentSimulatorPanelComponent {
     this.simMessages.update((list) => [...list, { id: crypto.randomUUID(), sender: 'user', text }]);
     this.simForm.reset({ prompt: '' });
     this.simLoading.set(true);
+    this.scrollToLatest();
 
     this.agentService
       .simulate({
         channel: 'webchat',
-        conversation_id: 'sim-session-1',
+        conversation_id: this.conversationId,
         customer: { external_id: 'sim-user' },
         message: { type: 'text', content: text, attachments: [] },
         metadata: { raw_payload: {} }
@@ -89,41 +115,65 @@ export class AgentSimulatorPanelComponent {
           this.simMessages.update((list) => [...list, botMsg]);
           this.selectedMessage.set(botMsg);
           this.simLoading.set(false);
+          this.scrollToLatest();
         },
-        error: () => {
+        error: (error: unknown) => {
           this.simMessages.update((list) => [
             ...list,
             {
               id: crypto.randomUUID(),
               sender: 'bot',
-              text: 'Error de simulación. El core no respondió de forma correcta. Revisa la conectividad en el puerto 8002.'
+              isError: true,
+              text: agentErrorMessage(error, 'No pudimos simular la respuesta. Intenta nuevamente.', {
+                422: 'La pregunta no es válida para el simulador. Revisa el texto e intenta nuevamente.'
+              })
             }
           ]);
           this.simLoading.set(false);
+          this.scrollToLatest();
         }
       });
   }
 
+  /** Keeps the newest turn in view; the chat has a fixed height and scrolls on its own. */
+  private scrollToLatest(): void {
+    afterNextRender(
+      () => {
+        const scroller = this.chatScroller()?.nativeElement;
+        if (scroller) {
+          scroller.scrollTop = scroller.scrollHeight;
+        }
+      },
+      { injector: this.injector }
+    );
+  }
+
   selectMessage(msg: SimulatorMessage): void {
-    if (msg.sender === 'bot') {
+    if (msg.sender === 'bot' && !msg.isError) {
       this.selectedMessage.set(msg);
     }
   }
 
   openCorrectionModal(): void {
-    if (!this.selectedMessage()) return;
+    const selected = this.selectedMessage();
+    if (!selected) return;
     const msgs = this.simMessages();
-    const lastUserPrompt = msgs[msgs.length - 2]?.text || 'pregunta';
+    const index = msgs.findIndex((msg) => msg.id === selected.id);
+    const prompt = msgs.slice(0, Math.max(index, 0)).reverse().find((msg) => msg.sender === 'user')?.text || 'pregunta';
+    const shortPrompt = prompt.length > MAX_PROMPT_IN_RULE_NAME ? `${prompt.slice(0, MAX_PROMPT_IN_RULE_NAME - 1)}…` : prompt;
     this.ruleForm.setValue({
-      name: `Corrección para: "${lastUserPrompt}"`,
+      name: `Corrección para: "${shortPrompt}"`,
       content: ''
     });
+    this.ruleError.set('');
     this.correctionDialog().open();
   }
 
   saveCorrection(): void {
-    if (this.ruleForm.invalid) return;
+    if (this.ruleForm.invalid || this.ruleSaving()) return;
     const { name, content } = this.ruleForm.getRawValue();
+    this.ruleSaving.set(true);
+    this.ruleError.set('');
     this.agentService
       .createRule({
         name: name.trim(),
@@ -135,10 +185,19 @@ export class AgentSimulatorPanelComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          this.ruleSaving.set(false);
           this.ruleForm.reset({ name: '', content: '' });
           this.correctionDialog().close();
+          this.ruleSaved.set('Regla guardada. Se aplicará en las próximas respuestas generadas con IA.');
         },
-        error: () => this.errorOccurred.emit('Error al crear la regla. Verifica la persistencia en el core.')
+        error: (error: unknown) => {
+          this.ruleSaving.set(false);
+          const message = agentErrorMessage(error, 'No pudimos guardar la regla. Intenta nuevamente.', {
+            422: 'Revisa la regla: el nombre admite hasta 160 caracteres y el contenido hasta 2000.'
+          });
+          this.ruleError.set(message);
+          this.errorOccurred.emit(message);
+        }
       });
   }
 }

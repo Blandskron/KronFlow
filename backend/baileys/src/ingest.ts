@@ -3,7 +3,7 @@ import type { WAMessage } from "baileys";
 import type { ProviderReceipt } from "./receipts.js";
 import { advanceTurn, processTurn, type SendText, type TurnSnapshot } from "./turn-pipeline.js";
 
-/** A non-2xx answer from Operational or agent-core; `status` is logged, the body never is. */
+/** A non-2xx answer from Operational or agent; `status` is logged, the body never is. */
 export class PipelineHttpError extends Error {
   constructor(readonly status: number) {
     super(`WhatsApp pipeline HTTP ${status}`);

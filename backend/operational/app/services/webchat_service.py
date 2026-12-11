@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import logging
 import secrets
 from typing import Any
 import urllib.error
@@ -33,6 +34,9 @@ from app.services.workflow_cancellation import cancel_waiting_runs_in_tx
 from app.tenant_models.context import TenantAgentProfile
 from app.tenant_models.operations import Cliente, Conversation, Message
 from app.tenant_models.phase4_hub import WebchatSession
+
+logger = logging.getLogger(__name__)
+WEBCHAT_FALLBACK_REPLY = "Recibimos tu mensaje. Un integrante del equipo te responderá en breve por este medio."
 
 
 _WEBCHAT_LIMITER: IngestRateLimiter | None = None
@@ -375,8 +379,9 @@ def _default_reply(
     agent_url = get_settings().agent_core_url.strip()
     internal_token = get_settings().internal_token.strip()
     if agent_url and internal_token:
+        # Internal route: the agent authenticates Operational by X-Internal-Token, never by user JWT.
         req = urllib.request.Request(
-            f"{agent_url.rstrip('/')}/api/v1/agent/messages",
+            f"{agent_url.rstrip('/')}/api/v1/agent/internal/tenants/{int(tenant.auth_tenant_id)}/messages",
             method="POST",
             data=json.dumps(
                 {
@@ -399,9 +404,12 @@ def _default_reply(
                     content = data["reply"].get("content")
                     if isinstance(content, str) and content.strip():
                         return content.strip()
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-            pass
-    return "Recibimos tu mensaje. Un integrante del equipo te responderá en breve por este medio."
+            logger.warning("webchat_agent_reply outcome=empty tenant=%s", tenant.auth_tenant_id)
+        except urllib.error.HTTPError as exc:
+            logger.warning("webchat_agent_reply outcome=rejected tenant=%s downstream_status=%s", tenant.auth_tenant_id, exc.code)
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+            logger.warning("webchat_agent_reply outcome=unavailable tenant=%s err_type=%s", tenant.auth_tenant_id, type(exc).__name__)
+    return WEBCHAT_FALLBACK_REPLY
 
 
 def post_webchat_message(

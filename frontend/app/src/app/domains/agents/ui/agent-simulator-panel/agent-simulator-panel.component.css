@@ -140,3 +140,19 @@ h4 {
     grid-template-columns: 1fr;
   }
 }
+
+.chat-bubble.error {
+  background: var(--error-100);
+  color: var(--error-text);
+  border-color: var(--error);
+}
+
+.rule-error {
+  color: var(--error-text);
+  margin: 0;
+}
+
+.rule-saved {
+  color: var(--success-text);
+  margin: var(--space-2) 0 0;
+}

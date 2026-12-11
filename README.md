@@ -50,7 +50,7 @@ KronFlow/
 ├── backend/
 │   ├── auth/          # IAM, JWT RS256, tenants, membresías y RBAC (Django)
 │   ├── operational/   # CRM multi-schema PG18, inbox HITL, pipeline, campañas y privacidad (FastAPI)
-│   ├── agent-core/            # Runtime conversacional omnicanal, RAG y simulador IA (FastAPI)
+│   ├── agent/                 # Runtime conversacional omnicanal, RAG y simulador IA (FastAPI)
 │   ├── mail-service/          # Gateway HTTP de correo transaccional e idempotencia Redis (FastAPI)
 │   └── baileys/               # Conector WhatsApp QR por tenant con ingestión de consentimiento (Node/TS)
 ├── frontend/
@@ -79,7 +79,7 @@ Un checkout limpio arranca sin `.env`: el servicio `init` genera credenciales pe
 | KronFlow CRM | http://localhost:8081 |
 | IAM health | http://localhost:8000/healthz/ |
 | Operational readiness | http://localhost:8001/readyz |
-| Agent Core readiness | http://localhost:8002/ready |
+| Agent readiness | http://localhost:8002/ready |
 | Email gateway | Dirección interna en `http://mail-service:8000` |
 
 ### Arranque estándar (desde cero)
@@ -131,7 +131,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 ## Canales y proveedor IA
 
 - **WhatsApp:** empareja una cuenta por empresa escaneando el QR desde el CRM. El [conector Baileys](backend/baileys/README.md) registra consentimientos (`ACEPTO` / `BAJA`), ingesta texto con durabilidad y reenvía respuestas del agente.
-- **IA / RAG:** configura `GROQ_API_KEY` en tu `.env` privado y recrea `agent-core` para usar Groq con `CHAT_PROVIDER=auto`. Revisa [backend/agent-core/README.md](backend/agent-core/README.md) para seleccionar modelo u operar en modo local.
+- **IA / RAG:** configura `GROQ_API_KEY` en tu `.env` privado y recrea `agent` para usar Groq con `CHAT_PROVIDER=auto`. Revisa [backend/agent/README.md](backend/agent/README.md) para seleccionar modelo u operar en modo local.
 
 ## Centro de documentación
 
@@ -140,7 +140,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Protocolo Agents-First](AGENTS.md) | Mapa operativo del monorepo, invariantes, comandos de validación y skills (`.agents/skills/`) |
 | [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo y fronteras de contratos HTTP/eventos |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
-| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent-core](backend/agent-core/README.md) · [mail](backend/mail-service/README.md) · [baileys](backend/baileys/README.md) |
+| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [mail](backend/mail-service/README.md) · [baileys](backend/baileys/README.md) |
 | [Frontends Angular 21](frontend/app/README.md) | Guías por SPA: [CRM App](frontend/app/README.md) · [Landing Pública](frontend/landing/README.md) |
 | [Contribución y pruebas](CONTRIBUTING.md) | Comandos locales para Angular 21, Python 3.12, Node 24 y Compose |
 | [Release readiness](RELEASE_READINESS.md) | Criterios de liberación RC/producción y checklist operativo |

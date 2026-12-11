@@ -6,7 +6,7 @@ Use [GitHub's private vulnerability reporting form](https://github.com/Blandskro
 
 ## Scope
 
-The repository includes IAM, Operational, Agent Core, both Angular apps, the Baileys connector, a transactional email gateway and a local Compose topology. External provider accounts and independently deployed adapters have their own disclosure channels.
+The repository includes IAM, Operational, Agent, both Angular apps, the Baileys connector, a transactional email gateway and a local Compose topology. External provider accounts and independently deployed adapters have their own disclosure channels.
 
 Reviewers should pay particular attention to JWT and tenant isolation, public contact and ingest inputs, signing key and internal credential handling, outbound provider traffic, and authentication, sender scoping and idempotency at the email gateway. The optional external adapter owns channel-specific signature validation and consent.
 

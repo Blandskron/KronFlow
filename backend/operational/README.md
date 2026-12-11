@@ -8,11 +8,11 @@ Microservicio FastAPI de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) que 
 - Valida JWT RS256 emitidos por `auth` para APIs de dashboard y aplica permisos RBAC por recurso (`users.read`, `crm.manage`, `agents.create`, `audit.read`).
 - Valida `X-Tenant-Code` + `X-Ingest-Key` para ingesta de canales y ejecuta outbox transaccional (`FK-03`), ledger de consentimiento (`FK-04`), turnos recuperables (`FK-02`/`FK-07`) y control HITL CAS (`FK-06`/`FK-19`).
 - Administra contactos canónicos, captura pública (`FK-28`), pipeline de oportunidades con control optimista (`FK-29`), propuestas tipadas IA `at-most-once` (`FK-17`/`FK-18`), campañas/conexiones delegadas (`FK-23`/`FK-24`/`FK-30`), webhooks HMAC/SSRF (`FK-11`), adjuntos privados (`FK-13`), agenda (`FK-22`), eventos de dominio (`FK-10`), KPIs consolidados (`FK-09`) y ciclo de privacidad (`export`, `erase`, `retention`, `FK-27`).
-- Persiste documentos y chunks de contexto empresarial consumidos por `agent-core` mediante endpoints `/internal/*` autenticados con `X-Internal-Token`.
+- Persiste documentos y chunks de contexto empresarial consumidos por `agent` mediante endpoints `/internal/*` autenticados con `X-Internal-Token`.
 
 Límites documentados:
 
-- Los endpoints públicos `/api/v1/agents` administran el catálogo multi-agente con revisiones inmutables, reglas, trazas y handoff; la inferencia y el simulador viven en `agent-core` y las acciones supervisadas en `/api/v1/ai-proposals`.
+- Los endpoints públicos `/api/v1/agents` administran el catálogo multi-agente con revisiones inmutables, reglas, trazas y handoff; la inferencia y el simulador viven en `agent` y las acciones supervisadas en `/api/v1/ai-proposals`.
 - El rate limit de ingesta opera por proceso; producción requiere límites distribuidos en ingress.
 - Suite automatizada contra PostgreSQL 18 verificable localmente (`python -m unittest discover -s tests -v`).
 

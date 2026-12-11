@@ -11,7 +11,7 @@ const directory = process.env.BAILEYS_SESSIONS_DIR || "./sessions";
 const tokenFile = process.env.BAILEYS_INTERNAL_TOKEN_FILE;
 const token = process.env.BAILEYS_INTERNAL_TOKEN || (tokenFile ? readFileSync(tokenFile, "utf8").trim() : "");
 const operational = process.env.OPERATIONAL_SERVICE_URL || "http://operational:8001";
-const agent = process.env.AGENT_CORE_URL || "http://agent-core:8002";
+const agent = process.env.AGENT_CORE_URL || "http://agent:8002";
 const port = Number(process.env.PORT || 3001);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a TCP port number");
 

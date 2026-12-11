@@ -15,7 +15,7 @@ SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con
 - **Privacidad y auditoría (`/app/settings/privacy`, `/app/settings/audit-events`):** solicitudes de exportación/supresión y feed histórico filtrado.
 - **Canal WhatsApp (`/app/whatsapp`):** vinculación QR multi-tenant, transiciones de estado y desconexión segura.
 
-El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent-core`; para CRM, pipeline, campañas y analítica consume `operational`; para identidad y sesión consume `auth`.
+El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent`; para CRM, pipeline, campañas y analítica consume `operational`; para identidad y sesión consume `auth`.
 
 ## Desarrollo local
 
@@ -46,7 +46,7 @@ Nginx endurecido publica la SPA en `http://localhost:8081` con `X-Content-Type-O
 | --- | --- | --- |
 | `API_PUBLIC_URL` | `http://localhost:8000/api/v1` | API IAM / tenants |
 | `OPERATIONAL_API_PUBLIC_URL` | `http://localhost:8001/api/v1` | API operacional |
-| `AGENT_CORE_API_PUBLIC_URL` | `http://localhost:8002/api/v1` | Agent Core (contexto y RAG) |
+| `AGENT_CORE_API_PUBLIC_URL` | `http://localhost:8002/api/v1` | Agent (contexto y RAG) |
 | `LANDING_PUBLIC_URL` | `http://localhost:8080` | Retorno a portal público |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón comercial opcional (oculto si está vacío) |
 

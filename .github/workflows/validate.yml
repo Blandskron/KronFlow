@@ -94,7 +94,7 @@ jobs:
               "$KRONFLOW_TEST_POSTGRES_BIN/postgres" --version
               python -m unittest discover -s tests -v
               python -c 'from app.main import app; assert app.openapi()["paths"]'
-          - service: backend/agent-core
+          - service: backend/agent
             requirements: requirements-dev.txt
             checks: python -m pytest -q
           - service: backend/mail-service
@@ -183,8 +183,8 @@ jobs:
           python scripts/generate_jwt_keys.py
           export DJANGO_DEBUG=True JWT_PRIVATE_KEY_PATH=keys/jwt_private.pem JWT_PUBLIC_KEY_PATH=keys/jwt_public.pem
           python manage.py test apps.audit.tests
-      - name: Agent Core PII scrubber, egress & JWT revocation gate
-        working-directory: backend/agent-core
+      - name: Agent PII scrubber, egress & JWT revocation gate
+        working-directory: backend/agent
         run: |
           python -m pip install -r requirements-dev.txt
           python -m pytest app/tests/test_privacy_ai_egress.py app/tests/test_jwt_revocation.py -q

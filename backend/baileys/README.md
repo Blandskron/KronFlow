@@ -41,9 +41,9 @@ El diagnóstico por empresa incluye causa normalizada, última conexión, hasta 
 
 | Variable | Por defecto | Uso |
 | --- | --- | --- |
-| `BAILEYS_INTERNAL_TOKEN` / `BAILEYS_INTERNAL_TOKEN_FILE` | — (obligatorio) | Bearer de las rutas internas y `X-Baileys-Token` hacia Operational/agent-core |
+| `BAILEYS_INTERNAL_TOKEN` / `BAILEYS_INTERNAL_TOKEN_FILE` | — (obligatorio) | Bearer de las rutas internas y `X-Baileys-Token` hacia Operational/agent |
 | `OPERATIONAL_SERVICE_URL` | `http://operational:8001` | Ingesta, consentimiento, turnos y recibos |
-| `AGENT_CORE_URL` | `http://agent-core:8002` | Generación de respuestas |
+| `AGENT_CORE_URL` | `http://agent:8002` | Generación de respuestas |
 | `BAILEYS_SESSIONS_DIR` | `./sessions` | Volumen de credenciales (`tenant-{id}/`, `legacy/`) |
 | `BAILEYS_INGEST_TENANT_CODE`, `BAILEYS_INGEST_KEY` | vacío | Solo la sesión de laboratorio |
 | `PORT`, `BAILEYS_BIND_HOST` | `3001`, `127.0.0.1` (`0.0.0.0` en la imagen) | Escucha HTTP |

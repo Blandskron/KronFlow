@@ -6,7 +6,7 @@
         <span class="icon"><svg lucideUpload size="18" aria-hidden="true"></svg></span>
         <span>
           <strong>Subir archivo</strong>
-          <small>Carga documentos .txt, .md, .docx o .pdf</small>
+          <small>Carga documentos .txt, .md, .csv, .docx o .pdf</small>
         </span>
       </button>
       <button type="button" [class.selected]="uploadMethod() === 'template'" (click)="uploadMethod.set('template')">
@@ -42,9 +42,9 @@
             <small class="muted">{{ file.size }} bytes</small>
           } @else {
             <strong>Arrastra tu archivo aquí o haz clic</strong>
-            <small class="muted">Formatos admitidos: .txt, .md, .docx, .pdf</small>
+            <small class="muted">Formatos admitidos: .txt, .md, .csv, .docx, .pdf (máx. 5 MB)</small>
           }
-          <input id="file-input" type="file" (change)="onFileSelected($event)" accept=".txt,.md,.docx,.pdf" class="sr-only">
+          <input id="file-input" type="file" (change)="onFileSelected($event)" accept=".txt,.md,.csv,.docx,.pdf" class="sr-only">
         </label>
 
         <div class="upload-status" [class.error]="uploadState() === 'error'" [class.success]="uploadState() === 'success'">

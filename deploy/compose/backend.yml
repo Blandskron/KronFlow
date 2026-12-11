@@ -102,6 +102,8 @@ services:
       JWT_LEGACY_AUDIENCES: ${JWT_LEGACY_AUDIENCES-flowkron}
       JWT_PUBLIC_KEY_PATH: ${OPERATIONAL_JWT_PUBLIC_KEY_PATH:-/keys/jwt_public.pem}
       JWT_PUBLIC_KEY: ${OPERATIONAL_JWT_PUBLIC_KEY:-}
+      # Webchat replies come from the agent (internal route, X-Internal-Token); unset falls back to a fixed reply.
+      AGENT_CORE_URL: ${AGENT_CORE_URL:-http://agent:8002}
       CORS_ALLOWED_ORIGINS: ${OPERATIONAL_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${LANDING_PORT:-8080},http://127.0.0.1:${LANDING_PORT:-8080},http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081},http://localhost:8000,http://127.0.0.1:8000}
     ports:
       - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${OPERATIONAL_PORT:-8001}:8001"
@@ -167,13 +169,13 @@ services:
     networks:
       - kronflow-network
 
-  agent-core:
+  agent:
     build:
-      context: ../../backend/agent-core
+      context: ../../backend/agent
       dockerfile: Dockerfile
     environment:
       PERSISTENCE_MODE: ${AGENT_CORE_PERSISTENCE_MODE:-operational}
-      # agent-core only uses Redis to read auth's JWT revocation markers (PRV-007).
+      # agent only uses Redis to read auth's JWT revocation markers (PRV-007).
       REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-${REDIS_URL:-redis://redis:6379/0}}
       ALLOW_LOCAL_DB_BOOTSTRAP: ${AGENT_CORE_ALLOW_LOCAL_DB_BOOTSTRAP:-false}
       OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
@@ -212,8 +214,10 @@ services:
     networks:
       kronflow-network:
         aliases:
+          - kronflow-agent
+          # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).
+          - agent-core
           - kronflow-agent-core
-          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-agent-core
 
 networks:

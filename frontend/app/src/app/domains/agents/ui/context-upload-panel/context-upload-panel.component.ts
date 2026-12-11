@@ -13,8 +13,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideBot, LucideDownload, LucideSend, LucideUpload } from '@lucide/angular';
-import { extractHttpErrorMessage } from '@core/utils/http-error';
-import { AgentCoreService } from '@domains/agents/data-access';
+import { AgentCoreService, agentErrorMessage } from '@domains/agents/data-access';
 import { TemplateRead } from '@domains/agents/domain';
 import { AlertComponent, EmptyStateComponent } from '@shared/ui';
 
@@ -54,12 +53,12 @@ export class ContextUploadPanelComponent implements OnDestroy {
   readonly uploadProgress = signal(0);
   readonly uploadMessage = signal('Selecciona un documento para cargar contexto real al agente.');
   readonly uploadError = signal('');
-  private readonly allowedUploadExtensions = ['.txt', '.md', '.docx', '.pdf'];
+  private readonly allowedUploadExtensions = ['.txt', '.md', '.csv', '.docx', '.pdf'];
   private readonly maxUploadBytes = 5 * 1024 * 1024;
   private uploadProgressTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly fileForm = this.fb.nonNullable.group({
-    title: ['', [Validators.required, Validators.maxLength(160)]]
+    title: ['', [Validators.required, Validators.maxLength(220)]]
   });
 
   readonly aiStartForm = this.fb.nonNullable.group({
@@ -134,7 +133,7 @@ export class ContextUploadPanelComponent implements OnDestroy {
 
     this.uploadState.set('uploading');
     this.uploadProgress.set(12);
-    this.uploadMessage.set('Enviando documento a KronFlow Agent Core.');
+    this.uploadMessage.set('Enviando documento al agente de KronFlow.');
     this.startUploadProgressFallback();
 
     this.agentService
@@ -168,7 +167,11 @@ export class ContextUploadPanelComponent implements OnDestroy {
         },
         error: (err: unknown) => {
           this.stopUploadProgressFallback();
-          const msg = extractHttpErrorMessage(err, 'No pudimos procesar el documento. Intenta nuevamente.');
+          const msg = agentErrorMessage(err, 'No pudimos procesar el documento. Intenta nuevamente.', {
+            400: 'El archivo no tiene un formato permitido. Usa PDF, Word, TXT, CSV o Markdown.',
+            413: `El archivo supera el tamaño máximo permitido (${this.humanFileSize(this.maxUploadBytes)}).`,
+            422: 'No pudimos leer texto del documento. Revisa que no esté escaneado, protegido o vacío.'
+          });
           this.setUploadError(msg);
           this.errorOccurred.emit(msg);
         }
@@ -196,7 +199,7 @@ export class ContextUploadPanelComponent implements OnDestroy {
           a.click();
           window.URL.revokeObjectURL(url);
         },
-        error: () => this.errorOccurred.emit('Error al descargar la plantilla.')
+        error: (error: unknown) => this.errorOccurred.emit(agentErrorMessage(error, 'No pudimos descargar la plantilla. Intenta nuevamente.'))
       });
   }
 
@@ -216,9 +219,9 @@ export class ContextUploadPanelComponent implements OnDestroy {
           ]);
           this.aiLoading.set(false);
         },
-        error: () => {
+        error: (error: unknown) => {
           this.aiLoading.set(false);
-          this.errorOccurred.emit('No se pudo iniciar la sesión de configuración con la IA.');
+          this.errorOccurred.emit(agentErrorMessage(error, 'No se pudo iniciar la sesión de configuración con la IA.'));
         }
       });
   }
@@ -239,11 +242,11 @@ export class ContextUploadPanelComponent implements OnDestroy {
           this.aiMessages.update((list) => [...list, { id: crypto.randomUUID(), sender: 'bot', text: res.next_question }]);
           this.aiLoading.set(false);
         },
-        error: () => {
-          this.aiMessages.update((list) => [
-            ...list,
-            { id: crypto.randomUUID(), sender: 'bot', text: 'Tuvimos un error conectando con la IA. ¿Puedes volver a intentar?' }
-          ]);
+        error: (error: unknown) => {
+          const text = agentErrorMessage(error, 'Tuvimos un error conectando con la IA. ¿Puedes volver a intentar?', {
+            404: 'La sesión de configuración ya no existe. Inicia una nueva para continuar.'
+          });
+          this.aiMessages.update((list) => [...list, { id: crypto.randomUUID(), sender: 'bot', text }]);
           this.aiLoading.set(false);
         }
       });
@@ -262,15 +265,17 @@ export class ContextUploadPanelComponent implements OnDestroy {
             {
               id: crypto.randomUUID(),
               sender: 'bot',
-              text: `He generado este resumen estructurado para revisión:\n${res.summary}\nCuando el backend entregue persistencia automática del asistente, se podrá incorporar al contexto empresarial.`
+              text: res.document_id
+                ? `Guardé este resumen como borrador en tu contexto empresarial:\n${res.summary}\nRevísalo y publícalo desde la pestaña Resumen para que el agente lo use.`
+                : `He generado este resumen estructurado para revisión:\n${res.summary}\nTodavía no se guardó en el contexto empresarial.`
             }
           ]);
           this.aiLoading.set(false);
           this.uploaded.emit();
         },
-        error: () => {
+        error: (error: unknown) => {
           this.aiLoading.set(false);
-          this.errorOccurred.emit('Error al consolidar la información del asistente de IA.');
+          this.errorOccurred.emit(agentErrorMessage(error, 'No pudimos consolidar la información del asistente de IA.'));
         }
       });
   }
@@ -286,7 +291,7 @@ export class ContextUploadPanelComponent implements OnDestroy {
     }
     const ext = file.name.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? '';
     if (!this.allowedUploadExtensions.includes(ext)) {
-      this.setUploadError('El archivo no tiene un formato permitido. Usa PDF, Word, TXT o Markdown.');
+      this.setUploadError('El archivo no tiene un formato permitido. Usa PDF, Word, TXT, CSV o Markdown.');
       return false;
     }
     if (file.size <= 0) {

@@ -112,7 +112,7 @@ python manage.py test
 docker compose --env-file .env.example config --quiet
 ```
 
-El informe de auditoría vigente (endpoints, integraciones, roadmap y evidencia de pruebas) vive en [`audit/`](audit/FINAL_REPORT.md).
+El informe de auditoría vigente (endpoints, integraciones, roadmap y evidencia de pruebas) vive en [`AUDIT.md`](AUDIT.md).
 
 ## Protocolo y licencia
 

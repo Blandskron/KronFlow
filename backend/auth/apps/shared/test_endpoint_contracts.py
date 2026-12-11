@@ -1,4 +1,4 @@
-"""Endpoint contract tests for the auth audit (backend/auth/audit/ENDPOINTS.md).
+"""Endpoint contract tests for the auth audit (backend/auth/AUDIT.md, section 4).
 
 The first two tests walk the live OpenAPI schema, so a new endpoint cannot ship without
 being classified as public or protected, and tenant-scoped routes are checked against a

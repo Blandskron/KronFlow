@@ -1,676 +1,407 @@
 <!doctype html>
-<html lang="es" class="dark">
+<html lang="es">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>KronFlow — Intelligent CRM · Smart conversations. Seamless automation.</title>
-    <meta
-      name="description"
-      content="KronFlow — Intelligent CRM open source by BLANDSKRON. Smart conversations. Seamless automation. WhatsApp multi-tenant, agentes IA con RAG, gobernanza HITL y pipeline comercial."
-    />
-    <meta name="theme-color" content="#060d10" />
+    <meta name="description" content="KronFlow — Intelligent CRM open source por BLANDSKRON: bandeja compartida de WhatsApp y webchat, agente de IA con contexto propio y control humano, pipeline comercial y campañas. Multi-tenant sobre PostgreSQL 18." />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="KronFlow — Intelligent CRM" />
-    <meta
-      property="og:description"
-      content="Smart conversations. Seamless automation. Open Source · By BLANDSKRON."
-    />
-    <meta property="og:image" content="assets/brand/kronflow-og-card.svg" />
+    <meta property="og:description" content="Smart conversations. Seamless automation. Open source · By BLANDSKRON." />
+    <meta property="og:image" content="frontend/landing/public/kronflow-og.png" />
     <link rel="icon" type="image/svg+xml" href="assets/brand/kronflow-icon.svg" />
+    <script src="frontend/design-system/theme-init.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Sora:wght@500;600;700;800&display=swap"
-    />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+    <!-- Same tokens and components as the CRM and the landing: frontend/design-system is the single source. -->
+    <link rel="stylesheet" href="frontend/design-system/index.css" />
     <style>
-      :root {
-        --font-display: 'Sora', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        --background: #f1f8f7;
-        --foreground: #091e24;
-        --card: #ffffff;
-        --grid-ink: rgba(15, 118, 110, 0.055);
-        --ambient-teal: rgba(20, 184, 166, 0.16);
-        --ambient-cyan: rgba(6, 182, 212, 0.14);
-        --glass-tint: rgba(255, 255, 255, 0.82);
-        --glass-edge: rgba(15, 118, 110, 0.18);
-        --glass-highlight: rgba(255, 255, 255, 0.72);
-        --glass-shadow: 0 16px 38px rgba(6, 46, 52, 0.08);
-        --glass-filter: blur(18px) saturate(145%);
-        --backdrop-scrim: rgba(6, 20, 24, 0.68);
-        --muted: #e6f2f0;
-        --muted-foreground: #3b5860;
-        --accent: #eef7f5;
-        --border: #c5ddda;
-        --primary: #0f766e;
-        --primary-strong: #115e59;
-        --primary-button: #0f766e;
-        --primary-button-end: #047857;
-        --primary-glow: rgba(15, 118, 110, 0.22);
-        --selected: #dcf4f0;
-        --success-100: #d1fae5;
-        --success-text: #065f46;
-        --info-100: #e0f2fe;
-        --info-text: #075985;
-        --warning-100: #fef3c7;
-        --warning-text: #92400e;
-      }
+      body { font-size: var(--kf-font-size-16); }
+      .container { width: min(1160px, 100% - 2 * var(--kf-space-6)); margin-inline: auto; }
+      .skip-link { position: absolute; left: var(--kf-space-4); top: -100px; z-index: var(--kf-z-skip); padding: var(--kf-space-2) var(--kf-space-4); background: var(--kf-action); color: var(--kf-on-action); border-radius: var(--kf-radius-8); }
+      .skip-link:focus { top: var(--kf-space-4); }
+      .muted { color: var(--kf-text-secondary); }
 
-      .dark {
-        color-scheme: dark;
-        --background: #060d10;
-        --foreground: #eef7f6;
-        --card: #0b161b;
-        --grid-ink: rgba(45, 212, 191, 0.045);
-        --ambient-teal: rgba(13, 148, 136, 0.28);
-        --ambient-cyan: rgba(6, 182, 212, 0.22);
-        --glass-tint: rgba(11, 22, 27, 0.78);
-        --glass-edge: rgba(45, 212, 191, 0.20);
-        --glass-highlight: rgba(153, 246, 228, 0.09);
-        --glass-shadow: 0 18px 44px rgba(2, 8, 10, 0.65);
-        --backdrop-scrim: rgba(3, 10, 13, 0.78);
-        --muted: #112229;
-        --muted-foreground: #94b4bc;
-        --accent: #142a32;
-        --border: #1d3942;
-        --selected: #0f2f32;
-        --primary: #2dd4bf;
-        --primary-strong: #5eead4;
-        --primary-button: #0f766e;
-        --primary-button-end: #047857;
-        --primary-glow: rgba(13, 148, 136, 0.30);
-        --success-100: #0c352a;
-        --success-text: #6ee7b7;
-        --info-100: #0c2c3d;
-        --info-text: #7dd3fc;
-        --warning-100: #3d2809;
-        --warning-text: #fde68a;
-      }
+      .site-header { position: sticky; top: 0; z-index: var(--kf-z-sticky); background: var(--kf-bg); border-bottom: 1px solid var(--kf-border); }
+      .header-inner { display: flex; align-items: center; gap: var(--kf-space-6); min-height: 64px; }
+      .brand { display: inline-flex; align-items: center; gap: var(--kf-space-3); font-weight: var(--kf-font-weight-semibold); font-size: var(--kf-font-size-16); }
+      .brand small { display: block; font-size: var(--kf-font-size-11); font-weight: var(--kf-font-weight-medium); color: var(--kf-text-tertiary); letter-spacing: 0.04em; }
+      .nav { display: flex; gap: var(--kf-space-1); margin-left: auto; }
+      .nav a { padding: var(--kf-space-2) var(--kf-space-3); border-radius: var(--kf-radius-8); color: var(--kf-text-secondary); font-size: var(--kf-font-size-14); }
+      .nav a:hover { background: var(--kf-hover); color: var(--kf-text); }
+      .header-actions { display: flex; gap: var(--kf-space-2); }
 
-      * { box-sizing: border-box; }
-      html { scroll-behavior: smooth; }
-      body {
-        margin: 0;
-        background-color: var(--background);
-        background-image:
-          radial-gradient(ellipse at 86% 0%, var(--ambient-teal), transparent 52%),
-          radial-gradient(ellipse at 8% 36%, var(--ambient-cyan), transparent 50%),
-          linear-gradient(var(--grid-ink) 1px, transparent 1px),
-          linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px);
-        background-repeat: no-repeat, no-repeat, repeat, repeat;
-        background-size: 100% 960px, 100% 960px, 86px 86px, 86px 86px;
-        color: var(--foreground);
-        font-family: var(--font-sans);
-        line-height: 1.6;
-        -webkit-font-smoothing: antialiased;
+      .hero { padding-block: var(--kf-space-20) var(--kf-space-16); }
+      .eyebrow { display: inline-block; font-family: var(--kf-font-mono); font-size: var(--kf-font-size-12); color: var(--kf-text-tertiary); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: var(--kf-space-4); }
+      .hero h1 { font-size: clamp(2.25rem, 1.4rem + 3.6vw, var(--kf-font-size-56)); letter-spacing: -0.035em; margin: 0 0 var(--kf-space-6); max-width: 20ch; }
+      .hero h1 span { color: var(--kf-text-tertiary); }
+      .lead { font-size: var(--kf-font-size-18); line-height: var(--kf-line-height-relaxed); color: var(--kf-text-secondary); max-width: 62ch; margin: 0 0 var(--kf-space-8); }
+      .actions { display: flex; flex-wrap: wrap; gap: var(--kf-space-3); }
+      .hero-shot { margin: var(--kf-space-16) 0 0; overflow: hidden; }
+      .hero-shot img { display: block; width: 100%; height: auto; }
+      .hero-shot .on-dark, .dark .hero-shot .on-light { display: none; }
+      .dark .hero-shot .on-dark { display: block; }
+      .hero-shot figcaption { padding: var(--kf-space-3) var(--kf-space-4); border-top: 1px solid var(--kf-border); font-size: var(--kf-font-size-13); color: var(--kf-text-tertiary); }
+
+      .section { padding-block: var(--kf-space-20); border-top: 1px solid var(--kf-border); }
+      .section-head { max-width: 68ch; margin-bottom: var(--kf-space-10); }
+      .section-head h2 { font-size: clamp(1.6rem, 1.2rem + 1.6vw, var(--kf-font-size-32)); margin: 0 0 var(--kf-space-3); }
+      .section-head p { margin: 0; color: var(--kf-text-secondary); line-height: var(--kf-line-height-relaxed); }
+
+      .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--kf-space-4); list-style: none; padding: 0; margin: 0; }
+      .facts li { padding: var(--kf-space-6); }
+      .facts strong { display: block; font-size: var(--kf-font-size-24); letter-spacing: -0.02em; margin-bottom: var(--kf-space-2); }
+      .facts span { font-size: var(--kf-font-size-14); color: var(--kf-text-secondary); }
+
+      .services { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--kf-space-4); list-style: none; padding: 0; margin: 0; }
+      .services li { padding: var(--kf-space-6); display: flex; flex-direction: column; gap: var(--kf-space-3); }
+      .services h3 { margin: 0; font-size: var(--kf-font-size-18); }
+      .services p { margin: 0; color: var(--kf-text-secondary); font-size: var(--kf-font-size-14); line-height: var(--kf-line-height-relaxed); }
+      .services code { color: var(--kf-text-tertiary); font-size: var(--kf-font-size-13); }
+
+      .filters { display: flex; flex-wrap: wrap; gap: var(--kf-space-2); margin-bottom: var(--kf-space-6); }
+      .filters .btn[aria-pressed='true'] { background: var(--kf-action); color: var(--kf-on-action); border-color: var(--kf-action); }
+      .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: var(--kf-space-6); list-style: none; padding: 0; margin: 0; }
+      .shot { border: 1px solid var(--kf-border); border-radius: var(--kf-radius-12); overflow: hidden; background: var(--kf-surface); }
+      .shot[hidden] { display: none; }
+      .shot-open { display: block; width: 100%; padding: 0; border: 0; border-bottom: 1px solid var(--kf-border); background: var(--kf-bg-subtle); cursor: zoom-in; }
+      .shot-open img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+      .shot-body { padding: var(--kf-space-4) var(--kf-space-5) var(--kf-space-5); }
+      .shot-body h3 { margin: 0 0 var(--kf-space-1); font-size: var(--kf-font-size-16); }
+      .shot-body p { margin: 0; font-size: var(--kf-font-size-14); color: var(--kf-text-secondary); }
+
+      .table-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: var(--kf-font-size-14); }
+      th, td { text-align: left; padding: var(--kf-space-3) var(--kf-space-4); border-bottom: 1px solid var(--kf-table-border); vertical-align: top; }
+      th { background: var(--kf-table-header-bg); font-weight: var(--kf-font-weight-semibold); color: var(--kf-text-secondary); font-size: var(--kf-font-size-13); }
+      tr:last-child td { border-bottom: 0; }
+
+      .code-card { overflow: hidden; }
+      .code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--kf-space-4); padding: var(--kf-space-3) var(--kf-space-4); border-bottom: 1px solid var(--kf-border); }
+      pre { margin: 0; padding: var(--kf-space-5); overflow-x: auto; background: var(--kf-bg-subtle); font-size: var(--kf-font-size-13); line-height: var(--kf-line-height-relaxed); }
+
+      footer { border-top: 1px solid var(--kf-border); padding-block: var(--kf-space-10); font-size: var(--kf-font-size-14); color: var(--kf-text-secondary); }
+      .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--kf-space-4); }
+      .footer-links { display: flex; flex-wrap: wrap; gap: var(--kf-space-4); }
+      .footer-links a { text-decoration: underline; text-underline-offset: 3px; }
+      .footer-links a:hover { color: var(--kf-text); }
+
+      dialog { width: min(1280px, 96vw); max-height: 94vh; padding: 0; border: 1px solid var(--kf-border); border-radius: var(--kf-radius-12); background: var(--kf-surface-raised); color: var(--kf-text); box-shadow: var(--kf-shadow-overlay); }
+      dialog::backdrop { background: var(--kf-overlay); }
+      .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--kf-space-4); padding: var(--kf-space-3) var(--kf-space-4); border-bottom: 1px solid var(--kf-border); }
+      .dialog-head h2 { margin: 0; font-size: var(--kf-font-size-16); }
+      dialog img { display: block; width: 100%; height: auto; }
+
+      @media (max-width: 860px) {
+        .nav { display: none; }
+        .header-actions { margin-left: auto; }
+        .header-actions .btn-primary { display: none; }
+        .hero { padding-block: var(--kf-space-12) var(--kf-space-10); }
+        .section { padding-block: var(--kf-space-12); }
       }
-      h1, h2, h3 { font-family: var(--font-display); }
-      a { color: inherit; text-decoration: none; }
-      button { font: inherit; cursor: pointer; }
-      :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-      .skip-link {
-        position: fixed; top: 12px; left: 12px; z-index: 100; transform: translateY(-160%);
-        padding: 10px 14px; border-radius: 8px; background: var(--card); color: var(--foreground); border: 1px solid var(--border);
-      }
-      .skip-link:focus { transform: none; }
-      .container { width: min(1200px, calc(100% - 40px)); margin: 0 auto; }
-      .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--glass-shadow); }
-      @supports (backdrop-filter: blur(1px)) {
-        .glass {
-          background: linear-gradient(145deg, var(--glass-highlight), transparent 68%), var(--glass-tint);
-          border-color: var(--glass-edge);
-          box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
-          backdrop-filter: var(--glass-filter);
-        }
-      }
-      .btn {
-        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-        border-radius: 12px; padding: 11px 18px; font-weight: 700; font-size: 0.9375rem;
-        border: 1px solid transparent; transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
-      }
-      .btn:hover { transform: translateY(-1px); }
-      .btn-primary {
-        background: linear-gradient(135deg, var(--primary-button), var(--primary-button-end));
-        color: #ffffff; box-shadow: 0 12px 28px var(--primary-glow);
-      }
-      .btn-secondary { background: var(--accent); color: var(--foreground); border-color: var(--border); }
-      .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 11px; font-size: 0.75rem; font-weight: 700; }
-      .badge-primary { background: var(--selected); color: var(--primary-strong); }
-      .dark .badge-primary { color: var(--primary); }
-      .badge-success { background: var(--success-100); color: var(--success-text); }
-      .badge-info { background: var(--info-100); color: var(--info-text); }
-      .badge-warning { background: var(--warning-100); color: var(--warning-text); }
-      .muted { color: var(--muted-foreground); }
-      .eyebrow {
-        display: inline-block; font-family: var(--font-mono); color: var(--primary);
-        font-size: 0.76rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px;
-      }
-      .site-header { position: sticky; top: 12px; z-index: 40; width: min(1220px, calc(100% - 24px)); margin: 12px auto 0; border-radius: 22px; }
-      .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px; flex-wrap: wrap; }
-      .brand { display: flex; align-items: center; gap: 10px; }
-      .brand img { width: 38px; height: 38px; }
-      .brand strong { display: block; font-size: 1.05rem; line-height: 1.1; }
-      .brand small { display: block; font-family: var(--font-mono); color: var(--muted-foreground); font-size: 0.68rem; letter-spacing: 0.08em; }
-      .nav-links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; font-size: 0.9rem; font-weight: 600; color: var(--muted-foreground); }
-      .nav-links a:hover { color: var(--primary); }
-      .header-actions { display: flex; align-items: center; gap: 10px; }
-      .hero { padding: clamp(56px, 8vw, 104px) 0 48px; }
-      .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: clamp(28px, 5vw, 60px); align-items: center; }
-      .hero h1 { margin: 10px 0 14px; font-size: clamp(2.25rem, 5vw, 3.75rem); line-height: 1.04; letter-spacing: -0.04em; }
-      .hero h1 span { color: var(--primary); display: block; }
-      .hero-copy { font-size: 1.05rem; color: var(--muted-foreground); max-width: 56ch; margin: 0 0 24px; }
-      .hero-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-      .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-      .hero-shot { padding: 14px; border-radius: 22px; }
-      .hero-shot img { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--border); }
-      .hero-shot figcaption { margin-top: 10px; font-size: 0.82rem; color: var(--muted-foreground); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-      section.block { padding: clamp(44px, 6vw, 76px) 0; }
-      .section-head { max-width: 68ch; margin-bottom: 28px; }
-      .section-head h2 { margin: 0 0 10px; font-size: clamp(1.6rem, 3vw, 2.3rem); letter-spacing: -0.03em; line-height: 1.15; }
-      .section-head p { margin: 0; color: var(--muted-foreground); }
-      .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-      .stat-card { padding: 20px; }
-      .stat-card small { display: block; font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground); }
-      .stat-card strong { display: block; font-family: var(--font-display); font-size: clamp(1.5rem, 2.8vw, 2rem); margin: 6px 0 4px; color: var(--primary); letter-spacing: -0.03em; }
-      .arch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-      .service-card { padding: 20px; display: grid; gap: 10px; align-content: start; }
-      .service-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .service-card h3 { margin: 0; font-size: 1.05rem; }
-      .service-card p { margin: 0; font-size: 0.88rem; color: var(--muted-foreground); }
-      .service-card code { font-family: var(--font-mono); font-size: 0.78rem; color: var(--primary); }
-      .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
-      .filter-btn { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); font-weight: 700; font-size: 0.85rem; }
-      .filter-btn[aria-pressed='true'] { background: var(--selected); color: var(--primary-strong); border-color: var(--primary); }
-      .dark .filter-btn[aria-pressed='true'] { color: var(--primary); }
-      .gallery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-      .shot-card { overflow: hidden; display: grid; align-content: start; }
-      .shot-card.hidden { display: none; }
-      .shot-trigger { border: 0; padding: 0; background: transparent; display: block; width: 100%; text-align: left; }
-      .shot-trigger img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top center; display: block; border-bottom: 1px solid var(--border); transition: transform 220ms ease; }
-      .shot-card:hover .shot-trigger img { transform: scale(1.015); }
-      .shot-body { padding: 16px 18px 18px; display: grid; gap: 6px; }
-      .shot-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .shot-body h3 { margin: 0; font-size: 1.02rem; }
-      .shot-body p { margin: 0; font-size: 0.87rem; color: var(--muted-foreground); }
-      .table-wrap { overflow-x: auto; padding: 8px 16px; }
-      table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-      th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--border); }
-      th { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground); }
-      .code-card { padding: 20px; display: grid; gap: 14px; }
-      .code-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-      pre { margin: 0; padding: 16px; border-radius: 12px; background: var(--muted); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.85rem; overflow-x: auto; line-height: 1.65; }
-      dialog.lightbox { width: min(1160px, calc(100% - 28px)); max-height: 92vh; padding: 18px; color: var(--foreground); border-radius: 20px; }
-      dialog.lightbox::backdrop { background: var(--backdrop-scrim); backdrop-filter: blur(4px); }
-      .lightbox-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-      .lightbox-head h3 { margin: 0; }
-      .lightbox img { width: 100%; max-height: 74vh; object-fit: contain; border-radius: 12px; border: 1px solid var(--border); background: var(--background); }
-      footer { border-top: 1px solid var(--border); padding: 28px 0 44px; color: var(--muted-foreground); font-size: 0.88rem; }
-      .footer-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
-      .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
-      .footer-links a:hover { color: var(--primary); }
-      @media (max-width: 920px) {
-        .hero-grid, .gallery-grid { grid-template-columns: 1fr; }
-        .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      }
-      @media (max-width: 560px) { .stats-grid { grid-template-columns: 1fr; } }
-      @media (prefers-reduced-motion: reduce) {
-        *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
-      }
-      @media (prefers-reduced-transparency: reduce) {
-        :root, .dark { --glass-filter: none; --glass-tint: var(--card); --glass-highlight: transparent; --glass-edge: var(--border); --grid-ink: transparent; }
-      }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
     </style>
   </head>
   <body>
-    <a class="skip-link" href="#main-content">Ir al contenido principal</a>
+    <a class="skip-link" href="#main">Ir al contenido principal</a>
 
-    <header class="site-header card glass">
-      <div class="header-inner">
+    <header class="site-header">
+      <div class="container header-inner">
         <a class="brand" href="#top">
-          <img src="assets/brand/kronflow-icon.svg" alt="" width="38" height="38" />
-          <span>
-            <strong>KronFlow</strong>
-            <small>INTELLIGENT CRM · BY BLANDSKRON</small>
-          </span>
+          <img src="assets/brand/kronflow-icon.svg" alt="" width="32" height="32" />
+          <span>KronFlow <small>INTELLIGENT CRM · BY BLANDSKRON</small></span>
         </a>
-
-        <nav class="nav-links" aria-label="Navegación principal">
+        <nav class="nav" aria-label="Secciones">
           <a href="#arquitectura">Arquitectura</a>
-          <a href="#flujos">Capturas reales</a>
-          <a href="#validacion">Validación</a>
-          <a href="#despliegue">Despliegue</a>
+          <a href="#capturas">Capturas</a>
+          <a href="#calidad">Calidad</a>
+          <a href="#inicio-rapido">Inicio rápido</a>
         </nav>
-
         <div class="header-actions">
-          <button id="theme-toggle" class="btn btn-secondary" type="button" aria-pressed="true">
-            Modo claro
-          </button>
-          <a class="btn btn-primary" href="https://github.com/Blandskron/KronFlow" target="_blank" rel="noopener">
-            Ver en GitHub
-          </a>
+          <button id="theme-toggle" class="btn btn-secondary" type="button" aria-pressed="false">Tema oscuro</button>
+          <a class="btn btn-primary" href="https://github.com/Blandskron/KronFlow">Ver en GitHub</a>
         </div>
       </div>
     </header>
 
-    <main id="main-content" tabindex="-1">
+    <main id="main" tabindex="-1">
       <section id="top" class="hero">
-        <div class="container hero-grid">
-          <div>
-            <div class="hero-badges">
-              <span class="badge badge-primary">Open Source · By BLANDSKRON</span>
-              <span class="badge badge-success">PostgreSQL 18 Multi-tenant</span>
-              <span class="badge badge-info">RAG + HITL + Angular 21</span>
-            </div>
-            <h1>Smart conversations. <span>Seamless automation.</span></h1>
-            <p class="hero-copy">
-              <strong>KronFlow — Intelligent CRM</strong> es una plataforma modular de código abierto para centralizar
-              conversaciones de WhatsApp, gestionar contactos y pipeline comercial, entrenar agentes de IA con contexto
-              empresarial verificable (RAG) y operar campañas con gobernanza Human-in-the-Loop.
-            </p>
-            <div class="hero-actions">
-              <a class="btn btn-primary" href="#flujos">Explorar capturas en vivo</a>
-              <a class="btn btn-secondary" href="#despliegue">Levantar con Docker</a>
-            </div>
+        <div class="container">
+          <span class="eyebrow">Open source · Apache-2.0 · v2.0.0</span>
+          <h1>Smart conversations. <span>Seamless automation.</span></h1>
+          <p class="lead">
+            <strong>KronFlow</strong> es un CRM open source para equipos que atienden por WhatsApp y webchat: una bandeja
+            compartida, un agente de IA que responde con el contexto de tu negocio y deja la decisión a una persona cuando
+            hace falta, pipeline comercial y campañas con consentimiento. Multi-tenant sobre PostgreSQL 18.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary btn-lg" href="#inicio-rapido">Levantar con Docker</a>
+            <a class="btn btn-secondary btn-lg" href="#capturas">Ver capturas</a>
           </div>
-
-          <figure class="card glass hero-shot">
-            <img
-              src="docs/screenshots/04-crm-home.png"
-              alt="Panel principal de KronFlow — Intelligent CRM mostrando el workspace autenticado de BLANDSKRON"
-              width="1440"
-              height="900"
-            />
-            <figcaption>
-              <span>Captura real · KronFlow CRM (<code>http://localhost:8081/app/home</code>)</span>
-              <span class="badge badge-success">100% OnPush · Zoneless</span>
-            </figcaption>
+          <figure class="card hero-shot">
+            <img class="on-light" src="docs/screenshots/14-crm-conversations.png" alt="Bandeja compartida de KronFlow CRM con una conversación abierta" width="1440" height="900" fetchpriority="high" />
+            <img class="on-dark" src="docs/screenshots/16-crm-conversations-dark.png" alt="Bandeja compartida de KronFlow CRM en modo oscuro con una conversación abierta" width="1440" height="900" />
+            <figcaption>Captura real del build de producción del CRM, con datos sintéticos.</figcaption>
           </figure>
         </div>
       </section>
 
-      <section class="block" aria-label="Métricas verificadas del proyecto">
-        <div class="container stats-grid">
-          <article class="card glass stat-card">
-            <small>Microservicios + Frontends</small>
-            <strong>10 contenedores</strong>
-            <span class="muted">Stack completo en Docker Compose (incl. worker Outbox) saludable de extremo a extremo.</span>
-          </article>
-          <article class="card glass stat-card">
-            <small>Pruebas automatizadas</small>
-            <strong>11/11 jobs CI</strong>
-            <span class="muted">Suite PG18 + upgrade v3–v21, Vitest Zoneless, ESLint, gitleaks y smoke estándar/demo.</span>
-          </article>
-          <article class="card glass stat-card">
-            <small>Frontend Angular 21</small>
-            <strong>0 kB zone.js</strong>
-            <span class="muted">100% OnPush, Design System Teal/Emerald/Cyan unificado con Sora e Inter.</span>
-          </article>
-          <article class="card glass stat-card">
-            <small>Aislamiento de datos</small>
-            <strong>Schema / Tenant</strong>
-            <span class="muted">Migraciones repetibles v3–v21 en PostgreSQL 18 con <code>schema_translate_map</code> y auditoría.</span>
-          </article>
+      <section class="section" aria-labelledby="facts-title">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">En cifras</span>
+            <h2 id="facts-title">Lo que está verificado en el código y en CI</h2>
+          </div>
+          <ul class="facts">
+            <li class="card"><strong>Schema por tenant</strong><span><code>tenant_schema_v22</code> con migraciones repetibles v3–v22 sobre PostgreSQL 18.</span></li>
+            <li class="card"><strong>12/12 jobs de CI</strong><span>Builds, suites de los cinco servicios, privacidad, gitleaks, SBOM y smoke de los dos stacks Compose.</span></li>
+            <li class="card"><strong>0 violaciones axe</strong><span>26 pantallas × 2 temas, WCAG 2.2 AA. Lighthouse de la landing: 100 en las cuatro categorías (escritorio).</span></li>
+            <li class="card"><strong>Sin Zone.js</strong><span>Angular 21.2 Zoneless, componentes standalone <code>OnPush</code> y un Design System compartido.</span></li>
+          </ul>
         </div>
       </section>
 
-      <section id="arquitectura" class="block">
+      <section id="arquitectura" class="section" aria-labelledby="arch-title">
         <div class="container">
           <div class="section-head">
-            <span class="eyebrow">01 / Arquitectura del ecosistema</span>
-            <h2>Microservicios desacoplados con contratos explícitos</h2>
+            <span class="eyebrow">01 · Arquitectura</span>
+            <h2 id="arch-title">Servicios independientes con contratos explícitos</h2>
             <p>
-              Cada dominio opera en su propio servicio dentro de <code>backend/</code>, <code>frontend/</code> y
-              <code>deploy/</code> con contratos explícitos <code>/api/v1/</code>, autenticación JWT RS256 centralizada
-              y aislamiento estricto por tenant.
+              Cada servicio expone <code>/api/v1/</code> y su OpenAPI. El navegador usa JWT RS256, los canales usan
+              <code>X-Tenant-Code</code> + <code>X-Ingest-Key</code> y las rutas <code>/internal/*</code> solo aceptan
+              un token de servicio. El tenant se resuelve en el servidor, nunca desde el cliente.
             </p>
           </div>
-
-          <div class="arch-grid">
-            <article class="card glass service-card">
-              <div class="service-top">
-                <h3>Auth &amp; IAM</h3>
-                <span class="badge badge-primary">Django</span>
-              </div>
-              <code>backend/auth · :8000</code>
-              <p>
-                Registro con verificación de correo, login + Google Sign-In, JWT RS256 con rotación de refresh tokens,
-                RBAC multi-tenant, onboarding y administración de workspaces.
-              </p>
-            </article>
-
-            <article class="card glass service-card">
-              <div class="service-top">
-                <h3>Operational CRM + Worker</h3>
-                <span class="badge badge-success">FastAPI · PG18</span>
-              </div>
-              <code>backend/operational · :8001</code>
-              <p>
-                Esquema por tenant (<code>tenant_schema_v21</code>): contactos y fusión, pipeline, bandeja HITL,
-                plataforma multi-agente, workflows DAG, Tool Hub + MCP bidireccional, webchat, comercio/voz, campañas y privacidad.
-              </p>
-            </article>
-
-            <article class="card glass service-card">
-              <div class="service-top">
-                <h3>Agent (IA + RAG)</h3>
-                <span class="badge badge-info">FastAPI · Python</span>
-              </div>
-              <code>backend/agent · :8002</code>
-              <p>
-                Ingesta de documentos empresariales (PDF, DOCX, TXT, MD), plantillas descargables, asistente de
-                configuración, simulador RAG con trazas de fuentes y reglas de corrección.
-              </p>
-            </article>
-
-            <article class="card glass service-card">
-              <div class="service-top">
-                <h3>KronFlow CRM Web App</h3>
-                <span class="badge badge-primary">Angular 21</span>
-              </div>
-              <code>frontend/app · :8081</code>
-              <p>
-                SPA privada 100% Zoneless + OnPush con arquitectura Feature-Based/DDD, Design System atómico WCAG 2.2
-                AA, Vitest, ESLint estricto y Nginx endurecido.
-              </p>
-            </article>
-
-            <article class="card glass service-card">
-              <div class="service-top">
-                <h3>KronFlow Landing</h3>
-                <span class="badge badge-primary">Angular 21</span>
-              </div>
-              <code>frontend/landing · :8080</code>
-              <p>
-                Portal público con Floating Glassmorphism, tipografía Sora e Inter, formulario de contacto protegido por
-                CSRF y modales legales con <code>&lt;dialog&gt;</code> nativo.
-              </p>
-            </article>
-
-            <article class="card glass service-card">
-              <div class="service-top">
-                <h3>WhatsApp &amp; Mail</h3>
-                <span class="badge badge-warning">Node · Python</span>
-              </div>
-              <code>backend/baileys · backend/mail</code>
-              <p>
-                Conector WhatsApp QR por tenant con ingesta durable de turnos/consentimiento y gateway HTTP sobre Resend
-                HTTPS con idempotencia en Redis para correos transaccionales y campañas.
-              </p>
-            </article>
-          </div>
+          <ul class="services">
+            <li class="card"><h3>IAM y tenants</h3><code>backend/auth · Django · :8000</code><p>Registro con verificación, MFA TOTP, RBAC por workspace, emisión y revocación de JWT RS256 y ciclo de vida del tenant.</p></li>
+            <li class="card"><h3>CRM y operaciones</h3><code>backend/operational · FastAPI · :8001</code><p>Contactos, bandeja con toma humana, pipeline, propuestas IA, agentes, workflows, Tool Hub y MCP, campañas, privacidad y un outbox durable con worker.</p></li>
+            <li class="card"><h3>Runtime del agente</h3><code>backend/agent · FastAPI · :8002</code><p>Turnos conversacionales independientes del canal, contexto empresarial con RAG, simulador y Groq opcional.</p></li>
+            <li class="card"><h3>Correo y WhatsApp</h3><code>backend/mail · backend/baileys</code><p>Gateway de correo sobre Resend con idempotencia en Redis, y conector WhatsApp por QR con consentimiento y respuestas idempotentes.</p></li>
+            <li class="card"><h3>CRM web</h3><code>frontend/app · Angular 21 · :8081</code><p>Capas <code>core/</code>, <code>layouts/</code>, <code>shared/</code> y <code>domains/</code>; cada pantalla con estados de carga, vacío, error, sin permiso y sin conexión.</p></li>
+            <li class="card"><h3>Landing y Design System</h3><code>frontend/landing · frontend/design-system</code><p>Portal público con capacidades verificadas. Tokens <code>--kf-*</code> claro/oscuro compartidos por ambas apps y por esta página.</p></li>
+          </ul>
         </div>
       </section>
 
-      <section id="flujos" class="block">
+      <section id="capturas" class="section" aria-labelledby="shots-title">
         <div class="container">
           <div class="section-head">
-            <span class="eyebrow">02 / Evidencia visual en vivo</span>
-            <h2>Capturas reales de KronFlow</h2>
+            <span class="eyebrow">02 · Capturas</span>
+            <h2 id="shots-title">El producto tal como se ve hoy</h2>
+            <p>Capturas de los builds de producción con datos sintéticos, en 1440 × 900. Abre cualquiera para verla en grande.</p>
+          </div>
+          <div class="filters" role="group" aria-label="Filtrar capturas">
+            <button class="btn btn-secondary btn-sm" type="button" data-filter="all" aria-pressed="true">Todas (17)</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-filter="crm" aria-pressed="false">CRM (6)</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-filter="ai" aria-pressed="false">IA y automatización (6)</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-filter="landing" aria-pressed="false">Landing (2)</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-filter="dark" aria-pressed="false">Modo oscuro (3)</button>
+          </div>
+          <ul class="gallery">
+          <li class="shot" data-category="landing">
+            <button class="shot-open" type="button" data-full="docs/screenshots/01-landing-dark.png" data-title="Landing pública · oscuro">
+              <img src="docs/screenshots/01-landing-dark.png" alt="Landing pública de KronFlow en modo oscuro" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Landing pública · oscuro</h3>
+              <p>Portal público con capacidades verificadas y capturas reales del CRM.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="landing">
+            <button class="shot-open" type="button" data-full="docs/screenshots/02-landing-light.png" data-title="Landing pública · claro">
+              <img src="docs/screenshots/02-landing-light.png" alt="Landing pública de KronFlow en modo claro" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Landing pública · claro</h3>
+              <p>El tema sigue al sistema operativo y se puede fijar con el selector.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="crm">
+            <button class="shot-open" type="button" data-full="docs/screenshots/03-crm-login.png" data-title="Inicio de sesión">
+              <img src="docs/screenshots/03-crm-login.png" alt="Pantalla de inicio de sesión de KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Inicio de sesión</h3>
+              <p>Acceso con JWT RS256 emitido por IAM, MFA TOTP y recuperación por correo.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="crm">
+            <button class="shot-open" type="button" data-full="docs/screenshots/04-crm-home.png" data-title="Inicio del workspace">
+              <img src="docs/screenshots/04-crm-home.png" alt="Inicio del workspace en KronFlow CRM con resumen de bandeja y oportunidades" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Inicio del workspace</h3>
+              <p>Resumen del día: conversaciones que esperan a una persona, pipeline y propuestas IA.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="crm">
+            <button class="shot-open" type="button" data-full="docs/screenshots/05-crm-contacts.png" data-title="Contactos">
+              <img src="docs/screenshots/05-crm-contacts.png" alt="Directorio de contactos en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Contactos</h3>
+              <p>Búsqueda, puntos de contacto multicanal y estado de consentimiento.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="crm">
+            <button class="shot-open" type="button" data-full="docs/screenshots/06-crm-pipeline.png" data-title="Pipeline comercial">
+              <img src="docs/screenshots/06-crm-pipeline.png" alt="Pipeline de oportunidades por etapa en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Pipeline comercial</h3>
+              <p>Etapas editables con control de versiones optimista.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="ai">
+            <button class="shot-open" type="button" data-full="docs/screenshots/07-crm-business-context.png" data-title="Contexto empresarial">
+              <img src="docs/screenshots/07-crm-business-context.png" alt="Contexto empresarial y documentos RAG en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Contexto empresarial</h3>
+              <p>Documentos y plantillas que alimentan las respuestas del agente.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="ai">
+            <button class="shot-open" type="button" data-full="docs/screenshots/08-crm-ai-simulator.png" data-title="Simulador del agente">
+              <img src="docs/screenshots/08-crm-ai-simulator.png" alt="Simulador del agente con fuentes consultadas en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Simulador del agente</h3>
+              <p>Prueba el agente antes de publicarlo y revisa las fuentes que usó.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="ai">
+            <button class="shot-open" type="button" data-full="docs/screenshots/09-crm-campaigns.png" data-title="Campañas">
+              <img src="docs/screenshots/09-crm-campaigns.png" alt="Campañas y conexiones de canal en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Campañas</h3>
+              <p>Plantillas, audiencia con supresiones y envío por el outbox durable.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="crm">
+            <button class="shot-open" type="button" data-full="docs/screenshots/10-crm-analytics.png" data-title="Métricas">
+              <img src="docs/screenshots/10-crm-analytics.png" alt="KPIs comerciales consolidados en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Métricas</h3>
+              <p>KPIs de bandeja, leads, actividad, ingresos por divisa y uso de IA.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="ai">
+            <button class="shot-open" type="button" data-full="docs/screenshots/11-crm-agents.png" data-title="Agentes">
+              <img src="docs/screenshots/11-crm-agents.png" alt="Plataforma multi-agente con revisiones en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Agentes</h3>
+              <p>Revisiones inmutables, herramientas autorizadas y alcance documental por agente.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="ai">
+            <button class="shot-open" type="button" data-full="docs/screenshots/12-crm-workflows.png" data-title="Automatizaciones">
+              <img src="docs/screenshots/12-crm-workflows.png" alt="Automatizaciones declarativas en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Automatizaciones</h3>
+              <p>Workflows DAG con simulación sin efectos y esperas cancelables.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="ai">
+            <button class="shot-open" type="button" data-full="docs/screenshots/13-crm-tools-hub.png" data-title="Herramientas y MCP">
+              <img src="docs/screenshots/13-crm-tools-hub.png" alt="Tool Hub, webchat y clientes MCP en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Herramientas y MCP</h3>
+              <p>Catálogo gobernado con JSON Schema, webchat firmado y MCP bidireccional.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="crm">
+            <button class="shot-open" type="button" data-full="docs/screenshots/14-crm-conversations.png" data-title="Bandeja compartida">
+              <img src="docs/screenshots/14-crm-conversations.png" alt="Bandeja de conversaciones con toma humana en KronFlow CRM" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Bandeja compartida</h3>
+              <p>Toma humana con CAS, respuestas por el outbox y devolución a la IA.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="dark">
+            <button class="shot-open" type="button" data-full="docs/screenshots/15-crm-home-dark.png" data-title="Inicio · oscuro">
+              <img src="docs/screenshots/15-crm-home-dark.png" alt="Inicio del workspace de KronFlow CRM en modo oscuro" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Inicio · oscuro</h3>
+              <p>Mismo layout con la paleta neutra oscura (#0D0D0D–#262626).</p>
+            </div>
+          </li>
+          <li class="shot" data-category="dark">
+            <button class="shot-open" type="button" data-full="docs/screenshots/16-crm-conversations-dark.png" data-title="Bandeja · oscuro">
+              <img src="docs/screenshots/16-crm-conversations-dark.png" alt="Bandeja de conversaciones de KronFlow CRM en modo oscuro" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Bandeja · oscuro</h3>
+              <p>Contraste WCAG 2.2 AA verificado con axe en ambos temas.</p>
+            </div>
+          </li>
+          <li class="shot" data-category="dark">
+            <button class="shot-open" type="button" data-full="docs/screenshots/17-crm-pipeline-dark.png" data-title="Pipeline · oscuro">
+              <img src="docs/screenshots/17-crm-pipeline-dark.png" alt="Pipeline de oportunidades de KronFlow CRM en modo oscuro" width="1440" height="900" loading="lazy" decoding="async" />
+            </button>
+            <div class="shot-body">
+              <h3>Pipeline · oscuro</h3>
+              <p>Acción primaria blanca en oscuro y negra en claro.</p>
+            </div>
+          </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="calidad" class="section" aria-labelledby="quality-title">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">03 · Calidad</span>
+            <h2 id="quality-title">Validación de la versión 2.0.0</h2>
             <p>
-              Vistas reales del portal público y del CRM con el Design System KronFlow validado con Playwright,
-              axe-core WCAG 2.2 AA y Lighthouse. Haz clic en cualquier captura para ampliarla.
+              Resultados de ejecuciones reales. El detalle está en las auditorías de cada servicio
+              (<code>backend/&lt;servicio&gt;/AUDIT.md</code>) y en <a href="frontend/audit/FINAL_REPORT.md"><code>frontend/audit/</code></a>.
             </p>
           </div>
-
-          <div class="filter-bar" role="group" aria-label="Filtrar capturas por módulo">
-            <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">Todas (14)</button>
-            <button class="filter-btn" type="button" data-filter="landing" aria-pressed="false">Landing (2)</button>
-            <button class="filter-btn" type="button" data-filter="crm" aria-pressed="false">CRM Core (6)</button>
-            <button class="filter-btn" type="button" data-filter="ai" aria-pressed="false">IA &amp; Automatización (6)</button>
-          </div>
-
-          <div class="gallery-grid" id="gallery">
-            <article class="card glass shot-card" data-category="landing">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/01-landing-dark.png" data-title="Landing Pública · Modo Oscuro">
-                <img src="docs/screenshots/01-landing-dark.png" alt="Landing de KronFlow en modo oscuro con hero y vista previa inteligente" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>01 · Landing Pública (Modo Oscuro)</h3>
-                  <span class="badge badge-primary">Landing</span>
-                </div>
-                <p>Hero principal con Floating Glassmorphism, Bento Grid y navegación accesible.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="landing">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/02-landing-light.png" data-title="Landing Pública · Modo Claro">
-                <img src="docs/screenshots/02-landing-light.png" alt="Landing de KronFlow en modo claro tras pulsar el selector de tema" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>02 · Cambio de Tema (Modo Claro)</h3>
-                  <span class="badge badge-primary">Design System</span>
-                </div>
-                <p>Alternancia instantánea claro/oscuro con sincronización de tokens Teal/Emerald y <code>theme-color</code>.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="crm">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/03-crm-login.png" data-title="Acceso al CRM · Login">
-                <img src="docs/screenshots/03-crm-login.png" alt="Pantalla de inicio de sesión de KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>03 · Inicio de Sesión (Auth IAM)</h3>
-                  <span class="badge badge-info">Auth</span>
-                </div>
-                <p>Autenticación JWT RS256 contra IAM con soporte de Google Sign-In, MFA y recuperación.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="crm">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/04-crm-home.png" data-title="CRM · Inicio del Workspace">
-                <img src="docs/screenshots/04-crm-home.png" alt="Inicio del workspace BLANDSKRON en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>04 · Workspace Home</h3>
-                  <span class="badge badge-success">CRM</span>
-                </div>
-                <p>Shell multi-tenant con navegación completa, íconos diferenciados y dock móvil deslizable.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="crm">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/05-crm-contacts.png" data-title="CRM · Gestión de Contactos">
-                <img src="docs/screenshots/05-crm-contacts.png" alt="Listado de contactos en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>05 · Directorio de Contactos</h3>
-                  <span class="badge badge-success">CRM</span>
-                </div>
-                <p>Alta idempotente, búsqueda, filtros por origen y ficha de consentimiento/privacidad.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="crm">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/06-crm-pipeline.png" data-title="CRM · Pipeline de Oportunidades">
-                <img src="docs/screenshots/06-crm-pipeline.png" alt="Vista de pipeline de oportunidades en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>06 · Pipeline de Oportunidades</h3>
-                  <span class="badge badge-success">Pipeline</span>
-                </div>
-                <p>Creación tipada con Reactive Forms, etapas comerciales y control optimista.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="ai">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/07-crm-business-context.png" data-title="IA · Contexto Empresarial">
-                <img src="docs/screenshots/07-crm-business-context.png" alt="Panel de contexto empresarial en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>07 · Contexto Empresarial (RAG)</h3>
-                  <span class="badge badge-info">Agent</span>
-                </div>
-                <p>Progreso real de entrenamiento, documentos empresariales, plantillas y asistente IA.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="ai">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/08-crm-ai-simulator.png" data-title="IA · Simulador de Respuestas y Trazas RAG">
-                <img src="docs/screenshots/08-crm-ai-simulator.png" alt="Simulador de respuestas de IA en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>08 · Simulador IA + Inspector RAG</h3>
-                  <span class="badge badge-info">Simulador</span>
-                </div>
-                <p>Prueba en vivo con score de confianza, fuentes consultadas y reglas de corrección.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="ai">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/09-crm-campaigns.png" data-title="Campañas · Conexiones y Envío">
-                <img src="docs/screenshots/09-crm-campaigns.png" alt="Módulo de campañas en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>09 · Campañas y Canales</h3>
-                  <span class="badge badge-warning">Campañas</span>
-                </div>
-                <p>Conexiones de correo delegadas, plantillas versionadas y worker sandbox.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="crm">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/10-crm-analytics.png" data-title="CRM · Métricas Comerciales y KPIs Consolidados">
-                <img src="docs/screenshots/10-crm-analytics.png" alt="Panel de métricas comerciales en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>10 · Métricas y KPIs Consolidados</h3>
-                  <span class="badge badge-success">Analytics</span>
-                </div>
-                <p>Resumen de bandeja, leads por temperatura, actividad diaria, ingresos por divisa y uso IA.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="ai">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/11-crm-agents.png" data-title="IA · Plataforma Multi-Agente y Revisiones">
-                <img src="docs/screenshots/11-crm-agents.png" alt="Catálogo multi-agente y editor de borradores en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>11 · Plataforma Multi-Agente</h3>
-                  <span class="badge badge-info">Multi-Agente</span>
-                </div>
-                <p>Borradores, revisiones inmutables, herramientas autorizadas y alcance documental por agente.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="ai">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/12-crm-workflows.png" data-title="Automatizaciones · Motor de Workflows DAG">
-                <img src="docs/screenshots/12-crm-workflows.png" alt="Editor y plantillas de workflows declarativos DAG en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>12 · Workflows Declarativos DAG</h3>
-                  <span class="badge badge-info">Automatización</span>
-                </div>
-                <p>Plantillas rápidas, compilador DAG versionado, simulación sin efectos y esperas cancelables.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="ai">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/13-crm-tools-hub.png" data-title="Hub Operacional · Herramientas, Webchat y MCP">
-                <img src="docs/screenshots/13-crm-tools-hub.png" alt="Tool Hub gobernado, Webchat embebible y clientes MCP en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>13 · Tool Hub, Webchat y MCP</h3>
-                  <span class="badge badge-warning">Integraciones</span>
-                </div>
-                <p>Catálogo gobernado con JSON Schema e idempotencia, webchat firmado, comercio, voz y MCP bidireccional.</p>
-              </div>
-            </article>
-
-            <article class="card glass shot-card" data-category="crm">
-              <button class="shot-trigger" type="button" data-full="docs/screenshots/14-crm-conversations.png" data-title="CRM · Bandeja HITL y Handoff entre Agentes">
-                <img src="docs/screenshots/14-crm-conversations.png" alt="Bandeja de conversaciones HITL en KronFlow CRM" loading="lazy" />
-              </button>
-              <div class="shot-body">
-                <div class="shot-meta">
-                  <h3>14 · Bandeja HITL y Conversaciones</h3>
-                  <span class="badge badge-success">HITL</span>
-                </div>
-                <p>Control humano CAS, filtros por estado, compositor saliente y handoff entre agentes especialistas.</p>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section id="validacion" class="block">
-        <div class="container">
-          <div class="section-head">
-            <span class="eyebrow">03 / Calidad verificada</span>
-            <h2>Matriz de validación completa del proyecto</h2>
-            <p>Resultados reales ejecutados contra los frontends Angular 21 y el stack de microservicios.</p>
-          </div>
-
-          <div class="card glass table-wrap">
+          <div class="card table-wrap" tabindex="0" role="region" aria-label="Resultados de validación">
             <table>
-              <thead>
-                <tr>
-                  <th>Componente / Suite</th>
-                  <th>Validación ejecutada</th>
-                  <th>Resultado</th>
-                </tr>
-              </thead>
+              <thead><tr><th scope="col">Área</th><th scope="col">Comprobación</th><th scope="col">Resultado</th></tr></thead>
               <tbody>
-                <tr>
-                  <td><strong>CRM Angular 21 (<code>frontend/app</code>)</strong></td>
-                  <td><code>npm run lint</code> + <code>npm test</code> (Vitest zoneless) + <code>npm run build</code></td>
-                  <td><span class="badge badge-success">PASS · 29/29 tests</span></td>
-                </tr>
-                <tr>
-                  <td><strong>Landing Angular 21 (<code>frontend/landing</code>)</strong></td>
-                  <td><code>npm run lint</code> + <code>npm test</code> (Vitest zoneless) + <code>npm run build</code></td>
-                  <td><span class="badge badge-success">PASS · 11/11 tests</span></td>
-                </tr>
-                <tr>
-                  <td><strong>Accesibilidad &amp; Auditoría</strong></td>
-                  <td>Playwright + axe-core WCAG 2.2 AA + Lighthouse (Performance, A11y, Best Practices, SEO)</td>
-                  <td><span class="badge badge-success">PASS · 0 critical/serious</span></td>
-                </tr>
-                <tr>
-                  <td><strong>Stack completo Docker (<code>compose.demo.yaml</code>)</strong></td>
-                  <td><code>python deploy/bootstrap/smoke.py kronflow-demo</code></td>
-                  <td><span class="badge badge-success">PASS · 10/10 servicios</span></td>
-                </tr>
+                <tr><td>CI <code>Validate</code></td><td>Web, Python ×4, WhatsApp, Compose (config y arranque estándar/demo), secretos, privacidad</td><td><span class="badge badge-success">12/12 jobs</span></td></tr>
+                <tr><td>CRM web</td><td><code>npm run lint</code> · <code>npm test</code> · <code>npm run build</code> · Playwright visual</td><td><span class="badge badge-success">59/59 · 13/13</span></td></tr>
+                <tr><td>Landing</td><td><code>npm run lint</code> · <code>npm test</code> · <code>npm run build</code> · Playwright visual</td><td><span class="badge badge-success">14/14 · 1/1</span></td></tr>
+                <tr><td>Accesibilidad</td><td>axe-core WCAG 2.2 AA, 26 pantallas en claro y oscuro; anchos de 320 a 2560 px sin desbordes</td><td><span class="badge badge-success">0 violaciones</span></td></tr>
+                <tr><td>Rendimiento landing</td><td>Lighthouse escritorio / móvil (rendimiento, accesibilidad, buenas prácticas, SEO)</td><td><span class="badge badge-success">100·100·100·100 / 93·100·100·100</span></td></tr>
               </tbody>
             </table>
           </div>
         </div>
       </section>
 
-      <section id="despliegue" class="block">
+      <section id="inicio-rapido" class="section" aria-labelledby="start-title">
         <div class="container">
           <div class="section-head">
-            <span class="eyebrow">04 / Inicio rápido</span>
-            <h2>Ejecuta KronFlow en local en menos de 2 minutos</h2>
-            <p>Levanta la pila demo completa con datos iniciales o el modo estándar limpio sin superusuario.</p>
+            <span class="eyebrow">04 · Inicio rápido</span>
+            <h2 id="start-title">Ejecuta KronFlow en local</h2>
+            <p>
+              El stack demo incluye un workspace de ejemplo. Para un arranque limpio sin superusuario usa
+              <code>docker compose up --build --wait</code>. Los valores por defecto son solo para desarrollo en loopback.
+            </p>
           </div>
-
-          <div class="card glass code-card">
-            <div class="code-header">
-              <strong>Docker Compose (Demo completa con smoke E2E)</strong>
-              <button id="copy-cmd" class="btn btn-secondary" type="button">Copiar comandos</button>
+          <div class="card code-card">
+            <div class="code-head">
+              <strong>Docker Compose · stack demo</strong>
+              <button id="copy" class="btn btn-secondary btn-sm" type="button">Copiar</button>
             </div>
-            <pre id="quickstart-code">git clone https://github.com/Blandskron/KronFlow.git
+            <pre id="quickstart" tabindex="0" aria-label="Comandos de inicio rápido">git clone https://github.com/Blandskron/KronFlow.git
 cd KronFlow
-
-# 1. Levantar todos los servicios (Landing :8080, CRM :8081, APIs :8000-:8002)
 docker compose -f compose.demo.yaml up --build --wait
-
-# 2. Verificar flujos extremo a extremo
+# Landing http://localhost:8080 · CRM http://localhost:8081
 python deploy/bootstrap/smoke.py kronflow-demo</pre>
           </div>
         </div>
@@ -679,87 +410,74 @@ python deploy/bootstrap/smoke.py kronflow-demo</pre>
 
     <footer>
       <div class="container footer-row">
-        <span><strong>KronFlow — Intelligent CRM</strong> · Open Source · By BLANDSKRON · Sin afiliación con Meta ni WhatsApp.</span>
-        <div class="footer-links">
-          <a href="https://github.com/Blandskron/KronFlow" target="_blank" rel="noopener">Repositorio</a>
-          <a href="https://github.com/Blandskron/KronFlow/blob/main/README.md" target="_blank" rel="noopener">README</a>
-          <a href="https://github.com/Blandskron/KronFlow/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener">Arquitectura</a>
-          <a href="https://github.com/Blandskron/KronFlow/blob/main/AGENTS.md" target="_blank" rel="noopener">Protocolo Agents-First</a>
-          <a href="https://github.com/Blandskron/KronFlow/blob/main/RELEASE_READINESS.md" target="_blank" rel="noopener">Release Readiness</a>
-        </div>
+        <span>KronFlow — Intelligent CRM · Apache-2.0 · By BLANDSKRON. Sin afiliación con Meta ni WhatsApp.</span>
+        <nav class="footer-links" aria-label="Documentación">
+          <a href="https://github.com/Blandskron/KronFlow#readme">README</a>
+          <a href="https://github.com/Blandskron/KronFlow/blob/main/ARCHITECTURE.md">Arquitectura</a>
+          <a href="https://github.com/Blandskron/KronFlow/blob/main/frontend/design-system/DESIGN_SYSTEM.md">Design System</a>
+          <a href="https://github.com/Blandskron/KronFlow/blob/main/CHANGELOG.md">Cambios</a>
+          <a href="https://github.com/Blandskron/KronFlow/releases">Releases</a>
+        </nav>
       </div>
     </footer>
 
-    <dialog id="lightbox" class="lightbox card glass" aria-labelledby="lightbox-title">
-      <div class="lightbox-head">
-        <h3 id="lightbox-title">Vista ampliada</h3>
-        <form method="dialog">
-          <button class="btn btn-secondary" type="submit" autofocus>Cerrar</button>
-        </form>
+    <dialog id="viewer" aria-labelledby="viewer-title">
+      <div class="dialog-head">
+        <h2 id="viewer-title">Captura</h2>
+        <form method="dialog"><button class="btn btn-secondary btn-sm" type="submit">Cerrar</button></form>
       </div>
-      <img id="lightbox-img" src="" alt="" />
+      <img id="viewer-img" src="data:," alt="" />
     </dialog>
 
     <script>
-      const root = document.documentElement;
-      const themeBtn = document.getElementById('theme-toggle');
-      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      (function () {
+        var root = document.documentElement;
+        var toggle = document.getElementById('theme-toggle');
+        function paint() {
+          var dark = root.classList.contains('dark');
+          toggle.textContent = dark ? 'Tema claro' : 'Tema oscuro';
+          toggle.setAttribute('aria-pressed', String(dark));
+        }
+        toggle.addEventListener('click', function () {
+          var dark = !root.classList.contains('dark');
+          root.classList.toggle('dark', dark);
+          try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+          paint();
+        });
+        paint();
 
-      function applyTheme(dark) {
-        root.classList.toggle('dark', dark);
-        themeBtn.textContent = dark ? 'Modo claro' : 'Modo oscuro';
-        themeBtn.setAttribute('aria-pressed', String(dark));
-        if (themeMeta) themeMeta.setAttribute('content', dark ? '#060d10' : '#f1f8f7');
-        try {
-          localStorage.setItem('kronflow-pages-theme', dark ? 'dark' : 'light');
-        } catch {}
-      }
-
-      try {
-        const saved = localStorage.getItem('kronflow-pages-theme');
-        applyTheme(saved !== 'light');
-      } catch {
-        applyTheme(true);
-      }
-
-      themeBtn.addEventListener('click', () => applyTheme(!root.classList.contains('dark')));
-
-      const filterButtons = document.querySelectorAll('.filter-btn');
-      const cards = document.querySelectorAll('.shot-card');
-      filterButtons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const filter = btn.dataset.filter;
-          filterButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-          cards.forEach((card) => {
-            const match = filter === 'all' || card.dataset.category === filter;
-            card.classList.toggle('hidden', !match);
+        var filters = document.querySelectorAll('[data-filter]');
+        var shots = document.querySelectorAll('.shot');
+        filters.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var f = btn.dataset.filter;
+            filters.forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+            shots.forEach(function (s) { s.hidden = !(f === 'all' || s.dataset.category === f); });
           });
         });
-      });
 
-      const lightbox = document.getElementById('lightbox');
-      const lightboxImg = document.getElementById('lightbox-img');
-      const lightboxTitle = document.getElementById('lightbox-title');
-      document.querySelectorAll('.shot-trigger').forEach((trigger) => {
-        trigger.addEventListener('click', () => {
-          lightboxImg.src = trigger.dataset.full;
-          lightboxImg.alt = trigger.querySelector('img')?.alt || trigger.dataset.title;
-          lightboxTitle.textContent = trigger.dataset.title;
-          lightbox.showModal();
+        var viewer = document.getElementById('viewer');
+        var img = document.getElementById('viewer-img');
+        var title = document.getElementById('viewer-title');
+        document.querySelectorAll('.shot-open').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            img.src = btn.dataset.full;
+            img.alt = btn.querySelector('img').alt;
+            title.textContent = btn.dataset.title;
+            viewer.showModal();
+          });
         });
-      });
+        viewer.addEventListener('click', function (e) { if (e.target === viewer) viewer.close(); });
 
-      const copyBtn = document.getElementById('copy-cmd');
-      const codeEl = document.getElementById('quickstart-code');
-      copyBtn.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(codeEl.textContent);
-          copyBtn.textContent = '¡Copiado!';
-          setTimeout(() => (copyBtn.textContent = 'Copiar comandos'), 1800);
-        } catch {
-          copyBtn.textContent = 'Copia manual';
-        }
-      });
+        var copy = document.getElementById('copy');
+        copy.addEventListener('click', function () {
+          var text = document.getElementById('quickstart').textContent.split('\n').filter(function (l) { return l.indexOf('#') !== 0; }).join('\n');
+          navigator.clipboard.writeText(text).then(function () {
+            copy.textContent = 'Copiado';
+            setTimeout(function () { copy.textContent = 'Copiar'; }, 1800);
+          }, function () { copy.textContent = 'Copia manual'; });
+        });
+      })();
     </script>
   </body>
 </html>

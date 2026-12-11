@@ -25,12 +25,12 @@ KronFlow es un proyecto independiente y no tiene afiliación ni respaldo de Meta
 
 ## Capturas de la plataforma
 
-Capturas reales generadas sobre los builds de producción de KronFlow (modo oscuro por defecto y modo claro con contraste WCAG 2.2 AA).
+Capturas reales de los builds de producción con datos sintéticos (1440 × 900). El tema sigue al sistema operativo y se puede fijar desde la interfaz; ambos temas cumplen WCAG 2.2 AA (axe: 0 violaciones). La [página del proyecto](https://blandskron.github.io/KronFlow/) muestra la galería completa.
 
 | Landing Pública · Modo Oscuro | Cambio de Tema · Modo Claro |
 | :---: | :---: |
 | ![Landing Pública de KronFlow en modo oscuro](docs/screenshots/01-landing-dark.png) | ![Landing Pública de KronFlow en modo claro](docs/screenshots/02-landing-light.png) |
-| **Inicio de Sesión · Auth IAM (JWT RS256)** | **Workspace Home · Shell CRM** |
+| **Inicio de Sesión · Auth IAM (JWT RS256)** | **Inicio del Workspace** |
 | ![Inicio de sesión de KronFlow CRM](docs/screenshots/03-crm-login.png) | ![Inicio del workspace de KronFlow CRM](docs/screenshots/04-crm-home.png) |
 | **Directorio de Contactos y Consentimiento** | **Pipeline de Oportunidades** |
 | ![Directorio de contactos en KronFlow CRM](docs/screenshots/05-crm-contacts.png) | ![Pipeline de oportunidades en KronFlow CRM](docs/screenshots/06-crm-pipeline.png) |
@@ -42,14 +42,16 @@ Capturas reales generadas sobre los builds de producción de KronFlow (modo oscu
 | ![Plataforma multi-agente en KronFlow CRM](docs/screenshots/11-crm-agents.png) | ![Workflows declarativos DAG en KronFlow CRM](docs/screenshots/12-crm-workflows.png) |
 | **Tool Hub, Webchat y MCP** | **Bandeja HITL y Conversaciones** |
 | ![Tool Hub, Webchat y MCP en KronFlow CRM](docs/screenshots/13-crm-tools-hub.png) | ![Bandeja HITL y conversaciones en KronFlow CRM](docs/screenshots/14-crm-conversations.png) |
+| **Bandeja · Modo Oscuro** | **Pipeline · Modo Oscuro** |
+| ![Bandeja de conversaciones de KronFlow CRM en modo oscuro](docs/screenshots/16-crm-conversations-dark.png) | ![Pipeline de oportunidades de KronFlow CRM en modo oscuro](docs/screenshots/17-crm-pipeline-dark.png) |
 
 ## Estructura del repositorio
 
 ```text
 KronFlow/
 ├── backend/
-│   ├── auth/          # IAM, JWT RS256, tenants, membresías y RBAC (Django)
-│   ├── operational/   # CRM multi-schema PG18, inbox HITL, pipeline, campañas y privacidad (FastAPI)
+│   ├── auth/                  # IAM, JWT RS256, tenants, membresías y RBAC (Django)
+│   ├── operational/           # CRM multi-schema PG18, inbox HITL, pipeline, campañas y privacidad (FastAPI)
 │   ├── agent/                 # Runtime conversacional omnicanal, RAG y simulador IA (FastAPI)
 │   ├── mail/                  # Gateway HTTP de correo transaccional e idempotencia Redis (FastAPI)
 │   └── baileys/               # Conector WhatsApp QR por tenant con ingestión de consentimiento (Node/TS)
@@ -62,7 +64,8 @@ KronFlow/
 ├── compliance/                # Inventario declarativo PII (YAML) y plantilla DPIA ISO/IEC 29134
 ├── assets/brand/              # Logotipos, isotipos, OG card y diagramas SVG oficiales
 ├── .agents/skills/            # Skills operativas del protocolo Agents-First
-└── docs/screenshots/          # Capturas reales embebidas en README e index.html
+├── docs/screenshots/          # Capturas reales embebidas en README e index.html
+└── index.html                 # Página del proyecto en GitHub Pages (usa el Design System)
 ```
 
 ## Inicio rápido local
@@ -143,12 +146,13 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo y fronteras de contratos HTTP/eventos |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
 | [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
+| Auditorías backend | Un informe por servicio (hallazgos, endpoints, integraciones, pruebas y pendientes): [auth](backend/auth/AUDIT.md) · [operational](backend/operational/AUDIT.md) · [agent](backend/agent/AUDIT.md) · [mail](backend/mail/AUDIT.md) · [baileys](backend/baileys/AUDIT.md) |
 | [Frontends Angular 21](frontend/app/README.md) | Guías por SPA: [CRM App](frontend/app/README.md) · [Landing Pública](frontend/landing/README.md) |
 | [Design System](frontend/design-system/DESIGN_SYSTEM.md) | [Tokens](frontend/design-system/DESIGN_TOKENS.md) · [Atomic Design](frontend/design-system/ATOMIC_DESIGN.md) · [Catálogo](frontend/design-system/COMPONENT_CATALOG.md) · [Marca](frontend/design-system/BRAND_GUIDELINES.md) · [UX/UI](frontend/design-system/UX_UI_GUIDELINES.md) |
 | [Auditoría frontend](frontend/audit/FINAL_REPORT.md) | [Auditoría](frontend/audit/FRONTEND_AUDIT.md) · [Arquitectura](frontend/audit/FRONTEND_ARCHITECTURE.md) · [Landing](frontend/audit/LANDING_STRATEGY.md) · [Accesibilidad](frontend/audit/ACCESSIBILITY_REPORT.md) · [Rendimiento](frontend/audit/PERFORMANCE_REPORT.md) · [Pruebas](frontend/audit/TEST_REPORT.md) · [Roadmap](frontend/audit/ROADMAP.md) |
 | [Contribución y pruebas](CONTRIBUTING.md) | Comandos locales para Angular 21, Python 3.12, Node 24 y Compose |
 | [Release readiness](RELEASE_READINESS.md) | Criterios de liberación RC/producción y checklist operativo |
-| [Historial de cambios](CHANGELOG.md) | Registro cronológico de evolución y notas de migración |
+| [Historial de cambios](CHANGELOG.md) | Cambios por versión (v1.0.0, v2.0.0) y acciones del operador al actualizar |
 | [Política de seguridad](SECURITY.md) | Canal privado de divulgación, superficie crítica y runbook de incidentes (3h CSIRT / 72h GDPR) |
 | [Privacidad y cumplimiento](compliance/DPIA_TEMPLATE_ISO29134.md) | [Inventario PII](compliance/data_inventory.yaml) validado en CI y plantilla DPIA ISO/IEC 29134 / PIMS ISO/IEC 27701 |
 | [Terceros y licencias](THIRD_PARTY.md) | Dependencias clave, SBOM CycloneDX automatizado y obligaciones de redistribución |

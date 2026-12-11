@@ -22,7 +22,7 @@ Resend ─ webhook firmado (Svix) ─> mail
 | POST | `/api/v1/webhooks/resend` | Firma Svix | Eventos de Resend, deduplicados por `svix-id`. |
 | POST | `/mail` | Bearer interno | Legacy deprecated; `404` salvo `ENABLE_LEGACY_MAIL_ENDPOINT=true`. |
 
-OpenAPI en `/docs` y `/openapi.json`. Inventario detallado en [audit/ENDPOINTS.md](audit/ENDPOINTS.md).
+OpenAPI en `/docs` y `/openapi.json`. Inventario detallado en [AUDIT.md](AUDIT.md#4-endpoints).
 
 ### Contrato de envío
 
@@ -88,7 +88,7 @@ python -m pytest -q
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Las pruebas no llaman a Resend. Cubren autenticación, autorización, validación, idempotencia (incluida concurrencia y Redis), proveedor (reintentos, presupuesto de tiempo, mapeo de errores), webhooks, configuración y los contratos de auth y operational. Resultados en [audit/TEST_REPORT.md](audit/TEST_REPORT.md).
+Las pruebas no llaman a Resend. Cubren autenticación, autorización, validación, idempotencia (incluida concurrencia y Redis), proveedor (reintentos, presupuesto de tiempo, mapeo de errores), webhooks, configuración y los contratos de auth y operational. Resultados en [AUDIT.md](AUDIT.md#6-pruebas).
 
 CLI de prueba con el mismo proveedor (envía un correo real; usa solo direcciones de prueba como `delivered@resend.dev`):
 
@@ -110,4 +110,4 @@ Cada respuesta incluye `X-Request-ID` y `X-Correlation-ID` (se aceptan del llama
 
 ## Pendiente
 
-Los eventos de Resend (rebotes, quejas) se verifican y registran, pero aún no llegan a `operational` para alimentar `contact_suppressions`. Propuesta en [audit/IMPROVEMENTS.md](audit/IMPROVEMENTS.md).
+Los eventos de Resend (rebotes, quejas) se verifican y registran, pero aún no llegan a `operational` para alimentar `contact_suppressions`. Propuesta en [AUDIT.md](AUDIT.md#7-mejoras-y-propuestas).

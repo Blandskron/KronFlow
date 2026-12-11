@@ -1,4 +1,4 @@
-"""Regression tests for the auth audit (see backend/auth/audit/ROADMAP.md, AUTH-P0/P1 items)."""
+"""Regression tests for the auth audit (see backend/auth/AUDIT.md, AUTH-P0/P1 items)."""
 
 from datetime import timedelta
 from io import BytesIO

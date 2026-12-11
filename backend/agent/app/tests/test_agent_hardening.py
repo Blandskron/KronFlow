@@ -1,4 +1,4 @@
-"""Regression tests for the agent audit (AGT-* in backend/agent/audit/ROADMAP.md)."""
+"""Regression tests for the agent audit (AGT-* in backend/agent/AUDIT.md)."""
 
 import json
 

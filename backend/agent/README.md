@@ -1,6 +1,6 @@
 # KronFlow Agent (`backend/agent`)
 
-Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). Recibe turnos normalizados de los canales (WhatsApp vía `baileys`, webchat vía `operational`, gateways con JWT), arma la respuesta con el contexto empresarial del tenant y devuelve un contrato estándar: respuesta, fuentes, confianza, acciones propuestas y si requiere una persona. También sirve la página **Contexto empresarial** del CRM: documentos, plantillas, asistente de configuración, reglas y simulador. Consulta [AGENTS.md](../../AGENTS.md) para el protocolo del monorepo; la auditoría vigente está en [`audit/`](audit/FINAL_REPORT.md).
+Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). Recibe turnos normalizados de los canales (WhatsApp vía `baileys`, webchat vía `operational`, gateways con JWT), arma la respuesta con el contexto empresarial del tenant y devuelve un contrato estándar: respuesta, fuentes, confianza, acciones propuestas y si requiere una persona. También sirve la página **Contexto empresarial** del CRM: documentos, plantillas, asistente de configuración, reglas y simulador. Consulta [AGENTS.md](../../AGENTS.md) para el protocolo del monorepo; la auditoría vigente está en [`AUDIT.md`](AUDIT.md).
 
 > Antes se llamaba `backend/agent-core`. En Compose el servicio es `agent` (alias `kronflow-agent`) y la URL interna `http://agent:8002`. Hasta el 2027-01-31 también resuelven `agent-core`, `kronflow-agent-core` y `flowkron-agent-core`. Se conservan, por ser contrato: el prefijo de los códigos de error (`AGENT_CORE_<status>_…`), los nombres de variables `AGENT_CORE_*` de Compose y del frontend, y los valores heredados `flowkron-auth-service` / `flowkron` / `flowkron:jwt_revoked:` que se **aceptan pero nunca se emiten** (AGENTS.md §2.3).
 
@@ -14,7 +14,7 @@ Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). 
 
 ## API
 
-Rutas públicas con `Authorization: Bearer <JWT RS256>` emitido por `auth` (nunca refresh tokens; revocación compartida en Redis). Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}`), si no se generan, y se propagan a Operational. Inventario completo, permisos y consumidores en [audit/ENDPOINTS.md](audit/ENDPOINTS.md).
+Rutas públicas con `Authorization: Bearer <JWT RS256>` emitido por `auth` (nunca refresh tokens; revocación compartida en Redis). Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}`), si no se generan, y se propagan a Operational. Inventario completo, permisos y consumidores en [AUDIT.md](AUDIT.md#4-endpoints).
 
 | Grupo | Rutas | Consumidor |
 | --- | --- | --- |

@@ -15,7 +15,9 @@ Keep documentation lean, factual, and zero-duplication:
 - **Per backend microservice (1 file each):** `backend/<service>/README.md`.
 - **Per frontend app (1 file each):** `frontend/<app>/README.md`.
 - **Design System docs:** `frontend/design-system/{DESIGN_SYSTEM,DESIGN_TOKENS,ATOMIC_DESIGN,BRAND_GUIDELINES,UX_UI_GUIDELINES,COMPONENT_CATALOG}.md`.
-- **Audit evidence (one folder per area, fixed file set):** `backend/<service>/audit/*.md` and `frontend/audit/{FRONTEND_AUDIT,FRONTEND_ARCHITECTURE,LANDING_STRATEGY,ACCESSIBILITY_REPORT,PERFORMANCE_REPORT,TEST_REPORT,ROADMAP,FINAL_REPORT}.md`. Update these in place; do not add dated copies.
+- **Audit evidence, updated in place (never add dated copies):**
+  - One consolidated file per backend service: `backend/<service>/AUDIT.md` (summary, findings, plan, endpoints, integrations, tests, proposals).
+  - Frontend: `frontend/audit/{FRONTEND_AUDIT,FRONTEND_ARCHITECTURE,LANDING_STRATEGY,ACCESSIBILITY_REPORT,PERFORMANCE_REPORT,TEST_REPORT,ROADMAP,FINAL_REPORT}.md`.
 - **Deployment (1 file):** `deploy/README.md`.
 - **Agent skills:** `.agents/skills/<skill-name>/SKILL.md` (and root `.github/copilot-instructions.md` pointing to `AGENTS.md`).
 - **Static assets only in `docs/`:** `docs/screenshots/` (referenced by `README.md` and `index.html`; regenerate them from the real app with the fictitious data of `frontend/app/tests/visual/synthetic-api.mjs`, never real personal data).

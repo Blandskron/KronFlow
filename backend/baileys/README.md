@@ -1,6 +1,6 @@
 # KronFlow Baileys (`backend/baileys`)
 
-Conector WhatsApp por código QR (Node 24 / TypeScript / [Baileys](https://github.com/WhiskeySockets/Baileys)). Vincula una cuenta de WhatsApp por empresa, registra consentimientos (`ACEPTO` / `BAJA`), entrega los turnos de conversación a Operational de forma durable y envía las respuestas humanas que despacha el worker de Operational. Consulta [AGENTS.md](../../AGENTS.md) para el protocolo y la validación del monorepo; la auditoría vigente está en [`audit/`](audit/FINAL_REPORT.md).
+Conector WhatsApp por código QR (Node 24 / TypeScript / [Baileys](https://github.com/WhiskeySockets/Baileys)). Vincula una cuenta de WhatsApp por empresa, registra consentimientos (`ACEPTO` / `BAJA`), entrega los turnos de conversación a Operational de forma durable y envía las respuestas humanas que despacha el worker de Operational. Consulta [AGENTS.md](../../AGENTS.md) para el protocolo y la validación del monorepo; la auditoría vigente está en [`AUDIT.md`](AUDIT.md).
 
 > Antes se llamaba `backend/baileys-services`. En Compose el servicio es `baileys` (alias `kronflow-baileys`) y la URL por defecto `http://baileys:3001`. Hasta el 2027-01-31 también resuelven `baileys-services`, `kronflow-baileys-services` y `flowkron-baileys-services`. El volumen `baileys-lab-sessions` conserva su nombre, así que los vínculos existentes sobreviven a la actualización.
 
@@ -23,7 +23,7 @@ Vincula la cuenta en **WhatsApp → Generar código QR** dentro del CRM y escane
 
 ## API interna
 
-Todas las rutas salvo `/health` exigen `Authorization: Bearer <BAILEYS_INTERNAL_TOKEN>` (≥ 32 caracteres, comparación en tiempo constante). Toda respuesta lleva `Cache-Control: no-store` y `X-Request-ID` (se refleja el recibido si es seguro, `[A-Za-z0-9._:-]{1,128}`; si no, se genera). Un método no admitido en una ruta conocida responde `405` con `Allow`. Inventario y contratos completos en [audit/ENDPOINTS.md](audit/ENDPOINTS.md).
+Todas las rutas salvo `/health` exigen `Authorization: Bearer <BAILEYS_INTERNAL_TOKEN>` (≥ 32 caracteres, comparación en tiempo constante). Toda respuesta lleva `Cache-Control: no-store` y `X-Request-ID` (se refleja el recibido si es seguro, `[A-Za-z0-9._:-]{1,128}`; si no, se genera). Un método no admitido en una ruta conocida responde `405` con `Allow`. Inventario y contratos completos en [AUDIT.md](AUDIT.md#4-endpoints).
 
 | Método | Ruta | Consumidor | Resultado |
 | --- | --- | --- | --- |

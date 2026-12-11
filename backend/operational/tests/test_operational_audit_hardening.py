@@ -1,4 +1,4 @@
-"""Regression tests for the operational audit (backend/operational/audit/AUDIT.md).
+"""Regression tests for the operational audit (backend/operational/AUDIT.md).
 
 Each test names the finding it pins. HTTP tests run against the real ``app.main:app``
 middleware stack; the workflow test also uses a disposable PostgreSQL 18 cluster.

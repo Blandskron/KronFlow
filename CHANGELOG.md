@@ -1,6 +1,48 @@
 # Changelog
 
+All notable changes to KronFlow. Versions follow [SemVer 2.0.0](https://semver.org/) and are published as annotated tags on `main`.
+
 ## Unreleased
+
+_No changes yet._
+
+## v2.0.0 — 2026-12-11
+
+Second stable Community release (`tenant_schema_v22`, no new tenant migrations). It audits every backend service, renames the services to their final names and replaces the frontend look with the KronFlow Design System.
+
+### Upgrade from v1.0.0 (operator actions)
+
+APIs, browser sessions and stored data stay compatible: tokens, headers, storage keys and host names from before the renames are accepted until **2027-01-31**, but never emitted. The version is major because upgrading an existing stack needs these steps:
+
+1. Rename `FLOWKRON_*` variables in private `.env` files to `KRONFLOW_*` (the old names are no longer read).
+2. Copy private attachments from the old `operational-service` container (`/app/.kronflow_attachments`) into the new `kronflow-operational-attachments` volume.
+3. Run `docker compose up --build --wait --remove-orphans`, so that the old containers (`auth-service`, `operational-service`, `agent-core`, `mail-service`, `baileys-services`) stop holding ports and network aliases.
+4. Review the stricter startup checks of `mail` (sender keys, `RESEND_WEBHOOK_SECRET`, `REDIS_URL` in production) and `POST /api/v1/auth/password/reset/`, which now requires `email`.
+
+### Frontend: KronFlow Design System and redesign
+
+- **Design System v1** (`frontend/design-system/`, synced into both apps with `npm run ds:sync` and checked by `npm run lint`):
+  - Three-level `--kf-*` tokens for light and dark themes, on a neutral palette (about 85 % neutral, 10 % brand, 5 % semantic) with a black or white primary action.
+  - Inter and JetBrains Mono; `Sora`, glassmorphism and the teal-first look are retired. The logo is unchanged.
+  - Atomic Design catalog and guides: [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md).
+- **Landing:**
+  - Rewritten around verified capabilities only, with real screenshots on synthetic data.
+  - SEO metadata and `prefers-reduced-motion` support.
+  - Lighthouse 100/100/100/100 on desktop and 93/100/100/100 on mobile.
+- **CRM app:**
+  - New shell with a grouped sidebar and a mobile drawer below 960 px, plus an offline banner and a home page.
+  - Every screen has loading, empty, error, forbidden and offline states (`kronflow-state-view`); empty states are no longer shown after a failed load.
+  - `es-CL` locale for dates and numbers.
+  - New `layouts/` and `application/` layers (`WorkspaceOverviewStore`).
+- **Accessibility:** WCAG 2.2 AA, with 0 axe violations in 52 scans (26 screens × 2 themes). Input borders now reach 3:1 contrast, and the overflow at 320 px is fixed.
+- **Frontend quality evidence:** [frontend/audit/FINAL_REPORT.md](frontend/audit/FINAL_REPORT.md).
+- **Earlier frontend fixes:**
+  - The inbox initializes its state from deep links.
+  - Production styles survive the strict CSP.
+  - `cross-spawn` bumped to 7.1.2 (GHSA-ghv9-86vm-4v8m).
+  - Dated, reviewed CI exception for dev-only `tar` advisories, expiring 2027-01-31.
+
+### Backend audits and service renames
 
 - **Mail gateway `mail` audit & rename (compatible for clients, one operator action):**
   - Service renamed `backend/mail-service` → `backend/mail`; Compose service `mail`, network alias `kronflow-mail`, default `MAIL_GATEWAY_URL=http://mail:8000`, OpenAPI title "KronFlow Mail". The host names `mail-service`, `kronflow-mail-service` and `flowkron-mail-service` keep resolving until 2027-01-31; Redis keys keep their `email-gateway:*` prefix so idempotency and webhook deduplication survive the upgrade. **Operator action:** upgrade with `docker compose up --build --wait --remove-orphans`, otherwise the old `mail-service` container keeps answering on the shared legacy aliases.
@@ -10,7 +52,7 @@
   - **Security:** the rate limit is keyed by client and sender instead of a spoofable `X-Forwarded-For` IP (the image no longer trusts proxy headers); non-ASCII bearer tokens are a `401` instead of a `500`; request/correlation ids are validated; validation errors no longer echo recipients or bodies; bodies are capped at `MAX_BODY_BYTES` (1 MiB, `413`); the webhook validates `svix-id`, answers `400` to malformed JSON without marking it seen and `503` when its secret is missing.
   - **Stricter startup:** the service refuses to start when a client allows an unknown `sender_key`, two clients share an `api_key`, `RESEND_WEBHOOK_SECRET` is not `whsec_<base64>`, or `APP_ENV=production` lacks `REDIS_URL`. New Compose variable `MAIL_APP_ENV`.
   - **Operations:** audit logs per send without personal data; `auth` forwards its `X-Request-ID`/`X-Correlation-ID`; `uvicorn` runs as PID 1 with graceful shutdown; test dependencies moved to `requirements-dev.txt`.
-  - Full evidence in [`backend/mail/audit/`](backend/mail/audit/FINAL_REPORT.md).
+  - Full evidence in [`backend/mail/AUDIT.md`](backend/mail/AUDIT.md).
 
 - **Agent runtime `agent` audit & rename (compatible for clients, one operator action):**
   - Service renamed `backend/agent-core` → `backend/agent` (package `kronflow-agent`); Compose service `agent`, network alias `kronflow-agent`, internal URL `http://agent:8002`, health `service="kronflow-agent"`. The host names `agent-core`, `kronflow-agent-core` and `flowkron-agent-core` keep resolving until 2027-01-31. Kept as contracts: the `AGENT_CORE_<status>_…` error codes, the `AGENT_CORE_*` variable names and the legacy JWT issuer/audience/revocation prefix (accepted, never emitted). **Operator action:** upgrade with `docker compose up --build --wait --remove-orphans` so the old `agent-core` container stops and frees port 8002.
@@ -20,7 +62,7 @@
   - **Performance:** one pooled HTTP client to Operational instead of a new client per call. Simulated turn latency in Compose (150 interleaved calls): p50 213.9 → 126.2 ms, p95 320.0 → 195.3 ms.
   - **Privacy and operations:** the PII log filter now runs on every handler (it was attached to the root logger and missed module loggers) and also redacts phone numbers; `httpx` request lines, which carried WhatsApp phone numbers in URLs, are no longer logged at INFO; request/correlation ids are validated and forwarded; the image runs as an unprivileged user with `uvicorn` as PID 1, graceful shutdown and a `/ready` healthcheck.
   - **CRM:** clear Spanish error states for the context page, upload panel and simulator (no more internal port hints or 0 % confidence bubbles); per-panel simulator conversation ids; feedback and double-submit protection when saving a correction; the chat scrolls to the newest turn; `.csv` uploads allowed in the UI; one publish request batch instead of sequential reloads.
-  - Full evidence in [`backend/agent/audit/`](backend/agent/audit/FINAL_REPORT.md).
+  - Full evidence in [`backend/agent/AUDIT.md`](backend/agent/AUDIT.md).
 
 - **WhatsApp connector `baileys` audit & rename (compatible for clients and data):**
   - Service renamed `backend/baileys-services` → `backend/baileys` (npm package `kronflow-baileys`); Compose service `baileys`, network alias `kronflow-baileys`, default `BAILEYS_SERVICE_URL=http://baileys:3001`, health `service="kronflow-baileys"`. The host names `baileys-services`, `kronflow-baileys-services` and `flowkron-baileys-services` keep resolving until 2027-01-31; the `baileys-lab-sessions` volume keeps its name, so linked accounts survive the upgrade. Run `docker compose up --build --wait --remove-orphans` so the old `baileys-services` container stops.
@@ -30,7 +72,7 @@
   - **Isolation and validation:** the single-session lab connector writes to `sessions/legacy/` instead of the root shared with `tenant-*` directories (an existing root session is reused); recipients must be 7–15 digit E.164 numbers; read-only calls no longer allocate per-tenant state; routing ignores query strings and answers `405` with `Allow`; every response carries a validated `X-Request-ID`, and calls to Operational send one.
   - **Diagnosable failures:** structured logs with `tenant`, `request_id`, error class and downstream status (never phones, texts, QR or tokens); a `runtime-ready` failure other than 403/404 is now `startup_failed` instead of "workspace unavailable".
   - **IAM and CRM:** `auth` maps the connector's `409 workspace_inactive` to `409 WHATSAPP_WORKSPACE_NOT_READY` instead of a generic `503`; the WhatsApp page shows specific messages for disabled WhatsApp, inactive or not-ready workspaces, stops polling when only an administrator can fix it, and keeps its buttons after a failed action.
-  - Full evidence in [`backend/baileys/audit/`](backend/baileys/audit/FINAL_REPORT.md).
+  - Full evidence in [`backend/baileys/AUDIT.md`](backend/baileys/AUDIT.md).
 
 - **`operational` audit & rename (compatible for clients, one operator action):**
   - Service renamed `backend/operational-service` → `backend/operational`; Compose service `operational`, network alias `kronflow-operational`, default `OPERATIONAL_SERVICE_URL=http://operational:8001`, response `meta.service="operational"`. The pre-rename host names `operational-service`, `kronflow-operational-service` and `flowkron-operational-service` keep resolving until 2027-01-31; legacy `X-Flowkron-*` headers stay accepted and outbound webhooks keep sending the `X-Flowkron-*` aliases next to `X-KronFlow-*` in the same window.
@@ -38,7 +80,7 @@
   - **Security and robustness:** the image runs as an unprivileged user with a `/readyz` healthcheck and graceful shutdown; unauthenticated routes reject bodies over 1 MiB (`413`); malformed JSON at the Shopify, Mercado Pago and Twilio webhooks is a `400` instead of a `500`; public form submissions are rate limited (`PUBLIC_FORM_RATE_LIMIT_PER_MINUTE`, default 10 per form and IP); the media-stream `?api_key=` credential is redacted from server logs; request/correlation IDs are validated; unhandled errors return the standard envelope with the request ID and no internal text; signed webhooks and attachment uploads no longer block the event loop.
   - **Contract fixes:** structured error details (workflow publish validation) return readable `detail` plus `errors[]` instead of a Python repr, and the Studio shows each finding; `HTTPException` headers such as `Retry-After` are preserved; the embeddable public webchat gets its own credential-less CORS so customer sites can call it, while the dashboard API keeps `CORS_ALLOWED_ORIGINS`.
   - **JWT revocation now reaches every service:** in Compose, `operational` read revocation markers from Redis DB 2 while `auth` writes them to DB 0, and `agent-core` had neither `REDIS_URL` nor the `redis` package, so logout, password changes and workspace suspension did not invalidate existing access tokens there. New `JWT_REVOCATION_REDIS_URL` (falls back to `REDIS_URL`); Compose points `operational`, its worker and `agent-core` at the auth Redis; `redis` added to `agent-core`.
-  - Full evidence in [`backend/operational/audit/`](backend/operational/audit/FINAL_REPORT.md).
+  - Full evidence in [`backend/operational/AUDIT.md`](backend/operational/AUDIT.md).
 
 - **IAM `auth` audit & KronFlow rename (breaking for operators, compatible for clients):**
   - Service renamed `backend/auth-service` → `backend/auth` (Compose service `auth`, network aliases `kronflow-auth`, `kronflow-agent-core`) and every `flowkron`/`Flowkron`/`FLOWKRON` identifier renamed to `kronflow`/`KronFlow`/`KRONFLOW`. New defaults: `JWT_ISSUER=kronflow-auth`, `JWT_AUDIENCE=kronflow`, `SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`, Redis prefix `kronflow:jwt_revoked:`, headers `X-KronFlow-*`, platform tenant `kronflow-platform`.
@@ -46,7 +88,11 @@
   - **Operator action required:** rename `FLOWKRON_*` variables in private `.env` files to `KRONFLOW_*` (the old names are no longer read). Host names such as `flowkron-operational-service` keep resolving through legacy network aliases during the transition window, but should be updated to the `kronflow-*` aliases. `MAIL_SENDER_KEY` now defaults to `kronflow`; the standalone `backend/auth/docker-compose.yml` defaults to database `kronflow_auth`.
   - **Contract changes:** `POST /api/v1/auth/password/reset/` now requires `email` (codes are bound to the account, expire, are superseded by newer codes and burn after `PASSWORD_RESET_MAX_ATTEMPTS`); `POST /api/v1/tenants/{id}/subscription/activate/` is restricted to platform administrators with MFA and validates `plan`.
   - **Security fixes:** client IP no longer trusts spoofable `X-Forwarded-For` (`TRUSTED_PROXY_COUNT`), the IAM API rejects revoked access tokens and tokens of ended sessions, password reset/initial password/email-confirmed password and role or permission changes revoke issued tokens, TOTP codes cannot be replayed, MFA cannot be re-enrolled over an active factor, recovery codes work at login, revoked members no longer list their former tenants, upstream errors are no longer echoed to clients, image uploads reject decompression bombs and non-image formats, request/correlation IDs are validated, and the PII log filter is now active. `/readyz/` checks PostgreSQL and drives the Docker healthcheck; the auth image no longer ships a compiler toolchain.
-  - Full evidence in [`backend/auth/audit/`](backend/auth/audit/FINAL_REPORT.md).
+  - Full evidence in [`backend/auth/AUDIT.md`](backend/auth/AUDIT.md).
+
+## v1.0.0 — 2026-11-27
+
+First stable Community release (`tenant_schema_v22`).
 
 - **Privacy & Security Compliance Program (`tenant_schema_v22`, repeatable upgrade `v3–v22`, `PRV-001`–`PRV-028`):**
   - Declarative PII inventory (`compliance/data_inventory.yaml`) with automated CI parity checks across `operational-service` and `auth-service`, plus tenant privacy profile (`privacy_jurisdiction`, `dpo_contact_email`, `privacy_policy_url`).

@@ -1,0 +1,72 @@
+/*
+ * KronFlow Design System — Level 3: component tokens.
+ * Each component reads only its own --kf-<component>-* tokens, which point at semantic tokens.
+ * Re-theme a component here, never inside a feature stylesheet.
+ */
+:root,
+.dark {
+  /* Button */
+  --kf-button-radius: var(--kf-radius-8);
+  --kf-button-height-sm: 32px;
+  --kf-button-height-md: 36px;
+  --kf-button-height-lg: 44px;
+  --kf-button-font-weight: var(--kf-font-weight-medium);
+  --kf-button-primary-bg: var(--kf-action);
+  --kf-button-primary-bg-hover: var(--kf-action-hover);
+  --kf-button-primary-fg: var(--kf-on-action);
+  --kf-button-secondary-bg: var(--kf-surface);
+  --kf-button-secondary-bg-hover: var(--kf-hover);
+  --kf-button-secondary-fg: var(--kf-text);
+  --kf-button-secondary-border: var(--kf-border-strong);
+  --kf-button-ghost-fg: var(--kf-text-secondary);
+  --kf-button-ghost-bg-hover: var(--kf-hover);
+  --kf-button-danger-bg: var(--kf-surface);
+  --kf-button-danger-fg: var(--kf-danger);
+  --kf-button-danger-border: var(--kf-border-strong);
+  --kf-button-disabled-bg: var(--kf-bg-muted);
+  --kf-button-disabled-fg: var(--kf-text-disabled);
+
+  /* Input */
+  --kf-input-height: 40px;
+  --kf-input-radius: var(--kf-radius-8);
+  --kf-input-bg: var(--kf-surface);
+  --kf-input-fg: var(--kf-text);
+  --kf-input-border: var(--kf-border-input);
+  --kf-input-border-hover: var(--kf-text-tertiary);
+  --kf-input-border-focus: var(--kf-focus-ring);
+  --kf-input-placeholder: var(--kf-text-tertiary);
+  --kf-input-invalid: var(--kf-danger);
+
+  /* Card / panel */
+  --kf-card-bg: var(--kf-surface);
+  --kf-card-border: var(--kf-border);
+  --kf-card-radius: var(--kf-radius-12);
+  --kf-card-padding: var(--kf-space-5);
+
+  /* Badge */
+  --kf-badge-radius: var(--kf-radius-6);
+  --kf-badge-height: 22px;
+  --kf-badge-neutral-bg: var(--kf-bg-muted);
+  --kf-badge-neutral-fg: var(--kf-text-secondary);
+
+  /* Navigation */
+  --kf-nav-item-height: 36px;
+  --kf-nav-item-radius: var(--kf-radius-6);
+  --kf-nav-item-fg: var(--kf-text-secondary);
+  --kf-nav-item-fg-active: var(--kf-text);
+  --kf-nav-item-bg-hover: var(--kf-hover);
+  --kf-nav-item-bg-active: var(--kf-selected);
+  --kf-nav-indicator: var(--kf-accent);
+  --kf-sidebar-width: 248px;
+  --kf-sidebar-bg: var(--kf-bg-subtle);
+  --kf-topbar-height: 56px;
+
+  /* Table */
+  --kf-table-header-bg: var(--kf-bg-subtle);
+  --kf-table-row-hover: var(--kf-hover);
+  --kf-table-border: var(--kf-border);
+
+  /* Focus */
+  --kf-focus-width: 2px;
+  --kf-focus-offset: 2px;
+}

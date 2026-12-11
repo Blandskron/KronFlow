@@ -7,54 +7,52 @@ export type StatTone = 'default' | 'primary' | 'success' | 'warning' | 'danger';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article [class]="cardClass()">
-      <span class="stat-label muted">{{ label() }}</span>
+      <span class="stat-label">{{ label() }}</span>
       <strong class="stat-value">{{ value() }}</strong>
       @if (hint()) {
-        <small class="stat-hint muted">{{ hint() }}</small>
+        <small class="stat-hint">{{ hint() }}</small>
       }
     </article>
   `,
   styles: `
     .stat-card {
       display: grid;
-      gap: var(--space-1);
-      padding: var(--space-5);
+      gap: var(--kf-space-1);
+      padding: var(--kf-space-4) var(--kf-space-5);
     }
 
     .stat-label {
-      font-family: var(--font-mono);
-      font-size: var(--text-xs);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      font-size: var(--kf-font-size-13);
+      color: var(--kf-text-secondary);
     }
 
     .stat-value {
-      font-family: var(--font-display);
       font-variant-numeric: tabular-nums;
-      font-size: clamp(1.5rem, 3vw, 2rem);
-      line-height: 1.15;
-      letter-spacing: -0.03em;
+      font-size: var(--kf-font-size-24);
+      font-weight: var(--kf-font-weight-semibold);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
     }
 
     .stat-hint {
-      font-size: var(--text-xs);
+      font-size: var(--kf-font-size-12);
+      color: var(--kf-text-tertiary);
     }
 
-    .stat-tone-primary .stat-value {
-      color: var(--primary);
+    .stat-tone-primary {
+      border-top: 2px solid var(--kf-accent);
     }
 
     .stat-tone-success .stat-value {
-      color: var(--success-text);
+      color: var(--kf-success);
     }
 
     .stat-tone-warning .stat-value {
-      color: var(--warning-text);
+      color: var(--kf-warning);
     }
 
     .stat-tone-danger .stat-value {
-      color: var(--error-text);
+      color: var(--kf-danger);
     }
   `
 })
@@ -64,5 +62,5 @@ export class StatCardComponent {
   readonly hint = input<string>('');
   readonly tone = input<StatTone>('default');
 
-  readonly cardClass = computed(() => `card glass-surface stat-card stat-tone-${this.tone()}`);
+  readonly cardClass = computed(() => `card stat-card stat-tone-${this.tone()}`);
 }

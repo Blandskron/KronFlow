@@ -1,0 +1,12 @@
+/* GENERATED from frontend/design-system — edit the source and run `npm run ds:sync`. */
+/*
+ * KronFlow Design System — entry point (single source of truth).
+ * Source: frontend/design-system/. Each app receives a byte-identical copy in
+ * src/styles/kronflow-ds/ via `npm run ds:sync`; `npm run lint` fails when a copy drifts.
+ */
+@import './tokens/primitives.css';
+@import './tokens/semantic.css';
+@import './tokens/components.css';
+@import './base/base.css';
+@import './components/atoms.css';
+@import './components/molecules.css';

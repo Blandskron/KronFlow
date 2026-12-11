@@ -12,7 +12,7 @@ interface ErrorEnvelope {
 export function extractHttpErrorMessage(error: unknown, fallback = 'Ocurrió un error inesperado. Intenta nuevamente.'): string {
   if (error instanceof HttpErrorResponse) {
     const body = error.error;
-    if (typeof body === 'string' && body.trim()) {
+    if (typeof body === 'string' && body.trim() && !/<[a-z!/]/i.test(body)) {
       return body.trim();
     }
     if (body && typeof body === 'object') {
@@ -32,4 +32,23 @@ export function extractHttpErrorMessage(error: unknown, fallback = 'Ocurrió un 
   }
 
   return fallback;
+}
+
+export type HttpFailureKind = 'offline' | 'forbidden' | 'unauthorized' | 'not_found' | 'conflict' | 'unavailable' | 'invalid' | 'unknown';
+
+/** Classifies an HTTP failure so views can render the matching state (error, forbidden, offline…). */
+export function classifyHttpError(error: unknown): HttpFailureKind {
+  if (!(error instanceof HttpErrorResponse)) {
+    return 'unknown';
+  }
+  if (error.status === 0) {
+    return typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'unavailable';
+  }
+  if (error.status === 401) return 'unauthorized';
+  if (error.status === 403) return 'forbidden';
+  if (error.status === 404) return 'not_found';
+  if (error.status === 409 || error.status === 412) return 'conflict';
+  if (error.status === 400 || error.status === 422) return 'invalid';
+  if (error.status >= 500) return 'unavailable';
+  return 'unknown';
 }

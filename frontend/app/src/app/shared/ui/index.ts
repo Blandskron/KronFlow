@@ -5,6 +5,7 @@ export { EmptyStateComponent } from './empty-state.component';
 export { LegalModalComponent } from './legal-modal.component';
 export { PageHeaderComponent } from './page-header.component';
 export { SkeletonComponent } from './skeleton.component';
+export { StateViewComponent, type ViewState } from './state-view.component';
 export { StatCardComponent, type StatTone } from './stat-card.component';
 export { TabsComponent, type TabItem } from './tabs.component';
 export { ThemeToggleComponent } from './theme-toggle.component';

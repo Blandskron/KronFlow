@@ -10,7 +10,8 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test --watch=false",
     "test:watch": "ng test",
-    "lint": "eslint src"
+    "lint": "eslint src && node ../design-system/scripts/sync.mjs --check",
+    "ds:sync": "node ../design-system/scripts/sync.mjs"
   },
   "dependencies": {
     "@angular/common": "^21.2.26",

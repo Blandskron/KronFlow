@@ -1,0 +1,318 @@
+/*
+ * KronFlow Design System — molecules and layout primitives.
+ * Card/panel, form field group, callout, segmented control, toolbar, data table, state view,
+ * description list, page/container/grid helpers.
+ */
+
+/* Layout ------------------------------------------------------------------ */
+.page {
+  min-height: 100vh;
+}
+
+.page-section {
+  padding: clamp(16px, 3vw, 32px);
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+.container {
+  width: min(1200px, calc(100% - 48px));
+  margin: 0 auto;
+}
+
+.stack {
+  display: grid;
+  gap: var(--kf-space-4);
+  align-content: start;
+}
+
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kf-space-2);
+}
+
+.grid {
+  display: grid;
+  gap: var(--kf-space-4);
+}
+
+.grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Card / panel ------------------------------------------------------------ */
+.card {
+  background: var(--kf-card-bg);
+  border: 1px solid var(--kf-card-border);
+  border-radius: var(--kf-card-radius);
+  box-shadow: none;
+}
+
+/* Kept for templates written before 2026-12: glass is retired, the class renders a flat surface. */
+.glass-surface {
+  background: var(--kf-card-bg);
+  border-color: var(--kf-card-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.panel {
+  background: var(--kf-card-bg);
+  border: 1px solid var(--kf-card-border);
+  border-radius: var(--kf-card-radius);
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kf-space-3);
+  padding: var(--kf-space-3) var(--kf-space-4);
+  border-bottom: 1px solid var(--kf-border);
+}
+
+.panel-header h2,
+.panel-header h3 {
+  margin: 0;
+  font-size: var(--kf-font-size-14);
+  font-weight: var(--kf-font-weight-semibold);
+}
+
+.panel-body {
+  padding: var(--kf-space-4);
+}
+
+/* Form field group -------------------------------------------------------- */
+.form-field {
+  display: grid;
+  gap: var(--kf-space-1);
+  align-content: start;
+}
+
+.form-field > label,
+.form-label {
+  font-size: var(--kf-font-size-13);
+  font-weight: var(--kf-font-weight-medium);
+  color: var(--kf-text);
+}
+
+.form-hint {
+  font-size: var(--kf-font-size-12);
+  color: var(--kf-text-tertiary);
+}
+
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: var(--kf-space-1);
+  font-size: var(--kf-font-size-12);
+  color: var(--kf-danger);
+}
+
+.field-error::before {
+  content: '!';
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--kf-radius-full);
+  background: var(--kf-danger);
+  color: var(--kf-text-inverse);
+  font-size: 10px;
+  font-weight: var(--kf-font-weight-bold);
+  flex: 0 0 auto;
+}
+
+/* Callout ----------------------------------------------------------------- */
+.callout {
+  display: flex;
+  gap: var(--kf-space-3);
+  padding: var(--kf-space-3) var(--kf-space-4);
+  border: 1px solid var(--kf-border);
+  border-left-width: 3px;
+  border-radius: var(--kf-radius-8);
+  background: var(--kf-bg-subtle);
+  color: var(--kf-text);
+  font-size: var(--kf-font-size-14);
+}
+
+.callout-info {
+  border-left-color: var(--kf-info);
+}
+
+.callout-success {
+  border-left-color: var(--kf-success);
+}
+
+.callout-warning {
+  border-left-color: var(--kf-warning);
+}
+
+.callout-danger {
+  border-left-color: var(--kf-danger);
+}
+
+/* Segmented control / filter chips --------------------------------------- */
+.segmented {
+  display: inline-flex;
+  justify-self: start;
+  width: fit-content;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--kf-border);
+  border-radius: var(--kf-radius-8);
+  background: var(--kf-bg-subtle);
+}
+
+.segmented > button,
+.segmented > a {
+  min-height: 28px;
+  padding: 0 var(--kf-space-3);
+  border: 0;
+  border-radius: var(--kf-radius-6);
+  background: transparent;
+  color: var(--kf-text-secondary);
+  font-size: var(--kf-font-size-13);
+  font-weight: var(--kf-font-weight-medium);
+}
+
+.segmented > button:hover,
+.segmented > a:hover {
+  color: var(--kf-text);
+}
+
+.segmented > [aria-pressed='true'],
+.segmented > [aria-selected='true'],
+.segmented > .active {
+  background: var(--kf-surface);
+  color: var(--kf-text);
+  box-shadow: 0 0 0 1px var(--kf-border-strong);
+}
+
+/* Toolbar ----------------------------------------------------------------- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kf-space-2);
+}
+
+.toolbar .spacer {
+  flex: 1 1 auto;
+}
+
+/* Data table -------------------------------------------------------------- */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--kf-table-border);
+  border-radius: var(--kf-card-radius);
+  background: var(--kf-card-bg);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--kf-font-size-14);
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  padding: var(--kf-space-2) var(--kf-space-4);
+  background: var(--kf-table-header-bg);
+  border-bottom: 1px solid var(--kf-table-border);
+  color: var(--kf-text-tertiary);
+  font-size: var(--kf-font-size-12);
+  font-weight: var(--kf-font-weight-medium);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: var(--kf-space-3) var(--kf-space-4);
+  border-bottom: 1px solid var(--kf-table-border);
+  vertical-align: middle;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-table tbody tr:hover {
+  background: var(--kf-table-row-hover);
+}
+
+.data-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Description list -------------------------------------------------------- */
+.desc-list {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) 1fr;
+  gap: var(--kf-space-2) var(--kf-space-6);
+  margin: 0;
+  font-size: var(--kf-font-size-14);
+}
+
+.desc-list dt {
+  color: var(--kf-text-tertiary);
+}
+
+.desc-list dd {
+  margin: 0;
+  color: var(--kf-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Metric ------------------------------------------------------------------ */
+.metric {
+  display: grid;
+  gap: var(--kf-space-1);
+}
+
+.metric-label {
+  font-size: var(--kf-font-size-13);
+  color: var(--kf-text-secondary);
+}
+
+.metric-value {
+  font-size: var(--kf-font-size-24);
+  font-weight: var(--kf-font-weight-semibold);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .container {
+    width: min(100% - 32px, 1200px);
+  }
+
+  .grid-2,
+  .grid-3,
+  .grid-4 {
+    grid-template-columns: 1fr;
+  }
+
+  .desc-list {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .desc-list dd {
+    margin-bottom: var(--kf-space-2);
+  }
+}

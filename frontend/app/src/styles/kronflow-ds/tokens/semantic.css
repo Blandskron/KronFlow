@@ -1,0 +1,226 @@
+/* GENERATED from frontend/design-system — edit the source and run `npm run ds:sync`. */
+/*
+ * KronFlow Design System — Level 2: semantic tokens.
+ * Every UI decision reads these names. Light is the default; `.dark` on <html> switches the theme
+ * (ThemeService and theme-init.js keep localStorage['theme'] = 'light' | 'dark').
+ * Contrast ratios are documented in frontend/design-system/DESIGN_TOKENS.md.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --kf-bg: var(--kf-gray-0);
+  --kf-bg-subtle: var(--kf-gray-50);
+  --kf-bg-muted: var(--kf-gray-100);
+  --kf-bg-emphasis: var(--kf-gray-150);
+  --kf-surface: var(--kf-gray-0);
+  --kf-surface-raised: var(--kf-gray-0);
+  --kf-overlay: rgba(10, 10, 10, 0.48);
+
+  /* Borders */
+  --kf-border: var(--kf-gray-200);
+  --kf-border-strong: var(--kf-gray-300);
+  --kf-border-input: var(--kf-gray-300);
+
+  /* Text */
+  --kf-text: var(--kf-gray-900);
+  --kf-text-secondary: var(--kf-gray-600);
+  --kf-text-tertiary: var(--kf-gray-500);
+  --kf-text-disabled: var(--kf-gray-400);
+  --kf-text-inverse: var(--kf-gray-0);
+
+  /* Primary action: black on light */
+  --kf-action: var(--kf-gray-900);
+  --kf-action-hover: var(--kf-gray-700);
+  --kf-action-active: var(--kf-gray-950);
+  --kf-on-action: var(--kf-gray-0);
+
+  /* Brand accent (support colour) */
+  --kf-accent: var(--kf-teal-700);
+  --kf-accent-strong: var(--kf-teal-800);
+  --kf-accent-subtle: var(--kf-teal-50);
+  --kf-accent-border: var(--kf-teal-100);
+  --kf-focus-ring: var(--kf-teal-700);
+  --kf-selection: rgba(13, 148, 136, 0.18);
+
+  /* Interactive neutrals */
+  --kf-hover: var(--kf-gray-100);
+  --kf-pressed: var(--kf-gray-150);
+  --kf-selected: var(--kf-gray-100);
+  --kf-selected-indicator: var(--kf-gray-900);
+
+  /* Status (always paired with an icon or label, never colour alone) */
+  --kf-success: var(--kf-green-700);
+  --kf-success-subtle: var(--kf-green-50);
+  --kf-warning: var(--kf-amber-800);
+  --kf-warning-subtle: var(--kf-amber-50);
+  --kf-danger: var(--kf-red-700);
+  --kf-danger-subtle: var(--kf-red-50);
+  --kf-info: var(--kf-blue-700);
+  --kf-info-subtle: var(--kf-blue-50);
+
+  /* Elevation: borders first; shadows only for floating layers */
+  --kf-shadow-none: none;
+  --kf-shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --kf-shadow-overlay: 0 16px 48px rgba(0, 0, 0, 0.16);
+
+  /* Charts (sequential neutrals + one brand series) */
+  --kf-chart-1: var(--kf-gray-900);
+  --kf-chart-2: var(--kf-teal-600);
+  --kf-chart-3: var(--kf-gray-400);
+  --kf-chart-grid: var(--kf-gray-200);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --kf-bg: var(--kf-gray-950);
+  --kf-bg-subtle: var(--kf-gray-925);
+  --kf-bg-muted: var(--kf-gray-850);
+  --kf-bg-emphasis: var(--kf-gray-800);
+  --kf-surface: var(--kf-gray-925);
+  --kf-surface-raised: var(--kf-gray-850);
+  --kf-overlay: rgba(0, 0, 0, 0.64);
+
+  --kf-border: var(--kf-gray-750);
+  --kf-border-strong: #3d3d3d;
+  --kf-border-input: #3d3d3d;
+
+  --kf-text: var(--kf-gray-100);
+  --kf-text-secondary: var(--kf-gray-400);
+  --kf-text-tertiary: var(--kf-gray-450);
+  --kf-text-disabled: #5c5c5c;
+  --kf-text-inverse: var(--kf-gray-950);
+
+  /* Primary action: white on dark */
+  --kf-action: var(--kf-gray-100);
+  --kf-action-hover: var(--kf-gray-300);
+  --kf-action-active: var(--kf-gray-0);
+  --kf-on-action: var(--kf-gray-950);
+
+  --kf-accent: var(--kf-teal-400);
+  --kf-accent-strong: var(--kf-teal-300);
+  --kf-accent-subtle: rgba(45, 212, 191, 0.1);
+  --kf-accent-border: rgba(45, 212, 191, 0.28);
+  --kf-focus-ring: var(--kf-teal-400);
+  --kf-selection: rgba(45, 212, 191, 0.24);
+
+  --kf-hover: var(--kf-gray-850);
+  --kf-pressed: var(--kf-gray-800);
+  --kf-selected: var(--kf-gray-800);
+  --kf-selected-indicator: var(--kf-gray-100);
+
+  --kf-success: var(--kf-green-400);
+  --kf-success-subtle: rgba(74, 222, 128, 0.1);
+  --kf-warning: var(--kf-amber-300);
+  --kf-warning-subtle: rgba(252, 211, 77, 0.1);
+  --kf-danger: var(--kf-red-400);
+  --kf-danger-subtle: rgba(248, 113, 113, 0.12);
+  --kf-info: var(--kf-blue-400);
+  --kf-info-subtle: rgba(96, 165, 250, 0.12);
+
+  --kf-shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--kf-gray-750);
+  --kf-shadow-overlay: 0 16px 48px rgba(0, 0, 0, 0.6);
+
+  --kf-chart-1: var(--kf-gray-100);
+  --kf-chart-2: var(--kf-teal-400);
+  --kf-chart-3: var(--kf-gray-600);
+  --kf-chart-grid: var(--kf-gray-800);
+}
+
+/*
+ * Legacy aliases (pre-2026-12 token names). Existing component styles keep compiling and inherit the
+ * neutral palette. New code must use --kf-* names; aliases are retired per frontend/audit/ROADMAP.md.
+ */
+:root,
+.dark {
+  --font-display: var(--kf-font-sans);
+  --font-sans: var(--kf-font-sans);
+  --font-mono: var(--kf-font-mono);
+  --text-xs: var(--kf-font-size-12);
+  --text-sm: var(--kf-font-size-14);
+  --text-base: var(--kf-font-size-16);
+  --text-lg: var(--kf-font-size-18);
+  --text-xl: var(--kf-font-size-20);
+  --text-2xl: var(--kf-font-size-24);
+  --space-1: var(--kf-space-1);
+  --space-2: var(--kf-space-2);
+  --space-3: var(--kf-space-3);
+  --space-4: var(--kf-space-4);
+  --space-5: var(--kf-space-5);
+  --space-6: var(--kf-space-6);
+  --space-8: var(--kf-space-8);
+  --space-10: var(--kf-space-10);
+  --space-12: var(--kf-space-12);
+  --radius-sm: var(--kf-radius-6);
+  --radius-md: var(--kf-radius-8);
+  --radius-lg: var(--kf-radius-12);
+  --radius-xl: var(--kf-radius-12);
+  --radius-pill: var(--kf-radius-full);
+  --z-base: var(--kf-z-base);
+  --z-sticky: var(--kf-z-sticky);
+  --z-overlay: var(--kf-z-overlay);
+  --z-skip: var(--kf-z-skip);
+  --z-modal: var(--kf-z-modal);
+  --z-toast: var(--kf-z-toast);
+  --duration-fast: var(--kf-duration-150);
+  --duration-normal: var(--kf-duration-200);
+  --ease-standard: var(--kf-ease-out);
+
+  --background: var(--kf-bg);
+  --hero-surface: var(--kf-bg-subtle);
+  --foreground: var(--kf-text);
+  --card: var(--kf-surface);
+  --card-elevated: var(--kf-bg-subtle);
+  --muted: var(--kf-bg-muted);
+  --muted-foreground: var(--kf-text-secondary);
+  --accent: var(--kf-hover);
+  --border: var(--kf-border);
+  --border-strong: var(--kf-border-strong);
+  --input-background: var(--kf-surface);
+  --selected: var(--kf-selected);
+  --backdrop-scrim: var(--kf-overlay);
+  --shadow-sm: var(--kf-shadow-none);
+  --glass-shadow: none;
+  --glass-filter: none;
+  --glass-tint: var(--kf-surface);
+  --glass-edge: var(--kf-border);
+  --glass-highlight: transparent;
+  --grid-ink: transparent;
+  --ambient-teal: transparent;
+  --ambient-emerald: transparent;
+  --ambient-cyan: transparent;
+
+  --brand-teal: var(--kf-teal-600);
+  --brand-emerald: var(--kf-emerald-500);
+  --brand-cyan: var(--kf-cyan-500);
+  --primary: var(--kf-accent);
+  --primary-strong: var(--kf-accent-strong);
+  --primary-button: var(--kf-action);
+  --primary-button-end: var(--kf-action);
+  --primary-button-ink: var(--kf-on-action);
+  --primary-glow: transparent;
+  --focus-ring: var(--kf-selection);
+  --badge-primary-ink: var(--kf-accent-strong);
+  --primary-50: var(--kf-accent-subtle);
+  --primary-100: var(--kf-accent-subtle);
+  --primary-600: var(--kf-accent);
+  --primary-700: var(--kf-accent-strong);
+
+  --info: var(--kf-info);
+  --info-50: var(--kf-info-subtle);
+  --info-100: var(--kf-info-subtle);
+  --info-text: var(--kf-info);
+  --success: var(--kf-success);
+  --success-50: var(--kf-success-subtle);
+  --success-100: var(--kf-success-subtle);
+  --success-text: var(--kf-success);
+  --warning: var(--kf-warning);
+  --warning-50: var(--kf-warning-subtle);
+  --warning-100: var(--kf-warning-subtle);
+  --warning-text: var(--kf-warning);
+  --error: var(--kf-danger);
+  --error-100: var(--kf-danger-subtle);
+  --error-500: var(--kf-danger);
+  --error-text: var(--kf-danger);
+}

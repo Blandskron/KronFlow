@@ -1,0 +1,392 @@
+/* GENERATED from frontend/design-system — edit the source and run `npm run ds:sync`. */
+/*
+ * KronFlow Design System — atoms.
+ * Button, icon button, field, badge, status dot, avatar, kbd, link, logo, spinner, skeleton, divider.
+ */
+
+/* Button ------------------------------------------------------------------ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--kf-space-2);
+  min-height: var(--kf-button-height-md);
+  padding: 0 var(--kf-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--kf-button-radius);
+  font-size: var(--kf-font-size-14);
+  font-weight: var(--kf-button-font-weight);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color var(--kf-duration-150) var(--kf-ease-out),
+    border-color var(--kf-duration-150) var(--kf-ease-out),
+    color var(--kf-duration-150) var(--kf-ease-out);
+}
+
+.btn svg {
+  flex: 0 0 auto;
+}
+
+.btn-primary {
+  background: var(--kf-button-primary-bg);
+  color: var(--kf-button-primary-fg);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--kf-button-primary-bg-hover);
+}
+
+.btn-secondary {
+  background: var(--kf-button-secondary-bg);
+  color: var(--kf-button-secondary-fg);
+  border-color: var(--kf-button-secondary-border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--kf-button-secondary-bg-hover);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--kf-button-ghost-fg);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--kf-button-ghost-bg-hover);
+  color: var(--kf-text);
+}
+
+.btn-danger {
+  background: var(--kf-button-danger-bg);
+  color: var(--kf-button-danger-fg);
+  border-color: var(--kf-button-danger-border);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--kf-danger-subtle);
+}
+
+.btn-sm {
+  min-height: var(--kf-button-height-sm);
+  padding: 0 var(--kf-space-3);
+  font-size: var(--kf-font-size-13);
+}
+
+.btn-lg {
+  min-height: var(--kf-button-height-lg);
+  padding: 0 var(--kf-space-5);
+  font-size: var(--kf-font-size-16);
+}
+
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  background: var(--kf-button-disabled-bg);
+  border-color: transparent;
+  color: var(--kf-button-disabled-fg);
+}
+
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* Icon button ------------------------------------------------------------- */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--kf-button-height-md);
+  height: var(--kf-button-height-md);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--kf-button-radius);
+  background: transparent;
+  color: var(--kf-text-secondary);
+  transition:
+    background-color var(--kf-duration-150) var(--kf-ease-out),
+    color var(--kf-duration-150) var(--kf-ease-out);
+}
+
+.icon-btn:hover:not(:disabled),
+.icon-btn.active {
+  background: var(--kf-hover);
+  color: var(--kf-text);
+}
+
+.icon-btn.bordered {
+  border-color: var(--kf-border);
+}
+
+/* Field ------------------------------------------------------------------- */
+.field {
+  width: 100%;
+  min-height: var(--kf-input-height);
+  padding: var(--kf-space-2) var(--kf-space-3);
+  border: 1px solid var(--kf-input-border);
+  border-radius: var(--kf-input-radius);
+  background: var(--kf-input-bg);
+  color: var(--kf-input-fg);
+  font-size: var(--kf-font-size-14);
+  line-height: var(--kf-line-height-normal);
+  outline: none;
+  transition:
+    border-color var(--kf-duration-150) var(--kf-ease-out),
+    box-shadow var(--kf-duration-150) var(--kf-ease-out);
+}
+
+textarea.field {
+  min-height: 96px;
+  resize: vertical;
+}
+
+select.field {
+  appearance: none;
+  padding-right: var(--kf-space-8);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--kf-text-tertiary) 50%),
+    linear-gradient(135deg, var(--kf-text-tertiary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 17px) 52%,
+    calc(100% - 12px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.field::placeholder {
+  color: var(--kf-input-placeholder);
+}
+
+.field:hover:not(:disabled):not(:focus) {
+  border-color: var(--kf-input-border-hover);
+}
+
+.field:focus,
+.field:focus-visible {
+  border-color: var(--kf-input-border-focus);
+  box-shadow: 0 0 0 1px var(--kf-input-border-focus);
+  outline: none;
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--kf-input-invalid);
+}
+
+.field[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 1px var(--kf-input-invalid);
+}
+
+.field:disabled {
+  background: var(--kf-bg-muted);
+  color: var(--kf-text-disabled);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--kf-action);
+}
+
+/* Badge ------------------------------------------------------------------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kf-space-1);
+  min-height: var(--kf-badge-height);
+  padding: 0 var(--kf-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--kf-badge-radius);
+  font-size: var(--kf-font-size-12);
+  font-weight: var(--kf-font-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.badge.with-dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--kf-radius-full);
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.badge-neutral {
+  background: var(--kf-badge-neutral-bg);
+  color: var(--kf-badge-neutral-fg);
+}
+
+.badge-primary {
+  background: var(--kf-accent-subtle);
+  color: var(--kf-accent-strong);
+  border-color: var(--kf-accent-border);
+}
+
+.badge-success {
+  background: var(--kf-success-subtle);
+  color: var(--kf-success);
+}
+
+.badge-info {
+  background: var(--kf-info-subtle);
+  color: var(--kf-info);
+}
+
+.badge-warning {
+  background: var(--kf-warning-subtle);
+  color: var(--kf-warning);
+}
+
+.badge-danger {
+  background: var(--kf-danger-subtle);
+  color: var(--kf-danger);
+}
+
+.badge-outline {
+  background: transparent;
+  border-color: var(--kf-border-strong);
+  color: var(--kf-text-secondary);
+}
+
+/* Count pill (unread, notifications) */
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--kf-radius-full);
+  background: var(--kf-action);
+  color: var(--kf-on-action);
+  font-size: var(--kf-font-size-11);
+  font-weight: var(--kf-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Avatar ------------------------------------------------------------------ */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--kf-radius-full);
+  background: var(--kf-bg-emphasis);
+  color: var(--kf-text);
+  font-size: var(--kf-font-size-13);
+  font-weight: var(--kf-font-weight-semibold);
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Kbd / code / link ------------------------------------------------------- */
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--kf-space-1);
+  border: 1px solid var(--kf-border);
+  border-radius: var(--kf-radius-4);
+  background: var(--kf-bg-subtle);
+  color: var(--kf-text-secondary);
+  font-family: var(--kf-font-mono);
+  font-size: var(--kf-font-size-11);
+}
+
+.link {
+  color: var(--kf-text);
+  text-decoration: underline;
+  text-decoration-color: var(--kf-border-strong);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--kf-duration-150) var(--kf-ease-out);
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+.mono {
+  font-family: var(--kf-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Text helpers ------------------------------------------------------------ */
+.eyebrow {
+  font-family: var(--kf-font-mono);
+  font-size: var(--kf-font-size-12);
+  font-weight: var(--kf-font-weight-medium);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--kf-text-tertiary);
+}
+
+.muted {
+  color: var(--kf-text-secondary);
+}
+
+.subtle {
+  color: var(--kf-text-tertiary);
+}
+
+/* Logo (official isotype, unchanged) -------------------------------------- */
+.app-logo {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  background: url('/kronflow-icon.svg') center / contain no-repeat;
+}
+
+/* Spinner / skeleton / divider ------------------------------------------- */
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--kf-border-strong);
+  border-top-color: var(--kf-text);
+  border-radius: var(--kf-radius-full);
+  animation: kf-spin 700ms linear infinite;
+}
+
+.skeleton-block {
+  display: block;
+  border-radius: var(--kf-radius-6);
+  background: var(--kf-bg-muted);
+  animation: kf-pulse 1.4s var(--kf-ease-in-out) infinite;
+}
+
+.divider {
+  height: 1px;
+  border: 0;
+  margin: 0;
+  background: var(--kf-border);
+}
+
+@keyframes kf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kf-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes kf-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

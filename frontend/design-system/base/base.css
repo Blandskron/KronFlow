@@ -1,0 +1,141 @@
+/* KronFlow Design System — base: reset, typography and accessibility utilities. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--kf-bg);
+  color: var(--kf-text);
+  font-family: var(--kf-font-sans);
+  font-size: var(--kf-font-size-14);
+  line-height: var(--kf-line-height-normal);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: var(--kf-selection);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--kf-font-sans);
+  font-weight: var(--kf-font-weight-semibold);
+  line-height: var(--kf-line-height-tight);
+  letter-spacing: -0.015em;
+  color: var(--kf-text);
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--kf-font-mono);
+  font-size: 0.92em;
+}
+
+:focus-visible {
+  outline: var(--kf-focus-width) solid var(--kf-focus-ring);
+  outline-offset: var(--kf-focus-offset);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: var(--kf-z-skip);
+  top: var(--kf-space-3);
+  left: var(--kf-space-3);
+  transform: translateY(-200%);
+  padding: var(--kf-space-2) var(--kf-space-4);
+  border-radius: var(--kf-radius-8);
+  background: var(--kf-action);
+  color: var(--kf-on-action);
+  font-weight: var(--kf-font-weight-medium);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .btn,
+  .field,
+  .card,
+  .badge {
+    border: 1px solid CanvasText;
+  }
+}

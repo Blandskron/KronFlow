@@ -36,6 +36,12 @@ export const routes: Routes = [
       import('@domains/auth/features/reset-password-page/reset-password-page.component').then((m) => m.ResetPasswordComponent)
   },
   {
+    path: 'design-system',
+    title: 'Design System · KronFlow',
+    loadComponent: () =>
+      import('@domains/design-system/features/catalog-page/catalog-page.component').then((m) => m.CatalogPageComponent)
+  },
+  {
     path: 'onboarding/company',
     title: 'Crear empresa · KronFlow',
     canActivate: [authGuard],

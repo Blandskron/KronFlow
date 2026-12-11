@@ -33,36 +33,45 @@ export interface TabItem {
   styles: `
     .kf-tabs {
       display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-      border-bottom: 1px solid var(--border);
-      padding-bottom: var(--space-2);
+      gap: var(--kf-space-1);
+      border-bottom: 1px solid var(--kf-border);
+      overflow-x: auto;
+      scrollbar-width: none;
     }
 
     .kf-tab {
+      position: relative;
       display: inline-flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: var(--kf-space-2);
       min-height: 40px;
-      padding: var(--space-2) var(--space-4);
-      border-radius: var(--radius-md);
-      border: 1px solid transparent;
+      padding: 0 var(--kf-space-3);
+      border: 0;
       background: transparent;
-      color: var(--muted-foreground);
-      font-weight: 700;
-      font-size: var(--text-sm);
-      transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+      color: var(--kf-text-secondary);
+      font-size: var(--kf-font-size-14);
+      font-weight: var(--kf-font-weight-medium);
+      white-space: nowrap;
+      transition: color var(--kf-duration-150) var(--kf-ease-out);
     }
 
     .kf-tab:hover {
-      background: var(--accent);
-      color: var(--foreground);
+      color: var(--kf-text);
     }
 
     .kf-tab.active {
-      background: var(--selected);
-      color: var(--badge-primary-ink);
-      border-color: color-mix(in srgb, var(--primary) 34%, transparent);
+      color: var(--kf-text);
+    }
+
+    .kf-tab.active::after {
+      content: '';
+      position: absolute;
+      left: var(--kf-space-2);
+      right: var(--kf-space-2);
+      bottom: -1px;
+      height: 2px;
+      border-radius: 2px 2px 0 0;
+      background: var(--kf-text);
     }
   `
 })

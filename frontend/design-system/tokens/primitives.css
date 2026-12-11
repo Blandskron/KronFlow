@@ -1,0 +1,119 @@
+/*
+ * KronFlow Design System — Level 1: primitive tokens.
+ * Raw values only. Components never read these directly: they read semantic tokens (semantic.css)
+ * or component tokens (components.css). Spacing follows a 4/8 px grid.
+ */
+:root {
+  /* Neutral scale (≈85 % of every screen) */
+  --kf-gray-0: #ffffff;
+  --kf-gray-50: #fafafa;
+  --kf-gray-100: #f5f5f5;
+  --kf-gray-150: #efefef;
+  --kf-gray-200: #e5e5e5;
+  --kf-gray-300: #d4d4d4;
+  --kf-gray-400: #a3a3a3;
+  --kf-gray-450: #8a8a8a;
+  --kf-gray-500: #737373;
+  --kf-gray-600: #525252;
+  --kf-gray-700: #404040;
+  --kf-gray-750: #303030;
+  --kf-gray-800: #262626;
+  --kf-gray-850: #1c1c1c;
+  --kf-gray-900: #171717;
+  --kf-gray-925: #141414;
+  --kf-gray-950: #0d0d0d;
+
+  /* Brand support colours (≈10 %): taken from the official isotype gradient */
+  --kf-teal-50: #f0fdfa;
+  --kf-teal-100: #ccfbf1;
+  --kf-teal-300: #5eead4;
+  --kf-teal-400: #2dd4bf;
+  --kf-teal-600: #0d9488;
+  --kf-teal-700: #0f766e;
+  --kf-teal-800: #115e59;
+  --kf-teal-950: #042f2e;
+  --kf-emerald-500: #10b981;
+  --kf-cyan-500: #06b6d4;
+
+  /* Semantic hues (≈5 %) */
+  --kf-green-50: #f0fdf4;
+  --kf-green-400: #4ade80;
+  --kf-green-700: #15803d;
+  --kf-green-950: #052e16;
+  --kf-amber-50: #fffbeb;
+  --kf-amber-300: #fcd34d;
+  --kf-amber-800: #92400e;
+  --kf-amber-950: #451a03;
+  --kf-red-50: #fef2f2;
+  --kf-red-400: #f87171;
+  --kf-red-700: #b91c1c;
+  --kf-red-950: #450a0a;
+  --kf-blue-50: #eff6ff;
+  --kf-blue-400: #60a5fa;
+  --kf-blue-700: #1d4ed8;
+  --kf-blue-950: #172554;
+
+  /* Typography */
+  --kf-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --kf-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --kf-font-size-11: 0.6875rem;
+  --kf-font-size-12: 0.75rem;
+  --kf-font-size-13: 0.8125rem;
+  --kf-font-size-14: 0.875rem;
+  --kf-font-size-16: 1rem;
+  --kf-font-size-18: 1.125rem;
+  --kf-font-size-20: 1.25rem;
+  --kf-font-size-24: 1.5rem;
+  --kf-font-size-32: 2rem;
+  --kf-font-size-40: 2.5rem;
+  --kf-font-size-56: 3.5rem;
+  --kf-font-weight-regular: 400;
+  --kf-font-weight-medium: 500;
+  --kf-font-weight-semibold: 600;
+  --kf-font-weight-bold: 700;
+  --kf-line-height-tight: 1.15;
+  --kf-line-height-snug: 1.35;
+  --kf-line-height-normal: 1.5;
+  --kf-line-height-relaxed: 1.65;
+
+  /* Spacing (4/8 grid) */
+  --kf-space-0: 0;
+  --kf-space-1: 4px;
+  --kf-space-2: 8px;
+  --kf-space-3: 12px;
+  --kf-space-4: 16px;
+  --kf-space-5: 20px;
+  --kf-space-6: 24px;
+  --kf-space-8: 32px;
+  --kf-space-10: 40px;
+  --kf-space-12: 48px;
+  --kf-space-16: 64px;
+  --kf-space-20: 80px;
+  --kf-space-24: 96px;
+  --kf-space-32: 128px;
+
+  /* Radii */
+  --kf-radius-2: 2px;
+  --kf-radius-4: 4px;
+  --kf-radius-6: 6px;
+  --kf-radius-8: 8px;
+  --kf-radius-12: 12px;
+  --kf-radius-16: 16px;
+  --kf-radius-full: 999px;
+
+  /* Motion */
+  --kf-duration-100: 100ms;
+  --kf-duration-150: 150ms;
+  --kf-duration-200: 200ms;
+  --kf-duration-300: 300ms;
+  --kf-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --kf-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Layers */
+  --kf-z-base: 1;
+  --kf-z-sticky: 20;
+  --kf-z-overlay: 40;
+  --kf-z-skip: 50;
+  --kf-z-modal: 100;
+  --kf-z-toast: 200;
+}

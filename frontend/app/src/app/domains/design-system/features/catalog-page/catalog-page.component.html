@@ -1,0 +1,199 @@
+<div class="catalog">
+  <a class="skip-link" href="#catalog-content">Ir al contenido</a>
+  <header class="catalog-bar">
+    <div class="catalog-brand">
+      <span class="app-logo" aria-hidden="true"></span>
+      <strong>KronFlow Design System</strong>
+      <span class="badge badge-outline">v1 · 2026-12</span>
+    </div>
+    <nav aria-label="Secciones del catálogo">
+      @for (section of sections; track section.id) {
+        <a [href]="'#' + section.id">{{ section.label }}</a>
+      }
+    </nav>
+    <kronflow-theme-toggle />
+  </header>
+
+  <main id="catalog-content" class="catalog-main" tabindex="-1">
+    <kronflow-page-header
+      eyebrow="Catálogo vivo"
+      title="Componentes y tokens"
+      subtitle="Fuente única: frontend/design-system. Cambia el tema para revisar ambos modos con los mismos tokens."
+    />
+
+    <section id="foundations" class="catalog-section" aria-labelledby="foundations-title">
+      <h2 id="foundations-title">Fundamentos</h2>
+      <h3>Superficies y bordes</h3>
+      <div class="swatches">
+        @for (swatch of surfaces; track swatch.token) {
+          <figure class="swatch">
+            <span class="swatch-chip" [style.background]="'var(' + swatch.token + ')'"></span>
+            <figcaption><strong>{{ swatch.role }}</strong><code>{{ swatch.token }}</code></figcaption>
+          </figure>
+        }
+      </div>
+      <h3>Texto, acción y marca</h3>
+      <div class="swatches">
+        @for (swatch of inks; track swatch.token) {
+          <figure class="swatch">
+            <span class="swatch-chip" [style.background]="'var(' + swatch.token + ')'"></span>
+            <figcaption><strong>{{ swatch.role }}</strong><code>{{ swatch.token }}</code></figcaption>
+          </figure>
+        }
+      </div>
+      <h3>Estados semánticos</h3>
+      <div class="swatches">
+        @for (swatch of status; track swatch.token) {
+          <figure class="swatch">
+            <span class="swatch-chip" [style.background]="'var(' + swatch.token + ')'"></span>
+            <figcaption><strong>{{ swatch.role }}</strong><code>{{ swatch.token }}</code></figcaption>
+          </figure>
+        }
+      </div>
+      <h3>Tipografía · Inter y JetBrains Mono</h3>
+      <div class="type-scale">
+        @for (step of typeScale; track step.token) {
+          <p [style.font-size]="'var(' + step.token + ')'">{{ step.label }}</p>
+        }
+        <p class="mono">JetBrains Mono · 1.284 eventos · 00:42</p>
+      </div>
+      <h3>Espaciado (rejilla 4/8)</h3>
+      <div class="spacing">
+        @for (step of spacing; track step) {
+          <div class="space-row"><code>{{ step }}px</code><span [style.width.px]="step"></span></div>
+        }
+      </div>
+    </section>
+
+    <section id="atoms" class="catalog-section" aria-labelledby="atoms-title">
+      <h2 id="atoms-title">Átomos</h2>
+      <h3>Botones</h3>
+      <div class="cluster">
+        <button type="button" class="btn btn-primary"><svg lucidePlus size="16" aria-hidden="true"></svg>Nuevo contacto</button>
+        <button type="button" class="btn btn-secondary">Secundario</button>
+        <button type="button" class="btn btn-ghost">Fantasma</button>
+        <button type="button" class="btn btn-danger">Eliminar</button>
+        <button type="button" class="btn btn-primary" disabled>Deshabilitado</button>
+        <button type="button" class="btn btn-secondary btn-sm">Pequeño</button>
+        <button type="button" class="btn btn-primary btn-lg">Grande <svg lucideArrowRight size="16" aria-hidden="true"></svg></button>
+        <button type="button" class="icon-btn bordered" aria-label="Configuración"><svg lucideSettings size="16" aria-hidden="true"></svg></button>
+      </div>
+      <h3>Campos</h3>
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="cat-name">Nombre</label>
+          <input id="cat-name" class="field" placeholder="Nombre completo" />
+          <span class="form-hint">Visible para tu equipo.</span>
+        </div>
+        <div class="form-field">
+          <label for="cat-email">Correo</label>
+          <input id="cat-email" class="field" aria-invalid="true" aria-describedby="cat-email-error" value="correo@" />
+          <span class="field-error" id="cat-email-error">Ingresa un correo válido.</span>
+        </div>
+        <div class="form-field">
+          <label for="cat-stage">Etapa</label>
+          <select id="cat-stage" class="field"><option>Nuevo</option><option>Contactado</option></select>
+        </div>
+        <div class="form-field">
+          <label for="cat-disabled">Deshabilitado</label>
+          <input id="cat-disabled" class="field" disabled value="Solo lectura" />
+        </div>
+      </div>
+      <h3>Insignias, contadores, avatar y teclas</h3>
+      <div class="cluster">
+        <kronflow-badge tone="neutral">Neutral</kronflow-badge>
+        <kronflow-badge tone="primary">Marca</kronflow-badge>
+        <kronflow-badge tone="success">Activo</kronflow-badge>
+        <kronflow-badge tone="warning">Esperando</kronflow-badge>
+        <kronflow-badge tone="danger">Fallido</kronflow-badge>
+        <kronflow-badge tone="info">Info</kronflow-badge>
+        <span class="badge badge-success with-dot">Con indicador</span>
+        <span class="badge badge-outline">Contorno</span>
+        <span class="count" aria-label="3 sin leer">3</span>
+        <span class="avatar" aria-hidden="true">VS</span>
+        <span class="kbd">⌘</span><span class="kbd">K</span>
+        <span class="spinner" role="status" aria-label="Cargando"></span>
+      </div>
+    </section>
+
+    <section id="molecules" class="catalog-section" aria-labelledby="molecules-title">
+      <h2 id="molecules-title">Moléculas</h2>
+      <h3>Búsqueda con icono</h3>
+      <label class="search">
+        <svg lucideSearch size="16" aria-hidden="true"></svg>
+        <span class="sr-only">Buscar</span>
+        <input class="field" type="search" placeholder="Buscar contacto o mensaje" />
+      </label>
+      <h3>Pestañas y control segmentado</h3>
+      <kronflow-tabs [tabs]="tabs" [activeId]="activeTab()" ariaLabel="Ejemplo de pestañas" (selected)="activeTab.set($event)" />
+      <div class="segmented" role="group" aria-label="Periodo">
+        <button type="button" [attr.aria-pressed]="segment() === 'day'" (click)="segment.set('day')">Día</button>
+        <button type="button" [attr.aria-pressed]="segment() === 'week'" (click)="segment.set('week')">Semana</button>
+        <button type="button" [attr.aria-pressed]="segment() === 'month'" (click)="segment.set('month')">Mes</button>
+      </div>
+      <h3>Avisos</h3>
+      <div class="stack">
+        <kronflow-alert tone="info" title="Información">El agente usa solo documentos activos.</kronflow-alert>
+        <kronflow-alert tone="success" title="Guardado">Los cambios quedaron registrados.</kronflow-alert>
+        <kronflow-alert tone="warning" title="Revisión pendiente">Hay 3 propuestas IA por aprobar.</kronflow-alert>
+        <kronflow-alert tone="danger" title="Error">No pudimos enviar el mensaje.</kronflow-alert>
+      </div>
+      <h3>Métricas</h3>
+      <div class="grid grid-4">
+        <kronflow-stat-card label="Conversaciones abiertas" [value]="23" hint="4 requieren atención" />
+        <kronflow-stat-card label="Leads calientes" [value]="35" tone="primary" />
+        <kronflow-stat-card label="Entregas" value="95 %" tone="success" />
+        <kronflow-stat-card label="Fallidos" [value]="2" tone="danger" />
+      </div>
+    </section>
+
+    <section id="organisms" class="catalog-section" aria-labelledby="organisms-title">
+      <h2 id="organisms-title">Organismos</h2>
+      <h3>Tabla de datos</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption class="sr-only">Leads de ejemplo con datos sintéticos</caption>
+          <thead><tr><th scope="col">Nombre</th><th scope="col">Etapa</th><th scope="col">Canal</th><th scope="col" class="num">Puntaje</th></tr></thead>
+          <tbody>
+            @for (row of rows; track row.name) {
+              <tr>
+                <td><span class="cell-person"><span class="avatar" aria-hidden="true">{{ row.name.charAt(0) }}</span>{{ row.name }}</span></td>
+                <td><kronflow-badge [tone]="row.tone">{{ row.stage }}</kronflow-badge></td>
+                <td class="muted">{{ row.channel }}</td>
+                <td class="num mono">{{ row.score }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <h3>Panel con encabezado</h3>
+      <section class="panel">
+        <header class="panel-header"><h4>Detalle del contacto</h4><button type="button" class="btn btn-secondary btn-sm">Editar</button></header>
+        <div class="panel-body">
+          <dl class="desc-list">
+            <dt>Correo</dt><dd>valentina.soto&#64;example.test</dd>
+            <dt>Teléfono</dt><dd class="mono">+56 9 0000 1000</dd>
+            <dt>Consentimiento</dt><dd><kronflow-badge tone="success">Otorgado</kronflow-badge></dd>
+          </dl>
+        </div>
+      </section>
+      <h3>Estado vacío heredado</h3>
+      <kronflow-empty-state title="Sin campañas" description="Crea una campaña para previsualizar su audiencia elegible.">
+        <button type="button" class="btn btn-primary btn-sm">Crear campaña</button>
+      </kronflow-empty-state>
+    </section>
+
+    <section id="states" class="catalog-section" aria-labelledby="states-title">
+      <h2 id="states-title">Estados funcionales</h2>
+      <p class="muted">Cada vista de datos usa <code>kronflow-state-view</code> para carga, vacío, error, permiso y conexión.</p>
+      <div class="grid grid-2">
+        @for (state of states; track state) {
+          <div class="state-demo">
+            <span class="eyebrow">{{ state }}</span>
+            <kronflow-state-view [state]="state" [compact]="true" />
+          </div>
+        }
+      </div>
+    </section>
+  </main>
+</div>

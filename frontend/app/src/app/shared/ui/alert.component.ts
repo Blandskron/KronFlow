@@ -44,27 +44,47 @@ export type AlertTone = 'info' | 'success' | 'warning' | 'danger';
     }
 
     .kf-alert-info {
-      background: var(--info-100);
-      color: var(--info-text);
-      border-color: color-mix(in srgb, var(--info-text) 22%, transparent);
+      background: var(--kf-bg-subtle);
+      color: var(--kf-text);
+      border-color: var(--kf-border);
+      border-left: 3px solid var(--kf-info);
+    }
+
+    .kf-alert-info strong {
+      color: var(--kf-info);
     }
 
     .kf-alert-success {
-      background: var(--success-100);
-      color: var(--success-text);
-      border-color: color-mix(in srgb, var(--success-text) 22%, transparent);
+      background: var(--kf-bg-subtle);
+      color: var(--kf-text);
+      border-color: var(--kf-border);
+      border-left: 3px solid var(--kf-success);
+    }
+
+    .kf-alert-success strong {
+      color: var(--kf-success);
     }
 
     .kf-alert-warning {
-      background: var(--warning-100);
-      color: var(--warning-text);
-      border-color: color-mix(in srgb, var(--warning-text) 22%, transparent);
+      background: var(--kf-bg-subtle);
+      color: var(--kf-text);
+      border-color: var(--kf-border);
+      border-left: 3px solid var(--kf-warning);
+    }
+
+    .kf-alert-warning strong {
+      color: var(--kf-warning);
     }
 
     .kf-alert-danger {
-      background: var(--error-100);
-      color: var(--error-text);
-      border-color: color-mix(in srgb, var(--error-text) 22%, transparent);
+      background: var(--kf-bg-subtle);
+      color: var(--kf-text);
+      border-color: var(--kf-border);
+      border-left: 3px solid var(--kf-danger);
+    }
+
+    .kf-alert-danger strong {
+      color: var(--kf-danger);
     }
 
     .alert-close {

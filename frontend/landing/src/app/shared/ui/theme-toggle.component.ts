@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+// GENERATED from frontend/design-system — edit the source and run `npm run ds:sync`.
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { LucideMoon, LucideSun } from '@lucide/angular';
 import { ThemeService } from '@core/services/theme.service';
 
@@ -7,19 +8,16 @@ import { ThemeService } from '@core/services/theme.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [LucideMoon, LucideSun],
   template: `
-    <button class="icon-btn" type="button" [attr.aria-label]="label()" (click)="theme.toggle()">
+    <button class="icon-btn" type="button" [attr.aria-label]="label()" [title]="label()" (click)="theme.toggle()">
       @if (theme.isDark()) {
-        <svg lucideSun size="18"></svg>
+        <svg lucideSun size="18" aria-hidden="true"></svg>
       } @else {
-        <svg lucideMoon size="18"></svg>
+        <svg lucideMoon size="18" aria-hidden="true"></svg>
       }
     </button>
   `
 })
 export class ThemeToggleComponent {
   readonly theme = inject(ThemeService);
-
-  label(): string {
-    return this.theme.isDark() ? 'Activar modo claro' : 'Activar modo oscuro';
-  }
+  readonly label = computed(() => (this.theme.isDark() ? 'Activar modo claro' : 'Activar modo oscuro'));
 }

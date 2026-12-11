@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { extractHttpErrorMessage } from './http-error';
+import { classifyHttpError, extractHttpErrorMessage } from './http-error';
 
 describe('extractHttpErrorMessage', () => {
   it('extracts message from KronFlow error envelope', () => {
@@ -22,5 +22,19 @@ describe('extractHttpErrorMessage', () => {
 
   it('returns fallback for unknown values', () => {
     expect(extractHttpErrorMessage(null, 'Fallo personalizado')).toBe('Fallo personalizado');
+  });
+
+  it('never shows an HTML error page as a message', () => {
+    const err = new HttpErrorResponse({ status: 502, error: '<html><body>Bad Gateway</body></html>' });
+    expect(extractHttpErrorMessage(err, 'Servicio no disponible')).toBe('Servicio no disponible');
+  });
+});
+
+describe('classifyHttpError', () => {
+  it('maps statuses to view states', () => {
+    expect(classifyHttpError(new HttpErrorResponse({ status: 403 }))).toBe('forbidden');
+    expect(classifyHttpError(new HttpErrorResponse({ status: 503 }))).toBe('unavailable');
+    expect(classifyHttpError(new HttpErrorResponse({ status: 409 }))).toBe('conflict');
+    expect(classifyHttpError(new Error('x'))).toBe('unknown');
   });
 });

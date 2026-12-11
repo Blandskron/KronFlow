@@ -8,24 +8,9 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   `,
   styles: `
     .kf-skeleton {
-      border-radius: var(--radius-md);
-      background: linear-gradient(
-        90deg,
-        var(--muted) 25%,
-        color-mix(in srgb, var(--border) 65%, var(--muted)) 50%,
-        var(--muted) 75%
-      );
-      background-size: 200% 100%;
-      animation: kf-shimmer 1.4s ease-in-out infinite;
-    }
-
-    @keyframes kf-shimmer {
-      0% {
-        background-position: 200% 0;
-      }
-      100% {
-        background-position: -200% 0;
-      }
+      border-radius: var(--kf-radius-8);
+      background: var(--kf-bg-muted);
+      animation: kf-pulse 1.4s var(--kf-ease-in-out) infinite;
     }
   `
 })

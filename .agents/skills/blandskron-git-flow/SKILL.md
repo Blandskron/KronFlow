@@ -12,7 +12,7 @@ Apply this skill whenever creating branches, committing, opening or merging Pull
 - **Active Profile:** **Profile A (Individual maintainer)** — `main` + `develop` + short-lived branches + self-reviewed PR + green `Validate` CI. Zero external approvals required while maintained solo; never fabricate or simulate an independent approval. Promote to **Profile B** (1 independent human approval + `CODEOWNERS`) when additional maintainers join.
 - **Permanent branches (since v2.0.0):**
   - `main` — released code and the only source of release tags. Protected on GitHub: PR required (0 approvals), the 12 `Validate` job checks required, linear history, no force-push or deletion.
-  - `develop` — integration branch for the next release.
+  - `develop` — integration branch for the next release. Protected only against deletion and force-push (no PR or checks required), so the repository's delete-branch-on-merge setting never removes it after a `develop` → `main` promotion and the post-release merge of `main` can be pushed directly.
   - Never create other persistent branches (`qa`, `staging`) without a documented exception.
   - If a job name in `.github/workflows/validate.yml` changes, the required checks on `main` must be updated in the same change (with user authorization).
 - **Branch naming (lowercase ASCII, `kebab-case`, with work ID):**

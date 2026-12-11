@@ -1,6 +1,6 @@
 # KronFlow CRM (`frontend/app`)
 
-SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con **Angular 21.2** standalone en modo **100% Zoneless (`provideZonelessChangeDetection`) + `ChangeDetectionStrategy.OnPush`**, Design System Teal/Esmeralda/Cyan con tipografía `Sora` + `Inter` + `JetBrains Mono`, Floating Glassmorphism, temas claro/oscuro persistentes y accesibilidad WCAG 2.2 AA.
+SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con **Angular 21.2** standalone en modo **100% Zoneless (`provideZonelessChangeDetection`) + `ChangeDetectionStrategy.OnPush`**, [KronFlow Design System v1](../design-system/DESIGN_SYSTEM.md) neutro (Inter + JetBrains Mono, acento teal), temas claro/oscuro que siguen al sistema operativo y accesibilidad WCAG 2.2 AA.
 
 ## Capacidades implementadas
 
@@ -17,6 +17,15 @@ SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con
 
 El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent`; para CRM, pipeline, campañas y analítica consume `operational`; para identidad y sesión consume `auth`.
 
+## Interfaz
+
+- **Estructura por capas:** `core/` (config, guards UX, interceptor, servicios transversales), `layouts/` (`app-shell`, `auth-layout`), `shared/ui/` (organismos) y `domains/<x>/{domain,application,data-access,features,ui}`. Detalle en [frontend/audit/FRONTEND_ARCHITECTURE.md](../audit/FRONTEND_ARCHITECTURE.md).
+- **Estados de cada vista:** `loading`, `empty`, `error`, `forbidden`, `offline` y `ready` con `kronflow-state-view` y `classifyHttpError()`. Si la carga falla, no se muestra un estado vacío.
+- **Shell:** sidebar agrupada con indicador activo no cromático, cajón móvil por debajo de 960 px y aviso sin conexión.
+- **Catálogo vivo** del Design System en la ruta pública `/design-system`.
+- **Idioma:** `LOCALE_ID = 'es-CL'` (fechas y números en español).
+- **Design System sincronizado:** `src/styles/kronflow-ds/`, `public/theme-init.js`, `core/services/theme.service*.ts` y `shared/ui/theme-toggle.component.ts` son copias generadas. Edita `frontend/design-system/` y ejecuta `npm run ds:sync`; `npm run lint` falla si se desincronizan.
+
 ## Desarrollo local
 
 ```sh
@@ -27,10 +36,13 @@ npm start
 Angular sirve en `http://localhost:4200`. Validación y build de producción:
 
 ```sh
-npm run lint
-npm test
+npm run lint      # ESLint + comprobación de sincronización del Design System
+npm test          # Vitest (59 pruebas)
 npm run build
+npm run ds:sync   # tras editar frontend/design-system
 ```
+
+`tests/visual/` contiene el smoke Playwright (`docker compose --profile visual up --build --abort-on-container-exit`) y `synthetic-api.mjs`, una API simulada con datos ficticios y los escenarios `data`, `empty`, `error` y `forbidden`, usada para capturas, axe y regresión visual sin backend.
 
 Salida de producción: `dist/app/browser` (presupuestos CSS por componente: `8 kB` warning / `12 kB` error).
 

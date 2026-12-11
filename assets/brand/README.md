@@ -23,32 +23,33 @@ El isotipo de KronFlow combina:
 | [`kronflow-horizontal-light.svg`](kronflow-horizontal-light.svg) | Headers y documentación sobre fondos claros |
 | [`kronflow-stacked-dark.svg`](kronflow-stacked-dark.svg) | Portadas, presentaciones y vistas centradas sobre fondos oscuros |
 | [`kronflow-stacked-light.svg`](kronflow-stacked-light.svg) | Portadas y vistas centradas sobre fondos claros |
-| [`kronflow-og-card.svg`](kronflow-og-card.svg) | Tarjeta Open Graph (`1200×630`) y previsualización social |
+| [`kronflow-og-card.svg`](kronflow-og-card.svg) | Tarjeta Open Graph SVG histórica; la landing publica `frontend/landing/public/kronflow-og.png` (1200×630, PNG neutro con el isotipo oficial) |
 | [`kronflow-hero-flow.svg`](kronflow-hero-flow.svg) | Diagrama arquitectónico SVG de orquestación conversacional |
 
-Las copias en `frontend/app/public/kronflow-icon.svg` y `frontend/landing/public/kronflow-icon.svg` reflejan exactamente `kronflow-icon.svg` (junto con `frontend/landing/public/kronflow-og-card.svg` para metadatos sociales) para que cada aplicación compile de forma independiente.
+Las copias en `frontend/app/public/kronflow-icon.svg` y `frontend/landing/public/kronflow-icon.svg` reflejan exactamente `kronflow-icon.svg` para que cada aplicación compile de forma independiente.
 
 ---
 
-## 3. Paleta de Color Oficial
+## 3. Color
 
-| Token | Dark (Default) | Light | Uso |
-|---|---|---|---|
-| Canvas (`--background`) | `#060D10` | `#F1F8F7` | Fondo principal |
-| Surface (`--card`) | `#0B161B` | `#FFFFFF` | Tarjetas y paneles glass |
-| Primary (`--primary`) | `#2DD4BF` | `#0F766E` | Acento principal e interacciones |
-| Emerald (`--brand-emerald`) | `#10B981` | `#059669` | Estados activos, éxito y automatización |
-| Cyan (`--brand-cyan`) | `#06B6D4` | `#0284C7` | Flujo conversacional e información |
-| Ink (`--foreground`) | `#EEF7F6` | `#091E24` | Texto principal |
-| Muted (`--muted-foreground`) | `#94B4BC` | `#3B5860` | Texto secundario |
+El **logo y el isotipo conservan su gradiente oficial** Teal → Esmeralda → Cyan, que no se modifica.
+
+La **interfaz** (CRM y landing) usa desde el Design System v1 una paleta neutra con el teal como acento (aproximadamente 85 % neutros, 10 % marca y 5 % semánticos), en claro y en oscuro. Los valores, tokens y contrastes medidos están en [frontend/design-system/DESIGN_TOKENS.md](../../frontend/design-system/DESIGN_TOKENS.md) y la dirección de marca en [frontend/design-system/BRAND_GUIDELINES.md](../../frontend/design-system/BRAND_GUIDELINES.md).
+
+| Color de marca | Valor | Uso en la interfaz |
+|---|---|---|
+| Teal 700 / 400 | `#0F766E` / `#2DD4BF` | Acento (`--kf-accent`) en claro / oscuro: foco, indicador activo, detalles |
+| Esmeralda | `#10B981` | Solo en el isotipo |
+| Cyan | `#06B6D4` | Solo en el isotipo |
 
 ---
 
 ## 4. Tipografía
 
-- **Display / Títulos:** `Sora` (pesos `500`, `600`, `700`, `800`)
-- **Interfaz / Cuerpo:** `Inter` (pesos `400`, `500`, `600`, `700`)
-- **Kickers / Métricas / Código:** `JetBrains Mono` (pesos `400`, `500`, `600`)
+- **Interfaz, cuerpo y titulares:** `Inter` (pesos `400`, `500`, `600`, `700`)
+- **Código, identificadores y cifras:** `JetBrains Mono` (pesos `400`, `500`)
+
+`Sora` se retiró en el Design System v1.
 
 ---
 

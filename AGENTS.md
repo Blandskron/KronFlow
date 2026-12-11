@@ -20,6 +20,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `8081` (`4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `8080` (`4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
+| Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) · [Auditoría frontend](frontend/audit/FINAL_REPORT.md) |
 | Despliegue local | `deploy/` | Docker Compose modular + smoke E2E | — | [deploy/README.md](deploy/README.md) |
 
 ---
@@ -55,7 +56,7 @@ Carga la skill correspondiente antes de editar cada dominio:
 
 | Skill | Ruta | Cuándo usarla |
 | --- | --- | --- |
-| `ui-ux-pro-max` | [.agents/skills/ui-ux-pro-max/SKILL.md](.agents/skills/ui-ux-pro-max/SKILL.md) | Diseño visual, Design System, accesibilidad WCAG 2.2 AA, layout y componentes UI |
+| `ui-ux-pro-max` | [.agents/skills/ui-ux-pro-max/SKILL.md](.agents/skills/ui-ux-pro-max/SKILL.md) | Diseño visual, accesibilidad WCAG 2.2 AA, layout y componentes UI (siempre sobre el KronFlow Design System existente) |
 | `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational`, `auth`, `agent`, `mail`, schemas y migraciones |
 | `angular-frontend` | [.agents/skills/angular-frontend/SKILL.md](.agents/skills/angular-frontend/SKILL.md) | Cambios en `frontend/app` o `frontend/landing`, rutas, servicios HTTP, Vitest y ESLint |
 | `compose-deploy-and-ci` | [.agents/skills/compose-deploy-and-ci/SKILL.md](.agents/skills/compose-deploy-and-ci/SKILL.md) | Cambios en `deploy/`, `compose*.yaml`, smoke tests, CI (`validate.yml`) y `gitleaks` |
@@ -83,7 +84,7 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 | `backend/agent` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/baileys` | `npm test` |
-| `frontend/app` / `frontend/landing` | `npm run lint` · `npm test` · `npm run build` |
+| `frontend/app` / `frontend/landing` / `frontend/design-system` | `npm run lint` (incluye la comprobación de sincronización del Design System) · `npm test` · `npm run build` |
 | `deploy/` o `compose*.yaml` | `docker compose --env-file .env.example config --quiet` · `docker compose -f compose.demo.yaml --env-file .env.example config --quiet` |
 | Secretos / historia Git | `docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:v8.30.1 git --redact=100 --no-banner --log-opts='--all' /repo` |
 

@@ -7,6 +7,18 @@ description: "UI/UX design intelligence for web, mobile, and desktop. This skill
 
 Searchable local UI/UX guidance: 80 searchable styles (51 active), 194 product palettes and exact reasoning profiles, 74 font pairings, 141 UX guidelines, 105 curated icons, 17 GSAP presets, 25 chart types, and 22 technology stacks.
 
+## KronFlow project overrides (take precedence over database recommendations)
+
+KronFlow already has a design system: **do not generate a new palette, font pairing or style for it.** Work on top of `frontend/design-system/`. Its docs are `DESIGN_SYSTEM.md`, `DESIGN_TOKENS.md`, `BRAND_GUIDELINES.md`, `UX_UI_GUIDELINES.md` and `COMPONENT_CATALOG.md`.
+
+- **Color split:** neutrals first (about 85 %), a teal accent (`--kf-accent`, about 10 %) and semantic colors (about 5 %).
+  - Light: backgrounds #FFFFFF/#FAFAFA/#F5F5F5, borders #E5E5E5, text #171717/#525252/#737373, black primary action.
+  - Dark: backgrounds #0D0D0D/#141414/#1C1C1C/#262626, borders #303030, text #F5F5F5/#A3A3A3/#8A8A8A, white primary action.
+- **Type and icons:** `Inter` + `JetBrains Mono`, Lucide icons.
+- **Surfaces:** no glassmorphism, gradients or decorative shadows, and few cards.
+- **Tokens:** consume `--kf-*` tokens only, never raw hex values in components. Contrast is verified per token against WCAG 2.2 AA in both themes, and state is never conveyed by color alone.
+- **Brand limits:** never modify the logo or isotype. Linear, Vercel, Stripe, Attio, Notion and GitHub are conceptual references only; never copy their UI or identity.
+
 ## When to Apply
 
 Use this Skill when the task involves **UI structure, visual design decisions, interaction patterns, or user experience quality control**: designing new pages, creating/refactoring UI components, choosing color/typography/spacing/layout systems, reviewing UI for UX/accessibility/consistency, implementing navigation/animation/responsive behavior, or improving perceived quality and usability.

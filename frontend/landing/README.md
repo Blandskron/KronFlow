@@ -1,13 +1,15 @@
 # KronFlow Landing (`frontend/landing`)
 
-Landing pública de **KronFlow — Intelligent CRM** (*Smart conversations. Seamless automation.* · Open Source · By **BLANDSKRON**) construida con **Angular 21.2** standalone en modo **Zoneless (`provideZonelessChangeDetection`) + `ChangeDetectionStrategy.OnPush`**, Floating Glassmorphism Teal/Esmeralda/Cyan, tipografía `Sora` + `Inter` + `JetBrains Mono`, Lighthouse Desktop `100/100/100/100` y cumplimiento WCAG 2.2 AA.
+Landing pública de **KronFlow — Intelligent CRM** (*Smart conversations. Seamless automation.* · Open Source · By **BLANDSKRON**) construida con **Angular 21.2** standalone en modo **Zoneless (`provideZonelessChangeDetection`) + `ChangeDetectionStrategy.OnPush`**, [KronFlow Design System v1](../design-system/DESIGN_SYSTEM.md) neutro (Inter + JetBrains Mono, acento teal), Lighthouse Desktop `100/100/100/100` y `0` violaciones axe WCAG 2.2 AA.
 
 ## Alcance funcional
 
 - Rutas públicas `/` y `/politica-privacidad`, con redirección wildcard a `/`.
-- Bento Grid de capacidades (`01`–`04`), vista previa conversacional RAG/HITL, sección de arquitectura Open Source y footer legal.
+- Narrativa limitada a capacidades verificadas (`domains/landing/domain/landing-content.ts`, protegida por `landing-content.spec.ts`): hero con captura real de la bandeja, Producto, Cómo funciona, Seguridad, Open source y Contacto. Estrategia en [frontend/audit/LANDING_STRATEGY.md](../audit/LANDING_STRATEGY.md).
+- Capturas del producto en `public/screens/*.webp` (claro/oscuro, 1440 y 800 px), generadas desde la app con datos ficticios.
+- SEO: canonical, Open Graph/Twitter (`kronflow-og.png`), JSON-LD `SoftwareApplication` + `WebSite`, `robots.txt`, `sitemap.xml` y `llms.txt`.
 - Enlaces dinámicos hacia `${appUrl}/login` y `${appUrl}/registrarse`.
-- Selector claro/oscuro persistido en `localStorage['theme']` con sincronización de `<meta name="theme-color">`.
+- Tema según el sistema operativo (`public/theme-init.js`, antes de Angular) y selector claro/oscuro persistido en `localStorage['theme']` con sincronización de `<meta name="theme-color">`.
 - Modal nativo `<dialog>` accesible (`Escape` y gestión de foco) para términos de uso.
 - Formulario de contacto reactivo accesible (`aria-invalid`, `aria-describedby`, `role="status"`/`role="alert"`) integrado a Django IAM mediante cookie/token CSRF (`POST /api/v1/contact/messages/` con `X-CSRFToken`).
 
@@ -34,18 +36,19 @@ Salida de producción: `dist/landing/browser`.
 docker compose --env-file .env.local up --build
 ```
 
-Nginx endurecido sirve la SPA en `http://localhost:8080` con fallback SPA, cabeceras de seguridad, `robots.txt`, `kronflow-og-card.svg` y healthcheck sobre `/`.
+Nginx endurecido sirve la SPA en `http://localhost:8080` con fallback SPA, cabeceras de seguridad, `robots.txt`, `sitemap.xml`, `kronflow-og.png` y healthcheck sobre `/`.
 
 | Build arg | Default Docker | Uso |
 | --- | --- | --- |
 | `APP_PUBLIC_URL` | `http://localhost:8081` | Base URL para `/login` y `/registrarse` |
 | `CONTACT_API_BASE_URL` | `http://localhost:8000` | Origen Django IAM para CSRF y contacto |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón flotante de WhatsApp (oculto si está vacío) |
+| `LANDING_PUBLIC_URL` | `http://localhost:8080` | URL pública para canonical, Open Graph, `robots.txt`, `sitemap.xml` y `llms.txt` (sustituida en build) |
 
 ## Validación
 
-- `npm run lint`: ESLint + `@angular-eslint/template/accessibility` (`0` errores, `0` warnings).
-- `npm test`: Vitest en modo Zoneless (`11/11` pruebas cubriendo `LandingComponent`, `ContactService`, `LegalModalComponent` y `ThemeService`).
+- `npm run lint`: ESLint + `@angular-eslint/template/accessibility` + comprobación de sincronización del Design System (`npm run ds:sync` tras editar `frontend/design-system`).
+- `npm test`: Vitest en modo Zoneless (`14/14` pruebas: landing, contenido verificable, `ContactService`, `LegalModalComponent` y `ThemeService`).
 - `npm run build`: bundle de producción con `0` warnings y presupuestos CSS verificados.
 - `docker compose --profile visual up --build --abort-on-container-exit`: smoke Playwright en `tests/visual/kronflow-landing.visual.spec.ts`.
 

@@ -18,7 +18,7 @@
 **KronFlow** (anteriormente *Flowkron*) es una plataforma CRM inteligente, modular y multi-tenant open source del ecosistema **BLANDSKRON**, diseñada para centralizar conversaciones de WhatsApp, gestionar contactos y oportunidades comerciales, operar propuestas tipadas de IA con contexto empresarial verificable (RAG) y gobernanza Human-in-the-Loop (HITL).
 
 - **Multi-tenant schema-per-tenant:** cada empresa opera en su propio esquema PostgreSQL 18 aislado (`tenant_schema_v22`) con auditoría encadenada por hash, retención automática multi-tabla, tombstones post-restore y flujos ARCOP-B (`export` / `rectify` / `restrict` / `erase`).
-- **Frontend Angular 21 Zoneless:** 100% `OnPush`, Design System unificado Teal/Esmeralda/Cyan con tipografía `Sora` + `Inter` + `JetBrains Mono`, Floating Glassmorphism, modo oscuro/claro persistente, `0` violaciones WCAG 2.2 AA en `31/31` auditorías y Lighthouse Desktop `100/100/100/100` en Landing.
+- **Frontend Angular 21 Zoneless:** 100% `OnPush`, [KronFlow Design System v1](frontend/design-system/DESIGN_SYSTEM.md) neutro (claro/oscuro según el sistema, acento teal, Inter + JetBrains Mono) compartido por CRM y landing, estados de carga/vacío/error/permiso/sin conexión en cada pantalla, `0` violaciones axe WCAG 2.2 AA en 52 combinaciones ruta × tema y Lighthouse Desktop `100/100/100/100` en la landing ([informes](frontend/audit/FINAL_REPORT.md)).
 - **Orquestación RAG + HITL:** outbox transaccional durable, ledger de consentimientos, control humano CAS de conversaciones, simulador RAG con trazas de fuentes y aprobación `at-most-once` de acciones IA.
 
 KronFlow es un proyecto independiente y no tiene afiliación ni respaldo de Meta o WhatsApp. Se distribuye bajo [Apache License 2.0](LICENSE). Consulta la [revisión de release](RELEASE_READINESS.md) y la [guía de despliegue y seguridad](deploy/README.md) antes de exponer una instancia.
@@ -55,7 +55,9 @@ KronFlow/
 │   └── baileys/               # Conector WhatsApp QR por tenant con ingestión de consentimiento (Node/TS)
 ├── frontend/
 │   ├── app/                   # KronFlow CRM Web App (Angular 21 Zoneless · OnPush)
-│   └── landing/               # Portal público y formulario CSRF (Angular 21 Zoneless · OnPush)
+│   ├── landing/               # Portal público y formulario CSRF (Angular 21 Zoneless · OnPush)
+│   ├── design-system/         # KronFlow Design System: tokens, base, componentes y guías
+│   └── audit/                 # Auditoría, arquitectura e informes de calidad del frontend
 ├── deploy/                    # Stack Docker Compose modular, bootstrap y smoke E2E
 ├── compliance/                # Inventario declarativo PII (YAML) y plantilla DPIA ISO/IEC 29134
 ├── assets/brand/              # Logotipos, isotipos, OG card y diagramas SVG oficiales
@@ -142,10 +144,12 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
 | [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
 | [Frontends Angular 21](frontend/app/README.md) | Guías por SPA: [CRM App](frontend/app/README.md) · [Landing Pública](frontend/landing/README.md) |
+| [Design System](frontend/design-system/DESIGN_SYSTEM.md) | [Tokens](frontend/design-system/DESIGN_TOKENS.md) · [Atomic Design](frontend/design-system/ATOMIC_DESIGN.md) · [Catálogo](frontend/design-system/COMPONENT_CATALOG.md) · [Marca](frontend/design-system/BRAND_GUIDELINES.md) · [UX/UI](frontend/design-system/UX_UI_GUIDELINES.md) |
+| [Auditoría frontend](frontend/audit/FINAL_REPORT.md) | [Auditoría](frontend/audit/FRONTEND_AUDIT.md) · [Arquitectura](frontend/audit/FRONTEND_ARCHITECTURE.md) · [Landing](frontend/audit/LANDING_STRATEGY.md) · [Accesibilidad](frontend/audit/ACCESSIBILITY_REPORT.md) · [Rendimiento](frontend/audit/PERFORMANCE_REPORT.md) · [Pruebas](frontend/audit/TEST_REPORT.md) · [Roadmap](frontend/audit/ROADMAP.md) |
 | [Contribución y pruebas](CONTRIBUTING.md) | Comandos locales para Angular 21, Python 3.12, Node 24 y Compose |
 | [Release readiness](RELEASE_READINESS.md) | Criterios de liberación RC/producción y checklist operativo |
 | [Historial de cambios](CHANGELOG.md) | Registro cronológico de evolución y notas de migración |
 | [Política de seguridad](SECURITY.md) | Canal privado de divulgación, superficie crítica y runbook de incidentes (3h CSIRT / 72h GDPR) |
 | [Privacidad y cumplimiento](compliance/DPIA_TEMPLATE_ISO29134.md) | [Inventario PII](compliance/data_inventory.yaml) validado en CI y plantilla DPIA ISO/IEC 29134 / PIMS ISO/IEC 27701 |
 | [Terceros y licencias](THIRD_PARTY.md) | Dependencias clave, SBOM CycloneDX automatizado y obligaciones de redistribución |
-| [Kit de marca SVG](assets/brand/README.md) | Logotipos, paleta Teal/Esmeralda/Cyan y reglas de uso |
+| [Kit de marca SVG](assets/brand/README.md) | Logotipos, isotipos y reglas de uso (paleta de interfaz en el Design System) |

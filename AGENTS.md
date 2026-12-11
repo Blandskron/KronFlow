@@ -17,7 +17,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | CRM & Operaciones | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` | [backend/operational/README.md](backend/operational/README.md) |
 | Runtime IA & RAG | `backend/agent-core` | FastAPI / RAG / Groq opcional | `8002` | [backend/agent-core/README.md](backend/agent-core/README.md) |
 | Correo transaccional | `backend/mail-service` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail-service/README.md](backend/mail-service/README.md) |
-| WhatsApp Lab | `backend/baileys-services` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys-services/README.md](backend/baileys-services/README.md) |
+| WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `8081` (`4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `8080` (`4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
 | Despliegue local | `deploy/` | Docker Compose modular + smoke E2E | — | [deploy/README.md](deploy/README.md) |
@@ -82,7 +82,7 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 | `backend/operational` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
 | `backend/agent-core` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail-service` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
-| `backend/baileys-services` | `npm test` |
+| `backend/baileys` | `npm test` |
 | `frontend/app` / `frontend/landing` | `npm run lint` · `npm test` · `npm run build` |
 | `deploy/` o `compose*.yaml` | `docker compose --env-file .env.example config --quiet` · `docker compose -f compose.demo.yaml --env-file .env.example config --quiet` |
 | Secretos / historia Git | `docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:v8.30.1 git --redact=100 --no-banner --log-opts='--all' /repo` |

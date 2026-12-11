@@ -33,7 +33,7 @@ services:
       CREATE_SUPERUSER: ${CREATE_SUPERUSER:-False}
       KRONFLOW_BOOTSTRAP_ADMIN: ${KRONFLOW_BOOTSTRAP_ADMIN:-False}
       BAILEYS_INTERNAL_TOKEN_FILE: /run/kronflow/baileys_internal_token
-      BAILEYS_SERVICE_URL: http://baileys-services:3001
+      BAILEYS_SERVICE_URL: http://baileys:3001
       KRONFLOW_BIND_HOST: ${KRONFLOW_BIND_HOST:-127.0.0.1}
       KRONFLOW_PROVISION_WORKSPACES: "true"
       KRONFLOW_BOOTSTRAP_PASSWORD_FILE: /run/kronflow/bootstrap_admin_password
@@ -149,7 +149,7 @@ services:
       MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail-service:8000}
       MAIL_INTERNAL_API_KEY: ${MAIL_INTERNAL_API_KEY:-}
       MAIL_SENDER_KEY: ${MAIL_SENDER_KEY:-kronflow}
-      BAILEYS_SERVICE_URL: ${BAILEYS_SERVICE_URL:-http://baileys-services:3001}
+      BAILEYS_SERVICE_URL: ${BAILEYS_SERVICE_URL:-http://baileys:3001}
       WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-2.0}
       WORKER_ALLOW_STUB_DISPATCH: ${WORKER_ALLOW_STUB_DISPATCH:-true}
     depends_on:

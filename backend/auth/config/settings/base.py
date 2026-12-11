@@ -255,7 +255,7 @@ OPERATIONAL_SERVICE_URL = env("OPERATIONAL_SERVICE_URL", default="http://localho
 OPERATIONAL_INTERNAL_TOKEN = env("OPERATIONAL_INTERNAL_TOKEN", default="change-me-local-internal-token")
 if not DEBUG and OPERATIONAL_INTERNAL_TOKEN == "change-me-local-internal-token":
     raise ImproperlyConfigured("OPERATIONAL_INTERNAL_TOKEN must be set when DJANGO_DEBUG=False.")
-BAILEYS_SERVICE_URL = env("BAILEYS_SERVICE_URL", default="http://baileys-services:3001")
+BAILEYS_SERVICE_URL = env("BAILEYS_SERVICE_URL", default="http://baileys:3001")
 BAILEYS_INTERNAL_TOKEN = env("BAILEYS_INTERNAL_TOKEN", default="")
 baileys_token_file = env("BAILEYS_INTERNAL_TOKEN_FILE", default="")
 if baileys_token_file and not BAILEYS_INTERNAL_TOKEN:

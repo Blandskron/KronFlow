@@ -4,17 +4,20 @@
 
 This repository follows the **Blandskron Git Flow standard (`BLK-ENG-001` v1.0)** under **Profile A (Individual maintainer)**:
 
-- **Single permanent branch:** `main` is the only permanent branch and must always remain buildable and releasable. `develop`, `qa`, and `staging` branches are not used.
-- **Profile A (current — single maintainer):** Every change originates in a short-lived branch from up-to-date `origin/main` and integrates via Pull Request with self-review of the diff and green CI (`Validate`). Zero external approvals are required while maintained solo; never simulate an independent review. When additional maintainers join, promote this repository to **Profile B** (minimum 1 independent human approval + `CODEOWNERS`).
+- **Two permanent branches (since v2.0.0):**
+  - `main` — released code only; always buildable and releasable, and the only source of release tags. It is protected: Pull Request required, the 12 `Validate` jobs must pass, linear history, no force-push or deletion.
+  - `develop` — integration branch where finished work accumulates before the next release.
+  - `qa` and `staging` branches are not used.
+- **Profile A (current — single maintainer):** Every change originates in a short-lived branch from up-to-date `origin/develop` and integrates into `develop` via Pull Request with self-review of the diff and green CI (`Validate`). A release is promoted with a Pull Request from `develop` to `main`. Zero external approvals are required while maintained solo; never simulate an independent review. When additional maintainers join, promote this repository to **Profile B** (minimum 1 independent human approval + `CODEOWNERS`).
 - **Branch naming (lowercase ASCII, `kebab-case`, work identifier):**
   - `feature/<id>-<slug>` — new functional capability
   - `fix/<id>-<slug>` / `hotfix/<id>-<slug>` — ordinary fix or urgent production fix
   - `docs/<id>-<slug>` · `refactor/<id>-<slug>` · `test/<id>-<slug>` · `chore/<id>-<slug>`
   - `ci/<id>-<slug>` · `perf/<id>-<slug>` · `security/<id>-<slug>` · `spike/<id>-<slug>`
   - `release/<major>.<minor>` — on-demand only (Extension R) when parallel maintenance of a published line is required
-- **Commits & Merge Strategy:** Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/) (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`, `style`, `revert`, `security`; `!` or `BREAKING CHANGE` for incompatible changes). Use **Squash merge** by default via PR; never push or merge directly to `main` from CLI during normal work.
+- **Commits & Merge Strategy:** Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/) (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`, `style`, `revert`, `security`; `!` or `BREAKING CHANGE` for incompatible changes). Use **Squash merge** for every PR; never push directly to `main`. After a PR lands on `main` (release promotion or hotfix), merge `origin/main` back into `develop` so both branches share the same history.
 - **Repository hygiene:** Enable automatic branch deletion on PR merge, keep `git config fetch.prune true`, and delete merged local/remote branches immediately after integration (never run bulk `git branch -D`).
-- **Releases & Hotfixes (SemVer 2.0.0):** Tag annotated releases (`git tag -a vX.Y.Z -m "Release vX.Y.Z" <validated-SHA>`) strictly from a green-CI commit on `main`. Never modify a published tag. If `main` has unreleased changes during a production incident, cut a maintenance branch (`release/<major>.<minor>`) from the deployed tag, fix via PR, tag `vX.Y.(Z+1)`, and forward-port to `main`.
+- **Releases & Hotfixes (SemVer 2.0.0):** Tag annotated releases (`git tag -a vX.Y.Z -m "Release vX.Y.Z" <validated-SHA>`) strictly from a green-CI commit on `main`. Never modify a published tag. For an urgent production fix, branch `hotfix/<id>-<slug>` from `main`, merge it via PR into `main`, tag `vX.Y.(Z+1)` and merge `main` back into `develop`. If an older release line needs the fix, cut `release/<major>.<minor>` from the deployed tag instead.
 
 ## Development & Verification Workflow
 

@@ -7,7 +7,7 @@ import { AuthError, GoogleLoginRequest, MeResponse } from '@domains/auth/domain/
 import { loadGoogleIdentity } from '@domains/auth/data-access/google-identity';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { environment } from '@env/environment';
-import { AuthLayoutComponent } from '../auth-layout/auth-layout.component';
+import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component';
 
 @Component({
   selector: 'kronflow-login',

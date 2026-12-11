@@ -5,7 +5,7 @@ import { ThemeToggleComponent } from '@shared/ui/theme-toggle.component';
   selector: 'kronflow-auth-layout',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ThemeToggleComponent],
-  templateUrl: '../auth-layout/auth-layout.component.html',
-  styleUrl: '../auth-layout/auth-layout.component.css'
+  templateUrl: './auth-layout.component.html',
+  styleUrl: './auth-layout.component.css'
 })
 export class AuthLayoutComponent {}

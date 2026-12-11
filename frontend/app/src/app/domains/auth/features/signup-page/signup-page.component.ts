@@ -5,7 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { AuthError } from '@domains/auth/domain/auth.model';
-import { AuthLayoutComponent } from '../auth-layout/auth-layout.component';
+import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component';
 
 @Component({
   selector: 'kronflow-signup-page',

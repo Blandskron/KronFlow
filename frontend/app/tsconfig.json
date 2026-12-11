@@ -22,6 +22,7 @@
       "@shared/*": ["src/app/shared/*"],
       "@features/*": ["src/app/features/*"],
       "@domains/*": ["src/app/domains/*"],
+      "@layouts/*": ["src/app/layouts/*"],
       "@env/*": ["src/environments/*"]
     }
   },

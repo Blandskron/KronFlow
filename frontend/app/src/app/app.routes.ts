@@ -55,9 +55,7 @@ export const routes: Routes = [
     canActivate: [authGuard],
     canActivateChild: [authGuard],
     loadComponent: () =>
-      import('@domains/dashboard/features/dashboard-shell/dashboard-shell.component').then(
-        (m) => m.DashboardShellComponent
-      ),
+      import('@layouts/app-shell/app-shell.component').then((m) => m.AppShellComponent),
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'home' },
       {

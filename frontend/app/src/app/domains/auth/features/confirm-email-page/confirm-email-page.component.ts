@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AuthError } from '@domains/auth/domain/auth.model';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
-import { AuthLayoutComponent } from '../auth-layout/auth-layout.component';
+import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component';
 
 type ConfirmationState = 'idle' | 'submitting' | 'success' | 'error';
 

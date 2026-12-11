@@ -21,7 +21,7 @@ import { WorkspaceStateService } from '@core/services/workspace-state.service';
 import { ThemeToggleComponent, ToastContainerComponent } from '@shared/ui';
 
 @Component({
-  selector: 'kronflow-dashboard-shell',
+  selector: 'kronflow-app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterOutlet,
@@ -44,10 +44,10 @@ import { ThemeToggleComponent, ToastContainerComponent } from '@shared/ui';
     LucidePlug,
     LucideSparkles
   ],
-  templateUrl: './dashboard-shell.component.html',
-  styleUrl: './dashboard-shell.component.css'
+  templateUrl: './app-shell.component.html',
+  styleUrl: './app-shell.component.css'
 })
-export class DashboardShellComponent implements OnInit {
+export class AppShellComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly workspace = inject(WorkspaceStateService);
   private readonly auth = inject(AuthService);

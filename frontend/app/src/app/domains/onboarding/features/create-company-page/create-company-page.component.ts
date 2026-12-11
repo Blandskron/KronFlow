@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { WorkspaceStateService } from '@core/services/workspace-state.service';
 import { AuthError } from '@domains/auth/domain/auth.model';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
-import { AuthLayoutComponent } from '@domains/auth/features/auth-layout/auth-layout.component';
+import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component';
 
 @Component({
   selector: 'kronflow-create-company-page',

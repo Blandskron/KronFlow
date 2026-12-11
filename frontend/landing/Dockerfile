@@ -14,10 +14,13 @@ COPY public ./public
 ARG APP_PUBLIC_URL="http://localhost:8081"
 ARG CONTACT_API_BASE_URL="http://localhost:8000"
 ARG SALES_WHATSAPP_NUMBER=""
+ARG LANDING_PUBLIC_URL="http://localhost:8080"
 ENV APP_PUBLIC_URL=${APP_PUBLIC_URL}
 ENV CONTACT_API_BASE_URL=${CONTACT_API_BASE_URL}
 ENV SALES_WHATSAPP_NUMBER=${SALES_WHATSAPP_NUMBER}
 RUN node -e "const fs = require('fs'); const path = 'src/environments/environment.ts'; let content = fs.readFileSync(path, 'utf8'); content = content.replace(/appUrl: '.*?'/, 'appUrl: ' + JSON.stringify(process.env.APP_PUBLIC_URL || 'http://localhost:8081')); content = content.replace(/contactApiBaseUrl: '.*?'/, 'contactApiBaseUrl: ' + JSON.stringify(process.env.CONTACT_API_BASE_URL || 'http://localhost:8000')); content = content.replace(/salesWhatsAppNumber: '.*?'/, 'salesWhatsAppNumber: ' + JSON.stringify(process.env.SALES_WHATSAPP_NUMBER || '')); fs.writeFileSync(path, content);"
+
+RUN node -e "const fs = require('fs'); const url = (process.env.LANDING_PUBLIC_URL || 'http://localhost:8080').replace(/\/$/, ''); for (const f of ['src/index.html', 'public/robots.txt', 'public/sitemap.xml', 'public/llms.txt']) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('http://localhost:8080', url));"
 
 RUN npm run build
 

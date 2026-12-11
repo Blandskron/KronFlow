@@ -4,13 +4,14 @@ import { finalize } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import {
   LucideArrowRight,
+  LucideArrowUpRight,
   LucideBookOpen,
+  LucideCheck,
   LucideMessageSquare,
   LucideShieldCheck,
-  LucideSparkles,
-  LucideUsers,
   LucideWorkflow
 } from '@lucide/angular';
+import { LANDING_FEATURES, LANDING_GUARANTEES, LANDING_STEPS } from '@domains/landing/domain/landing-content';
 import { ContactPayload, ContactService } from '@domains/landing/data-access/contact.service';
 import { LegalModalComponent } from '@shared/ui/legal-modal.component';
 import { ThemeToggleComponent } from '@shared/ui/theme-toggle.component';
@@ -45,11 +46,11 @@ function safeTextValidator(control: AbstractControl): ValidationErrors | null {
     ThemeToggleComponent,
     LegalModalComponent,
     LucideArrowRight,
+    LucideArrowUpRight,
+    LucideCheck,
     LucideMessageSquare,
     LucideBookOpen,
     LucideWorkflow,
-    LucideUsers,
-    LucideSparkles,
     LucideShieldCheck
   ],
   templateUrl: './landing-page.component.html',
@@ -58,6 +59,10 @@ function safeTextValidator(control: AbstractControl): ValidationErrors | null {
 export class LandingComponent {
   private readonly fb = inject(FormBuilder);
   private readonly contactService = inject(ContactService);
+
+  readonly features = LANDING_FEATURES;
+  readonly steps = LANDING_STEPS;
+  readonly guarantees = LANDING_GUARANTEES;
 
   readonly signupUrl = `${environment.appUrl}/registrarse`;
   readonly loginUrl = `${environment.appUrl}/login`;

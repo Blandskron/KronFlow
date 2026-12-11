@@ -2,23 +2,62 @@
 <html lang="es">
   <head>
     <meta charset="utf-8">
-    <title>KronFlow — Intelligent CRM · Smart conversations. Seamless automation.</title>
+    <title>KronFlow — CRM inteligente open source para WhatsApp, webchat y agentes de IA</title>
     <base href="/">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="KronFlow — Intelligent CRM open source by BLANDSKRON. Smart conversations. Seamless automation. WhatsApp multi-tenant, agentes IA con RAG y gobernanza HITL.">
+    <meta name="description" content="KronFlow es un CRM open source que reúne WhatsApp, webchat y correo en una bandeja compartida, con un agente de IA que cita tu contexto y aprobación humana para cada acción sensible.">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="http://localhost:8080/">
     <meta name="theme-color" content="#ffffff">
     <meta name="color-scheme" content="light dark">
     <script src="theme-init.js"></script>
     <meta property="og:type" content="website">
+    <meta property="og:locale" content="es_CL">
+    <meta property="og:site_name" content="KronFlow">
+    <meta property="og:url" content="http://localhost:8080/">
     <meta property="og:title" content="KronFlow — Intelligent CRM">
-    <meta property="og:description" content="Smart conversations. Seamless automation. CRM inteligente open source by BLANDSKRON para WhatsApp, agentes RAG y pipeline comercial.">
-    <meta property="og:image" content="kronflow-og-card.svg">
+    <meta property="og:description" content="Smart conversations. Seamless automation. CRM open source con bandeja compartida, agente de IA con contexto propio y control humano.">
+    <meta property="og:image" content="http://localhost:8080/kronflow-og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="KronFlow — Intelligent CRM by BLANDSKRON">
     <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="KronFlow — Intelligent CRM">
+    <meta name="twitter:description" content="CRM open source con bandeja compartida, agente de IA con contexto propio y control humano.">
+    <meta name="twitter:image" content="http://localhost:8080/kronflow-og.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="preload" as="image" href="screens/conversations-light-800.webp" imagesrcset="screens/conversations-light-800.webp 800w, screens/conversations-light.webp 1440w" imagesizes="(max-width: 1248px) calc(100vw - 32px), 1200px" fetchpriority="high">
     <link rel="icon" type="image/svg+xml" href="kronflow-icon.svg">
     <link rel="manifest" href="manifest.webmanifest">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "KronFlow",
+            "alternateName": "KronFlow — Intelligent CRM",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "description": "CRM open source multiempresa con bandeja compartida para WhatsApp, webchat y correo, agente de IA con contexto empresarial y aprobación humana de acciones.",
+            "url": "http://localhost:8080/",
+            "image": "http://localhost:8080/kronflow-og.png",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "codeRepository": "https://github.com/Blandskron/KronFlow",
+            "inLanguage": "es",
+            "author": { "@type": "Organization", "name": "BLANDSKRON" }
+          },
+          {
+            "@type": "WebSite",
+            "name": "KronFlow",
+            "url": "http://localhost:8080/",
+            "inLanguage": "es"
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <kronflow-root></kronflow-root>

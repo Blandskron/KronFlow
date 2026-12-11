@@ -1,16 +1,17 @@
-<header class="site-header glass-surface">
+<a class="skip-link" href="#privacy-content">Ir al contenido</a>
+<header class="site-header">
   <div class="container header-shell">
     <a class="brand" routerLink="/">
       <span class="app-logo" aria-hidden="true"></span>
-      <span><strong>KronFlow</strong><small>by BLANDSKRON</small></span>
+      <span>KronFlow</span>
     </a>
     <div class="header-actions">
       <kronflow-theme-toggle />
-      <a class="btn btn-secondary" [href]="loginUrl">Iniciar sesión</a>
+      <a class="btn btn-secondary btn-sm" [href]="loginUrl">Iniciar sesión</a>
     </div>
   </div>
 </header>
-<main class="container privacy">
+<main id="privacy-content" class="container privacy" tabindex="-1">
   <span class="eyebrow">LEGAL · ISO/IEC 29184:2020 · VERSIÓN 2026-11-v1</span>
   <h1>Política de privacidad y transparencia IA</h1>
   <p>

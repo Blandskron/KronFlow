@@ -1,155 +1,189 @@
 <div class="page">
   <a class="skip-link" href="#main-content">Ir al contenido</a>
   @if (salesWhatsAppNumber) {
-    <button class="whatsapp" type="button" aria-label="Contactar por WhatsApp" (click)="openWhatsApp()">
-      <svg lucideMessageSquare size="24" aria-hidden="true"></svg>
+    <button class="whatsapp btn btn-primary" type="button" aria-label="Contactar por WhatsApp" (click)="openWhatsApp()">
+      <svg lucideMessageSquare size="18" aria-hidden="true"></svg>
+      <span>WhatsApp</span>
     </button>
   }
 
-  <header class="site-header glass-surface">
+  <header class="site-header">
     <div class="container header-shell">
-      <a class="brand" href="/">
+      <a class="brand" href="/" aria-label="KronFlow, inicio">
         <span class="app-logo" aria-hidden="true"></span>
-        <span><strong>KronFlow</strong><small>by BLANDSKRON</small></span>
+        <span class="brand-name">KronFlow</span>
       </a>
-      <nav aria-label="Navegación principal">
-        <a href="#platform">Plataforma</a>
-        <a href="#architecture">Arquitectura</a>
-        <a href="#contact">Contacto</a>
+      <nav class="site-nav" aria-label="Navegación principal">
+        <a href="#producto">Producto</a>
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#seguridad">Seguridad</a>
+        <a href="#open-source">Open source</a>
+        <a href="#contacto">Contacto</a>
       </nav>
       <div class="header-actions">
         <kronflow-theme-toggle />
-        <a class="btn btn-secondary" [href]="loginUrl">Iniciar sesión</a>
+        <a class="btn btn-ghost btn-sm login" [href]="loginUrl">Iniciar sesión</a>
+        <a class="btn btn-primary btn-sm" [href]="signupUrl">Crear cuenta</a>
       </div>
     </div>
   </header>
 
   <main id="main-content" tabindex="-1">
-    <section class="hero">
-      <div class="container hero-inner">
-        <div>
-          <span class="hero-pill">
-            <span class="pulse-dot" aria-hidden="true"></span>
-            OPEN SOURCE · BY BLANDSKRON
-          </span>
-          <h1>Smart conversations. <span class="gradient-text">Seamless automation.</span></h1>
-          <p class="hero-kicker">KronFlow — Intelligent CRM</p>
-          <p class="hero-copy">
-            Centraliza conversaciones de WhatsApp en un entorno multi-tenant, entrena agentes de IA con contexto empresarial verificable (RAG) y opera tu pipeline comercial con gobernanza Human-in-the-Loop.
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-copy">
+        <a class="hero-tag" href="#open-source">
+          <span class="badge badge-primary">Open source</span>
+          <span>Apache 2.0 · despliegue propio con Docker Compose</span>
+          <svg lucideArrowRight size="14" aria-hidden="true"></svg>
+        </a>
+        <h1 id="hero-title">Smart conversations.<br><span>Seamless automation.</span></h1>
+        <p class="lead">
+          KronFlow es un CRM inteligente para equipos que venden y atienden por chat. Reúne WhatsApp, webchat y correo en una
+          bandeja compartida, responde con un agente de IA que cita tu propio contexto y deja cada acción sensible en manos de una persona.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-lg" [href]="signupUrl">
+            Crear cuenta
+            <svg lucideArrowRight size="16" aria-hidden="true"></svg>
+          </a>
+          <a class="btn btn-secondary btn-lg" href="#como-funciona">Ver cómo funciona</a>
+        </div>
+      </div>
+      <div class="container">
+        <figure class="product-frame hero-shot">
+          <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+          <img class="shot shot-light" src="screens/conversations-light.webp" srcset="screens/conversations-light-800.webp 800w, screens/conversations-light.webp 1440w" sizes="(max-width: 1248px) calc(100vw - 32px), 1200px" width="1440" height="900" alt="Bandeja de conversaciones de KronFlow con el historial de un cliente, su estado y el control entre agente IA y persona" decoding="async" fetchpriority="high">
+          <img class="shot shot-dark" src="screens/conversations-dark.webp" srcset="screens/conversations-dark-800.webp 800w, screens/conversations-dark.webp 1440w" sizes="(max-width: 1248px) calc(100vw - 32px), 1200px" width="1440" height="900" alt="" loading="lazy" decoding="async">
+          <figcaption class="sr-only">Captura real de la aplicación con datos sintéticos.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="producto" class="section" aria-labelledby="producto-title">
+      @defer (on idle) {
+      <div class="container">
+        <header class="section-head">
+          <span class="eyebrow">Producto</span>
+          <h2 id="producto-title">Un solo lugar para conversar, decidir y vender</h2>
+          <p class="muted">Tres módulos que comparten los mismos datos de cliente, permisos y registro de auditoría.</p>
+        </header>
+
+        @for (feature of features; track feature.id; let odd = $odd) {
+          <article class="feature" [class.reverse]="odd" [attr.aria-labelledby]="feature.id + '-title'">
+            <div class="feature-copy reveal">
+              <span class="feature-icon" aria-hidden="true">
+                @switch (feature.icon) {
+                  @case ('inbox') { <svg lucideMessageSquare size="18"></svg> }
+                  @case ('context') { <svg lucideBookOpen size="18"></svg> }
+                  @default { <svg lucideWorkflow size="18"></svg> }
+                }
+              </span>
+              <h3 [id]="feature.id + '-title'">{{ feature.title }}</h3>
+              <p class="muted">{{ feature.text }}</p>
+              <ul class="checklist">
+                @for (point of feature.points; track point) {
+                  <li><svg lucideCheck size="16" aria-hidden="true"></svg><span>{{ point }}</span></li>
+                }
+              </ul>
+            </div>
+            <figure class="product-frame reveal">
+              <img class="shot shot-light" [src]="'screens/' + feature.shot + '-light.webp'" [attr.srcset]="'screens/' + feature.shot + '-light-800.webp 800w, screens/' + feature.shot + '-light.webp 1440w'" sizes="(max-width: 860px) calc(100vw - 32px), 700px" width="1440" height="900" [alt]="feature.alt" loading="lazy" decoding="async">
+              <img class="shot shot-dark" [src]="'screens/' + feature.shot + '-dark.webp'" [attr.srcset]="'screens/' + feature.shot + '-dark-800.webp 800w, screens/' + feature.shot + '-dark.webp 1440w'" sizes="(max-width: 860px) calc(100vw - 32px), 700px" width="1440" height="900" alt="" loading="lazy" decoding="async">
+            </figure>
+          </article>
+        }
+      </div>
+      } @placeholder {
+        <div class="defer-placeholder" style="min-height: 2400px"></div>
+      }
+    </section>
+
+    <section id="como-funciona" class="section section-muted" aria-labelledby="flujo-title">
+      @defer (on idle) {
+      <div class="container">
+        <header class="section-head">
+          <span class="eyebrow">Cómo funciona</span>
+          <h2 id="flujo-title">De la primera conversación a la oportunidad, con control humano</h2>
+        </header>
+        <ol class="steps">
+          @for (step of steps; track step.title; let i = $index) {
+            <li class="step reveal">
+              <span class="step-number mono" aria-hidden="true">{{ i + 1 }}</span>
+              <h3>{{ step.title }}</h3>
+              <p class="muted">{{ step.text }}</p>
+            </li>
+          }
+        </ol>
+      </div>
+      } @placeholder {
+        <div class="defer-placeholder" style="min-height: 420px"></div>
+      }
+    </section>
+
+    <section id="seguridad" class="section" aria-labelledby="seguridad-title">
+      @defer (on idle) {
+      <div class="container split">
+        <header class="section-head">
+          <span class="eyebrow">Seguridad y gobernanza</span>
+          <h2 id="seguridad-title">Diseñado para operar datos de clientes con responsabilidad</h2>
+          <p class="muted">Las garantías están en el backend y cubiertas por pruebas automatizadas; la interfaz solo las hace visibles.</p>
+        </header>
+        <dl class="guarantees">
+          @for (item of guarantees; track item.title) {
+            <div class="guarantee">
+              <dt><svg lucideShieldCheck size="16" aria-hidden="true"></svg>{{ item.title }}</dt>
+              <dd class="muted">{{ item.text }}</dd>
+            </div>
+          }
+        </dl>
+      </div>
+      } @placeholder {
+        <div class="defer-placeholder" style="min-height: 520px"></div>
+      }
+    </section>
+
+    <section id="open-source" class="section section-muted" aria-labelledby="oss-title">
+      @defer (on idle) {
+      <div class="container split">
+        <header class="section-head">
+          <span class="eyebrow">Open source</span>
+          <h2 id="oss-title">Tu instancia, tu infraestructura</h2>
+          <p class="muted">
+            Código abierto bajo Apache License 2.0. Levanta el stack completo en tu equipo o servidor y revisa cada servicio antes de exponerlo.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" [href]="signupUrl">
-              Crear cuenta
-              <svg lucideArrowRight size="18" aria-hidden="true"></svg>
+            <a class="btn btn-secondary" href="https://github.com/Blandskron/KronFlow" rel="noopener" target="_blank">
+              Ver el repositorio
+              <svg lucideArrowUpRight size="16" aria-hidden="true"></svg>
             </a>
-            <a class="btn btn-secondary" href="#platform">Explorar funciones</a>
           </div>
-          <p class="hero-meta">WHATSAPP · RAG · HITL · POSTGRESQL 18</p>
-        </div>
-
-        <div class="card glass-surface inbox-preview" aria-label="Vista previa de conversación inteligente">
-          <div class="preview-heading">
-            <span class="preview-avatar"><svg lucideSparkles size="20" aria-hidden="true"></svg></span>
-            <div class="preview-title">
-              <strong>KronFlow Agent</strong>
-              <small>Bandeja inteligente · HITL activo</small>
-            </div>
-            <span class="badge badge-success">RAG 98%</span>
-          </div>
-          <p class="preview-bubble">Hola, ¿qué plan empresarial recomiendan para automatizar 3 líneas de WhatsApp?</p>
-          <p class="preview-bubble reply">
-            Te recomiendo nuestro despliegue Multi-tenant con aislamiento por esquema y revisión HITL. ¿Agendamos una demo técnica?
-          </p>
-          <div class="preview-footer">
-            <span class="badge badge-info">Propuesta IA lista</span>
-            <span class="preview-trace">Pipeline → Calificado</span>
-          </div>
+        </header>
+        <div class="terminal" role="group" aria-label="Comando para levantar KronFlow">
+          <div class="terminal-bar"><span class="mono">terminal</span></div>
+          <pre class="mono"><code><span class="prompt" aria-hidden="true">$</span> git clone https://github.com/Blandskron/KronFlow.git
+<span class="prompt" aria-hidden="true">$</span> cd KronFlow
+<span class="prompt" aria-hidden="true">$</span> docker compose up --build --wait</code></pre>
+          <ul class="stack-list">
+            <li><span>Landing</span><code>localhost:8080</code></li>
+            <li><span>CRM</span><code>localhost:8081</code></li>
+            <li><span>Servicios</span><code>auth · operational · agent · mail · baileys</code></li>
+          </ul>
         </div>
       </div>
+      } @placeholder {
+        <div class="defer-placeholder" style="min-height: 440px"></div>
+      }
     </section>
 
-    <section id="platform" class="section container">
-      <div class="section-head">
-        <span class="eyebrow">01 / PLATAFORMA</span>
-        <h2>Tu espacio de trabajo inteligente</h2>
-      </div>
-      <div class="feature-grid">
-        <article class="card glass-surface feature featured">
-          <div class="feature-head">
-            <span class="feature-code">01 / BANDEJA HITL</span>
-            <span class="feature-icon"><svg lucideMessageSquare size="20" aria-hidden="true"></svg></span>
-          </div>
-          <h3>Conversaciones</h3>
-          <p>Vincula tu cuenta de WhatsApp con un código QR, gestiona consentimientos y alterna entre respuesta autónoma e intervención humana en tiempo real.</p>
-        </article>
-        <article class="card glass-surface feature">
-          <div class="feature-head">
-            <span class="feature-code">02 / CONTEXTO RAG</span>
-            <span class="feature-icon"><svg lucideBookOpen size="20" aria-hidden="true"></svg></span>
-          </div>
-          <h3>Contexto empresarial</h3>
-          <p>Carga catálogos, políticas y preguntas frecuentes. Simula respuestas con trazabilidad exacta de fuentes antes de publicar.</p>
-        </article>
-        <article class="card glass-surface feature">
-          <div class="feature-head">
-            <span class="feature-code">03 / PIPELINE</span>
-            <span class="feature-icon"><svg lucideWorkflow size="20" aria-hidden="true"></svg></span>
-          </div>
-          <h3>Seguimiento comercial</h3>
-          <p>Convierte señales conversacionales en oportunidades, aprueba propuestas tipadas de IA y monitorea KPIs por workspace.</p>
-        </article>
-        <article class="card glass-surface feature">
-          <div class="feature-head">
-            <span class="feature-code">04 / GOBERNANZA</span>
-            <span class="feature-icon"><svg lucideUsers size="20" aria-hidden="true"></svg></span>
-          </div>
-          <h3>Equipo y permisos</h3>
-          <p>Administra roles multi-tenant, auditoría de eventos y solicitudes de privacidad con aislamiento por esquema PostgreSQL.</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="architecture" class="section container">
-      <div class="section-head">
-        <span class="eyebrow">02 / ECOSISTEMA OPEN SOURCE</span>
-        <h2>Arquitectura modular diseñada para escalar</h2>
-      </div>
-      <div class="pillars-grid">
-        <article class="card glass-surface pillar">
-          <span class="feature-code">TENANT ISOLATION</span>
-          <strong>PostgreSQL Schema</strong>
-          <p class="muted">Cada empresa opera en su propio esquema aislado y auditable.</p>
-        </article>
-        <article class="card glass-surface pillar">
-          <span class="feature-code">VERIFIED AI</span>
-          <strong>RAG + HITL</strong>
-          <p class="muted">Respuestas trazables con aprobación humana para acciones críticas.</p>
-        </article>
-        <article class="card glass-surface pillar">
-          <span class="feature-code">APACHE 2.0</span>
-          <strong>Open Source</strong>
-          <p class="muted">Código abierto auditable, extensible y sin vendor lock-in.</p>
-        </article>
-        <article class="card glass-surface pillar">
-          <span class="feature-code">ENGINEERING</span>
-          <strong>By BLANDSKRON</strong>
-          <p class="muted">Microservicios desacoplados con Angular 21 Zoneless.</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="contact" class="section contact">
-      <div class="container grid grid-2">
-        <div class="contact-copy">
-          <span class="eyebrow">03 / CONTACTO</span>
-          <h2>Hablemos de KronFlow</h2>
-          <p class="muted">Escríbenos si tienes preguntas sobre KronFlow, su arquitectura open source o cómo desplegar tu instancia.</p>
-          <div class="contact-badge">
-            <svg lucideShieldCheck size="18" aria-hidden="true"></svg>
-            <span>Protegido con validación CSRF y trazabilidad de instancia</span>
-          </div>
-        </div>
-        <form #contactFields class="card glass-surface contact-form" [formGroup]="contactForm" (ngSubmit)="submitContact()" novalidate>
+    <section id="contacto" class="section" aria-labelledby="contacto-title">
+      <div class="container split">
+        <header class="section-head">
+          <span class="eyebrow">Contacto</span>
+          <h2 id="contacto-title">Hablemos de KronFlow</h2>
+          <p class="muted">Escríbenos si tienes preguntas sobre el producto, su arquitectura open source o cómo desplegar tu instancia.</p>
+          <p class="contact-note"><svg lucideShieldCheck size="16" aria-hidden="true"></svg>El formulario usa protección CSRF y solo guarda lo que envías.</p>
+        </header>
+        <form #contactFields class="panel contact-form" [formGroup]="contactForm" (ngSubmit)="submitContact()" novalidate>
           <p class="form-note muted">Los campos con * son obligatorios.</p>
           <div class="form-field">
             <label for="contact-name">Nombre completo *</label>
@@ -204,8 +238,8 @@
               <label for="contact-accept">Acepto los términos y la política de privacidad.</label>
             </div>
             <div class="legal-links" id="contact-legal">
-              <button type="button" (click)="termsModal.show()">Términos de uso</button>
-              <a routerLink="/politica-privacidad">Política de privacidad</a>
+              <button type="button" class="link" (click)="termsModal.show()">Términos de uso</button>
+              <a class="link" routerLink="/politica-privacidad">Política de privacidad</a>
             </div>
             @if (isInvalid('acceptTerms')) {
               <small class="field-error" id="contact-accept-error">Confirma que aceptas los términos y la política de privacidad.</small>
@@ -213,13 +247,13 @@
           </div>
 
           @if (contactStatus() === 'success') {
-            <p class="form-status success full" role="status">Mensaje enviado. Te responderemos pronto.</p>
+            <p class="callout callout-success full" role="status">Mensaje enviado. Te responderemos pronto.</p>
           }
           @if (contactStatus() === 'error') {
-            <p class="form-status error full" role="alert">No pudimos enviar el mensaje. Revisa los datos e intenta nuevamente.</p>
+            <p class="callout callout-danger full" role="alert">No pudimos enviar el mensaje. Revisa los datos e intenta nuevamente.</p>
           }
 
-          <button class="btn btn-primary full" type="submit" [disabled]="submitting()">
+          <button class="btn btn-primary full" type="submit" [disabled]="submitting()" [attr.aria-busy]="submitting()">
             {{ submitting() ? 'Enviando…' : 'Enviar mensaje' }}
           </button>
         </form>
@@ -227,13 +261,17 @@
     </section>
   </main>
 
-  <footer>
+  <footer class="site-footer">
     <div class="container footer-row">
-      <span><strong>KronFlow — Intelligent CRM</strong> · Open Source · By BLANDSKRON</span>
-      <span>Proyecto independiente, sin afiliación ni respaldo de Meta o WhatsApp.</span>
+      <div class="footer-brand">
+        <span class="app-logo" aria-hidden="true"></span>
+        <span><strong>KronFlow</strong> — Intelligent CRM · Open source by BLANDSKRON</span>
+      </div>
+      <p class="muted footer-legal">Proyecto independiente, sin afiliación ni respaldo de Meta o WhatsApp.</p>
       <div class="footer-links">
-        <a routerLink="/politica-privacidad">Privacidad</a>
-        <button type="button" (click)="termsModal.show()">Términos</button>
+        <a class="link" routerLink="/politica-privacidad">Privacidad</a>
+        <button type="button" class="link" (click)="termsModal.show()">Términos</button>
+        <a class="link" href="https://github.com/Blandskron/KronFlow" rel="noopener" target="_blank">GitHub</a>
       </div>
     </div>
   </footer>

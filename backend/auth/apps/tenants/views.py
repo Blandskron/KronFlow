@@ -164,6 +164,14 @@ class TenantViewSet(viewsets.ModelViewSet):
                 timeout=12,
                 allow_redirects=False,
             )
+            if result.status_code == 409 and _connector_error(result) == "workspace_inactive":
+                # Operational has not provisioned or has suspended this workspace's runtime: an actionable
+                # state for the user, not a connector outage.
+                return api_error(
+                    status=409,
+                    error_code="WHATSAPP_WORKSPACE_NOT_READY",
+                    detail="Tu espacio de trabajo todavía no está listo para WhatsApp. Reintenta en unos minutos.",
+                )
             result.raise_for_status()
             snapshot = WhatsAppSessionSerializer(data=result.json())
             if not snapshot.is_valid():
@@ -522,6 +530,15 @@ class PublicTenantPrivacyProfileView(APIView):
                 "privacy_policy_url": tenant.privacy_policy_url,
             }
         )
+
+
+def _connector_error(result):
+    """Machine-readable error code from a WhatsApp connector response, or ``None``."""
+    try:
+        body = result.json()
+    except ValueError:
+        return None
+    return body.get("error") if isinstance(body, dict) else None
 
 
 def _active_owner_count(tenant):

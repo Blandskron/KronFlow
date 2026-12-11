@@ -52,7 +52,7 @@ KronFlow/
 │   ├── operational/   # CRM multi-schema PG18, inbox HITL, pipeline, campañas y privacidad (FastAPI)
 │   ├── agent-core/            # Runtime conversacional omnicanal, RAG y simulador IA (FastAPI)
 │   ├── mail-service/          # Gateway HTTP de correo transaccional e idempotencia Redis (FastAPI)
-│   └── baileys-services/      # Conector WhatsApp QR por tenant con ingestión de consentimiento (Node/TS)
+│   └── baileys/               # Conector WhatsApp QR por tenant con ingestión de consentimiento (Node/TS)
 ├── frontend/
 │   ├── app/                   # KronFlow CRM Web App (Angular 21 Zoneless · OnPush)
 │   └── landing/               # Portal público y formulario CSRF (Angular 21 Zoneless · OnPush)
@@ -130,7 +130,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 
 ## Canales y proveedor IA
 
-- **WhatsApp:** empareja una cuenta por empresa escaneando el QR desde el CRM. El [conector Baileys](backend/baileys-services/README.md) registra consentimientos (`ACEPTO` / `BAJA`), ingesta texto con durabilidad y reenvía respuestas del agente.
+- **WhatsApp:** empareja una cuenta por empresa escaneando el QR desde el CRM. El [conector Baileys](backend/baileys/README.md) registra consentimientos (`ACEPTO` / `BAJA`), ingesta texto con durabilidad y reenvía respuestas del agente.
 - **IA / RAG:** configura `GROQ_API_KEY` en tu `.env` privado y recrea `agent-core` para usar Groq con `CHAT_PROVIDER=auto`. Revisa [backend/agent-core/README.md](backend/agent-core/README.md) para seleccionar modelo u operar en modo local.
 
 ## Centro de documentación
@@ -140,7 +140,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Protocolo Agents-First](AGENTS.md) | Mapa operativo del monorepo, invariantes, comandos de validación y skills (`.agents/skills/`) |
 | [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo y fronteras de contratos HTTP/eventos |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
-| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent-core](backend/agent-core/README.md) · [mail](backend/mail-service/README.md) · [baileys](backend/baileys-services/README.md) |
+| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent-core](backend/agent-core/README.md) · [mail](backend/mail-service/README.md) · [baileys](backend/baileys/README.md) |
 | [Frontends Angular 21](frontend/app/README.md) | Guías por SPA: [CRM App](frontend/app/README.md) · [Landing Pública](frontend/landing/README.md) |
 | [Contribución y pruebas](CONTRIBUTING.md) | Comandos locales para Angular 21, Python 3.12, Node 24 y Compose |
 | [Release readiness](RELEASE_READINESS.md) | Criterios de liberación RC/producción y checklist operativo |

@@ -1,6 +1,14 @@
+import { randomUUID } from "node:crypto";
 import type { WAMessage } from "baileys";
 import type { ProviderReceipt } from "./receipts.js";
 import { advanceTurn, processTurn, type SendText, type TurnSnapshot } from "./turn-pipeline.js";
+
+/** A non-2xx answer from Operational or agent-core; `status` is logged, the body never is. */
+export class PipelineHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`WhatsApp pipeline HTTP ${status}`);
+  }
+}
 
 export function normalizeInbound(message: WAMessage) {
   const { key } = message;
@@ -48,7 +56,7 @@ export function operationalIngest(env: NodeJS.ProcessEnv) {
       redirect: "error",
       signal: AbortSignal.timeout(5000)
     });
-    if (!consent.ok) throw new Error("Could not verify consent");
+    if (!consent.ok) throw new PipelineHttpError(consent.status);
     const decision: { consentimiento_datos?: unknown } = await consent.json();
     if (decision.consentimiento_datos !== true) return;
     const result = await fetch(new URL("message", url), {
@@ -58,7 +66,7 @@ export function operationalIngest(env: NodeJS.ProcessEnv) {
       redirect: "error",
       signal: AbortSignal.timeout(5000)
     });
-    if (!result.ok) throw new Error("Operational ingestion failed");
+    if (!result.ok) throw new PipelineHttpError(result.status);
   };
 }
 
@@ -89,12 +97,13 @@ export function tenantIngest(
   async function request(url: URL, payload?: object, requestTimeout = timeout) {
     const result = await fetch(url, {
       method: payload ? "POST" : "GET",
-      headers,
+      // One id per hop lets Operational's request logs and audit events be matched to this call.
+      headers: { ...headers, "X-Request-ID": randomUUID() },
       body: payload ? JSON.stringify(payload) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(requestTimeout)
     });
-    if (!result.ok) throw new Error(`WhatsApp pipeline HTTP ${result.status}`);
+    if (!result.ok) throw new PipelineHttpError(result.status);
     const json = await result.json();
     return json.data ?? json;
   }

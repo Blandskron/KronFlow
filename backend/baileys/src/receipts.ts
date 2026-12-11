@@ -40,7 +40,7 @@ export class ReceiptBuffer {
 
   constructor(
     private readonly publish: (receipts: ProviderReceipt[]) => Promise<void>,
-    private readonly onError: () => void
+    private readonly onError: (error?: unknown) => void
   ) {}
 
   add(receipts: ProviderReceipt[]) {
@@ -71,9 +71,9 @@ export class ReceiptBuffer {
           try {
             await this.publish(receipts);
             break;
-          } catch {
+          } catch (error) {
             if (attempt >= 2) {
-              this.onError();
+              this.onError(error);
               break;
             }
             await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));

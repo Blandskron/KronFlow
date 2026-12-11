@@ -4,9 +4,10 @@ import makeWASocket, { DisconnectReason, generateMessageIDV2, jidNormalizedUser,
 import pino from "pino";
 import { normalizeInbound, type InboundHandler } from "./ingest.js";
 import { InboundQueue } from "./inbound-queue.js";
+import { errorFields, logger as rootLogger } from "./logger.js";
 import { normalizeReceipt, ReceiptBuffer } from "./receipts.js";
+import { waVersion } from "./wa-version.js";
 
-const logger = pino();
 const retryLimit = 5;
 const qrTimeout = 30_000;
 const permanentDisconnects = new Map<number, DisconnectCause>([
@@ -19,8 +20,10 @@ const permanentDisconnects = new Map<number, DisconnectCause>([
 
 async function openSocket(directory: string) {
   const { state, saveCreds } = await useMultiFileAuthState(directory);
+  const version = await waVersion.resolve();
   const socket = makeWASocket({
     auth: state,
+    ...(version ? { version } : {}),
     browser: ["KronFlow", "Chrome", "1.0.0"],
     logger: pino({ level: "silent" }),
     markOnlineOnConnect: false,
@@ -71,10 +74,13 @@ export class WhatsAppConnection {
   private starting?: Promise<void>;
   private stopping?: Promise<void>;
   private saving = Promise.resolve();
-  private readonly inbound = new InboundQueue(() => logger.warn("Could not process an inbound WhatsApp message"));
+  private readonly log: typeof rootLogger;
+  private readonly inbound = new InboundQueue(
+    (error) => this.log.warn(errorFields(error), "Could not process an inbound WhatsApp message")
+  );
   private readonly receipts = new ReceiptBuffer(
     async (receipts) => { await this.ingest?.recordReceipts?.(receipts); },
-    () => logger.warn("Could not publish WhatsApp provider receipts")
+    (error) => this.log.warn(errorFields(error), "Could not publish WhatsApp provider receipts")
   );
   private retry?: NodeJS.Timeout;
   private recoveryTimer?: NodeJS.Timeout;
@@ -89,8 +95,11 @@ export class WhatsAppConnection {
     private readonly ingest?: InboundHandler,
     private readonly connect = openSocket,
     private readonly canConnect?: () => Promise<boolean>,
-    private readonly durableTurns = false
-  ) {}
+    private readonly durableTurns = false,
+    label = "legacy"
+  ) {
+    this.log = rootLogger.child({ tenant: label });
+  }
 
   snapshot() {
     const qr = this.status === "qr_pending" && this.qr && this.qr.expiresAt > Date.now() ? this.qr : undefined;
@@ -169,6 +178,23 @@ export class WhatsAppConnection {
     return this.starting;
   }
 
+  /**
+   * Process shutdown: close the socket and let queued credential writes finish, keeping the linked
+   * session on disk so the next process restores it (unlike `stop`, which unlinks it).
+   */
+  async close() {
+    this.generation++;
+    await this.starting?.catch(() => undefined);
+    clearTimeout(this.retry);
+    clearTimeout(this.recoveryTimer);
+    this.retry = undefined;
+    this.nextRetryAt = undefined;
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.end(undefined);
+    await this.saving;
+  }
+
   stop() {
     if (this.stopping) return this.stopping;
     this.generation++;
@@ -209,8 +235,8 @@ export class WhatsAppConnection {
 
     socket.ev.on("creds.update", () => {
       if (this.socket !== socket) return;
-      this.saving = this.saving.then(() => saveCreds()).catch(() => {
-        logger.error("Could not persist WhatsApp credentials");
+      this.saving = this.saving.then(() => saveCreds()).catch((error: unknown) => {
+        this.log.error(errorFields(error), "Could not persist WhatsApp credentials");
       });
     });
 
@@ -231,9 +257,11 @@ export class WhatsAppConnection {
         const code = error?.output?.statusCode;
         const permanentCause = code === undefined ? undefined : permanentDisconnects.get(code);
         if (permanentCause) {
+          this.log.warn({ disconnect_cause: permanentCause }, "WhatsApp session requires relinking");
           this.disconnectCause = permanentCause;
           this.transition("pairing_required");
         } else {
+          this.log.info({ provider_status: code }, "WhatsApp connection closed; scheduling reconnection");
           this.disconnectCause = "temporary";
           this.transition("disconnected");
           this.scheduleRetry();
@@ -260,7 +288,7 @@ export class WhatsAppConnection {
         const eventAt = Date.parse(inbound.sent_at);
         const account = this.durableTurns ? accountKey(socket) : undefined;
         if (this.durableTurns && kind === "message" && !account) {
-          logger.warn("WhatsApp account identity unavailable for turn admission");
+          this.log.warn("WhatsApp account identity unavailable for turn admission");
           continue;
         }
         const send = async (text: string) => {
@@ -278,7 +306,7 @@ export class WhatsAppConnection {
             const queued = this.inbound.enqueue(inbound.phone, "message", async (ackIsCurrent) => {
               if (canReply() && ackIsCurrent()) await send(text);
             }, eventAt);
-            if (!queued) logger.warn("WhatsApp consent acknowledgement capacity exceeded");
+            if (!queued) this.log.warn("WhatsApp consent acknowledgement capacity exceeded");
           }, canReply, account ? {
             accountKey: account, recipientJid: jid, admitted: () => this.scheduleRecovery(socket, 0)
           } : undefined);
@@ -286,7 +314,7 @@ export class WhatsAppConnection {
         if (accepted && kind === "withdraw" && this.activeTurn?.phone === inbound.phone) {
           this.activeTurn.interrupted = true;
         }
-        if (!accepted) logger.warn("Inbound WhatsApp capacity exceeded");
+        if (!accepted) this.log.warn("Inbound WhatsApp capacity exceeded");
       }
     });
 
@@ -331,8 +359,8 @@ export class WhatsAppConnection {
           this.activeTurn = undefined;
         }
       });
-    } catch {
-      logger.warn("Could not process a durable WhatsApp turn");
+    } catch (error) {
+      this.log.warn(errorFields(error), "Could not process a durable WhatsApp turn");
     } finally {
       this.recovering = false;
       if (this.socket) {

@@ -109,6 +109,26 @@ class WhatsAppDiagnosticsTests(TestCase):
         upstream.assert_not_called()
 
     @patch("apps.tenants.views.requests.request")
+    def test_connector_workspace_inactive_is_reported_as_not_ready(self, upstream):
+        upstream.return_value.status_code = 409
+        upstream.return_value.json.return_value = {"error": "workspace_inactive"}
+        response = self.client.get(self.path)
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue(response.data["error_code"].endswith("WHATSAPP_WORKSPACE_NOT_READY"))
+        upstream.return_value.raise_for_status.assert_not_called()
+
+    @patch("apps.tenants.views.requests.request")
+    def test_other_connector_conflicts_remain_a_generic_unavailable_error(self, upstream):
+        import requests as http
+        upstream.return_value.status_code = 409
+        upstream.return_value.json.return_value = {"error": "private-transport-value"}
+        upstream.return_value.raise_for_status.side_effect = http.HTTPError("409")
+        response = self.client.get(self.path)
+        self.assertEqual(response.status_code, 503)
+        self.assertTrue(response.data["error_code"].endswith("WHATSAPP_UNAVAILABLE"))
+        self.assertNotIn(b"private-transport-value", response.content)
+
+    @patch("apps.tenants.views.requests.request")
     def test_malformed_upstream_data_is_reduced_to_a_generic_error(self, upstream):
         upstream.return_value.json.return_value = {"status": "private-transport-value"}
         response = self.client.get(self.path)

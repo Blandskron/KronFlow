@@ -1,7 +1,7 @@
 services:
-  baileys-services:
+  baileys:
     build:
-      context: ../../backend/baileys-services
+      context: ../../backend/baileys
     environment:
       BAILEYS_INTERNAL_TOKEN_FILE: /run/kronflow/internal_token
       BAILEYS_INGEST_TENANT_CODE: ${BAILEYS_INGEST_TENANT_CODE:-}
@@ -10,6 +10,7 @@ services:
       BAILEYS_SESSIONS_DIR: /app/sessions
       OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
     volumes:
+      # Volume name is unchanged by the service rename so linked sessions survive the upgrade.
       - baileys-lab-sessions:/app/sessions
       - kronflow-channel-config:/run/kronflow:ro
     depends_on:
@@ -17,12 +18,16 @@ services:
         condition: service_completed_successfully
       operational:
         condition: service_healthy
+    # Lets in-flight credential writes settle on SIGTERM (see backend/baileys/src/index.ts).
+    stop_grace_period: 20s
     restart: unless-stopped
     networks:
       kronflow-network:
         aliases:
+          - kronflow-baileys
+          # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).
+          - baileys-services
           - kronflow-baileys-services
-          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-baileys-services
 
 volumes:

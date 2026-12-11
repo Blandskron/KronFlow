@@ -40,6 +40,27 @@ interface WhatsAppSession {
   };
 }
 
+/**
+ * Messages for the IAM error codes of `/tenants/{id}/whatsapp/`. IAM prefixes codes (`AUTH_409_…`), so
+ * they are matched by suffix. `stopPolling` marks states a retry in a few seconds cannot fix.
+ */
+const errorMessages: { code: string; message: string; stopPolling?: boolean }[] = [
+  {
+    code: 'WHATSAPP_DISABLED',
+    message: 'WhatsApp no está habilitado en esta instalación. Contacta a quien administra la plataforma.',
+    stopPolling: true
+  },
+  {
+    code: 'WORKSPACE_INACTIVE',
+    message: 'Tu espacio de trabajo está inactivo. Reactívalo para vincular WhatsApp.',
+    stopPolling: true
+  },
+  {
+    code: 'WHATSAPP_WORKSPACE_NOT_READY',
+    message: 'Tu espacio de trabajo todavía se está preparando para WhatsApp. Reintenta en unos minutos.'
+  }
+];
+
 const statusLabels: Record<ConnectionStatus, string> = {
   disconnected: 'Sin conectar',
   connecting: 'Preparando la conexión…',
@@ -63,7 +84,8 @@ export class WhatsAppPageComponent implements OnInit {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly confirmDisconnect = signal(false);
-  private readonly forbidden = signal(false);
+  /** Set when the connector cannot be used until an administrator acts; polling stops. */
+  private readonly blocked = signal(false);
   private mutationVersion = 0;
   private qrExpiryTimer?: ReturnType<typeof setTimeout>;
   readonly statusLabels = statusLabels;
@@ -90,12 +112,12 @@ export class WhatsAppPageComponent implements OnInit {
     this.destroyRef.onDestroy(() => clearTimeout(this.qrExpiryTimer));
     timer(0, 2500).pipe(
       exhaustMap(() => {
-        if (this.busy() || this.forbidden()) return EMPTY;
+        if (this.busy() || this.blocked()) return EMPTY;
         const version = this.mutationVersion;
         return this.request('GET').pipe(
           map((session) => ({ session, version })),
           catchError((error: unknown) => {
-            if (version === this.mutationVersion) this.reportError(error);
+            if (version === this.mutationVersion) this.reportError(error, true);
             return EMPTY;
           })
         );
@@ -121,7 +143,8 @@ export class WhatsAppPageComponent implements OnInit {
         this.applySession(session);
         this.confirmDisconnect.set(false);
       },
-      error: (error: unknown) => this.reportError(error)
+      // A failed action keeps the last known state so its buttons stay available.
+      error: (error: unknown) => this.reportError(error, false)
     });
   }
 
@@ -130,14 +153,29 @@ export class WhatsAppPageComponent implements OnInit {
     return this.http.request<ApiResponse<WhatsAppSession>>(method, url).pipe(map((response) => response.data));
   }
 
-  private reportError(error: unknown): void {
-    this.applySession(null);
+  private reportError(error: unknown, fromPoll: boolean): void {
+    if (fromPoll) this.applySession(null);
     if (error instanceof HttpErrorResponse && error.status === 403) {
-      this.forbidden.set(true);
+      this.blocked.set(true);
+      this.applySession(null);
       this.error.set('Tu rol no permite vincular WhatsApp. Contacta a quien administra tu empresa.');
       return;
     }
-    this.error.set('No pudimos consultar el conector. Reintenta en unos segundos.');
+    const code = error instanceof HttpErrorResponse && typeof error.error?.error_code === 'string'
+      ? error.error.error_code as string
+      : '';
+    const known = code ? errorMessages.find((entry) => code.endsWith(entry.code)) : undefined;
+    if (known) {
+      if (known.stopPolling) {
+        this.blocked.set(true);
+        this.applySession(null);
+      }
+      this.error.set(known.message);
+      return;
+    }
+    this.error.set(fromPoll
+      ? 'No pudimos consultar el conector. Reintenta en unos segundos.'
+      : 'No pudimos completar la acción en WhatsApp. Reintenta en unos segundos.');
   }
 
   private applySession(session: WhatsAppSession | null): void {

@@ -1,0 +1,190 @@
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import QRCode from "qrcode";
+import {
+  ConsentWithdrawnError,
+  InactiveWorkspaceError,
+  SessionNotConnectedError,
+  type WhatsAppConnection,
+} from "./connection.js";
+import { IdempotencyCache, IdempotencyConflictError } from "./idempotency.js";
+import { errorFields, logger } from "./logger.js";
+
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+const MAX_TEXT_LENGTH = 4096;
+/** E.164 subscriber number without "+": same rule the inbound normalizer applies. */
+const RECIPIENT_PHONE = /^[1-9]\d{6,14}$/;
+const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,200}$/;
+const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const TENANT_ROUTE = /^\/internal\/baileys\/tenants\/([1-9][0-9]{0,14})\/(session|messages)$/;
+
+function json(response: ServerResponse, status: number, payload: object, headers: Record<string, string> = {}) {
+  response.writeHead(status, {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json; charset=utf-8",
+    ...headers
+  });
+  response.end(JSON.stringify(payload));
+}
+
+class PayloadTooLargeError extends Error {}
+class InvalidJsonError extends Error {}
+
+async function readJsonBody(req: IncomingMessage, maxBytes = MAX_JSON_BODY_BYTES): Promise<Record<string, unknown>> {
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > maxBytes) throw new PayloadTooLargeError("Payload exceeds limit");
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new PayloadTooLargeError("Payload exceeds limit");
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (!raw) throw new InvalidJsonError("Empty body");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new InvalidJsonError("Malformed JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new InvalidJsonError("Expected JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+type LegacyConnection = Pick<WhatsAppConnection, "start" | "snapshot">;
+type TenantConnection = LegacyConnection &
+  Pick<WhatsAppConnection, "stop"> &
+  Partial<Pick<WhatsAppConnection, "sendHumanReply">>;
+/**
+ * Returns the tenant's connection. With `create === false` the resolver may return `undefined` for a
+ * tenant that has no session in this process, so read-only calls never allocate connector state.
+ */
+export type TenantResolver = (id: string, create: boolean) => TenantConnection | undefined;
+type HumanReply = { provider_message_id: string | undefined };
+
+/** Snapshot of a tenant that never started a session in this process. */
+const IDLE_SESSION = { status: "disconnected" as const, qr: undefined, diagnostics: undefined };
+
+async function sessionResponse(connection: LegacyConnection, includeDiagnostics: boolean) {
+  const before = connection.snapshot();
+  const png = before.qr && before.status === "qr_pending" ? await QRCode.toDataURL(before.qr) : undefined;
+  const current = connection.snapshot();
+  const qr = current.status === "qr_pending" && current.qr === before.qr &&
+    current.diagnostics?.qr_issued_at === before.diagnostics?.qr_issued_at ? png : undefined;
+  return { status: current.status, qr, diagnostics: includeDiagnostics ? current.diagnostics : undefined };
+}
+
+/** Errors that prove the message was not handed to WhatsApp, so a retry with the same key may send. */
+function definitelyNotSent(error: unknown) {
+  return error instanceof SessionNotConnectedError || error instanceof ConsentWithdrawnError;
+}
+
+export function createHttpServer(
+  connection: LegacyConnection,
+  token: string,
+  resolveTenant?: TenantResolver
+) {
+  if (token.trim().length < 32) throw new Error("Set a private BAILEYS_INTERNAL_TOKEN of at least 32 characters");
+  const expected = Buffer.from(`Bearer ${token}`);
+  const replies = new IdempotencyCache<HumanReply>(definitelyNotSent);
+
+  async function humanReply(req: IncomingMessage, res: ServerResponse, tenant: string, requestId: string) {
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch (error) {
+      if (error instanceof PayloadTooLargeError) return json(res, 413, { error: "payload_too_large" });
+      return json(res, 422, { error: "invalid_payload" });
+    }
+    const digits = typeof body.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const key = body.idempotency_key;
+    if (!RECIPIENT_PHONE.test(digits) || !text || text.length > MAX_TEXT_LENGTH ||
+        (key !== undefined && key !== null && (typeof key !== "string" || !IDEMPOTENCY_KEY.test(key)))) {
+      return json(res, 422, { error: "invalid_message_payload" });
+    }
+    const session = resolveTenant?.(tenant, false);
+    if (!session) return json(res, 409, { error: "session_not_connected", sent: false, retryable: true });
+    if (!session.sendHumanReply) return json(res, 503, { error: "whatsapp_session_unavailable" });
+    const send = () => session.sendHumanReply!(digits, text);
+    try {
+      const result = typeof key === "string"
+        ? await replies.run(`${tenant}:${key}`, `${digits}\n${text}`, send)
+        : await send();
+      return json(res, 200, { status: "sent", provider_message_id: result.provider_message_id ?? null });
+    } catch (error) {
+      if (error instanceof SessionNotConnectedError) {
+        return json(res, 409, { error: "session_not_connected", sent: false, retryable: true });
+      }
+      if (error instanceof ConsentWithdrawnError) {
+        return json(res, 409, { error: "consent_withdrawn", sent: false, retryable: false });
+      }
+      if (error instanceof IdempotencyConflictError) {
+        return json(res, 409, { error: "idempotency_key_reused", sent: false, retryable: false });
+      }
+      logger.warn({ tenant, request_id: requestId, ...errorFields(error) }, "WhatsApp human reply failed");
+      return json(res, 502, { error: "whatsapp_send_failed", sent: null, retryable: true });
+    }
+  }
+
+  return createServer(async (req, res) => {
+    const supplied = req.headers["x-request-id"];
+    const requestId = typeof supplied === "string" && SAFE_REQUEST_ID.test(supplied) ? supplied : randomUUID();
+    res.setHeader("X-Request-ID", requestId);
+    let path: string;
+    try {
+      path = new URL(req.url ?? "/", "http://connector.invalid").pathname;
+    } catch {
+      return json(res, 400, { error: "bad_request" });
+    }
+
+    if (path === "/health") {
+      if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method_not_allowed" }, { Allow: "GET, HEAD" });
+      return json(res, 200, { status: "ok", service: "kronflow-baileys" });
+    }
+
+    const authorization = Buffer.from(req.headers.authorization ?? "");
+    if (authorization.length !== expected.length || !timingSafeEqual(authorization, expected)) {
+      return json(res, 401, { error: "unauthorized" });
+    }
+
+    const tenant = resolveTenant ? TENANT_ROUTE.exec(path) : null;
+    try {
+      if (tenant && tenant[2] === "session") {
+        if (!["GET", "POST", "DELETE"].includes(req.method ?? "")) {
+          return json(res, 405, { error: "method_not_allowed" }, { Allow: "GET, POST, DELETE" });
+        }
+        const session = resolveTenant!(tenant[1], req.method !== "GET");
+        if (!session) return json(res, 200, IDLE_SESSION);
+        if (req.method === "POST") await session.start();
+        if (req.method === "DELETE") await session.stop();
+        return json(res, 200, await sessionResponse(session, true));
+      }
+      if (tenant && tenant[2] === "messages") {
+        if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }, { Allow: "POST" });
+        return await humanReply(req, res, tenant[1], requestId);
+      }
+      if (path === "/internal/baileys/session/start") {
+        if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }, { Allow: "POST" });
+        await connection.start();
+        const { status } = connection.snapshot();
+        return json(res, status === "pairing_required" ? 409 : 202, { status });
+      }
+      if (path === "/internal/baileys/session") {
+        if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }, { Allow: "GET" });
+        return json(res, 200, await sessionResponse(connection, false));
+      }
+      return json(res, 404, { error: "not_found" });
+    } catch (error) {
+      if (error instanceof InactiveWorkspaceError) return json(res, 409, { error: "workspace_inactive" });
+      logger.warn({ tenant: tenant?.[1], request_id: requestId, ...errorFields(error) }, "WhatsApp session request failed");
+      return json(res, 503, { error: "whatsapp_session_unavailable" });
+    }
+  });
+}

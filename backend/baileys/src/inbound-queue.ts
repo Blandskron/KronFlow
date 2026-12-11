@@ -14,7 +14,7 @@ export class InboundQueue {
   private activeConsent?: Job;
   private withdrawals = 0;
 
-  constructor(private readonly onError: () => void, private readonly capacity = 128) {}
+  constructor(private readonly onError: (error: unknown) => void, private readonly capacity = 128) {}
 
   enqueue(sender: string, kind: InboundKind, run: Job["run"], eventAt?: number): boolean {
     if (kind === "withdraw") {
@@ -87,6 +87,6 @@ export class InboundQueue {
   }
 
   private async execute(job: Job) {
-    try { await job.run(() => !job.interrupted); } catch { this.onError(); }
+    try { await job.run(() => !job.interrupted); } catch (error) { this.onError(error); }
   }
 }

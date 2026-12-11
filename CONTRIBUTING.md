@@ -24,7 +24,7 @@ This repository follows the **Blandskron Git Flow standard (`BLK-ENG-001` v1.0)*
 
 From `frontend/app` and `frontend/landing`, run `npm ci`, `npm run lint`, `npm test` and `npm run build` with Node 24. The visual smoke tests use Playwright from their respective `tests/visual` directories. From `backend/baileys`, run `npm ci` and `npm test`.
 
-Use Python 3.12 and separate environments for the Python services under `backend/`: run `python manage.py check` and `python manage.py test` in `backend/auth` with `DJANGO_DEBUG=True` and no shared database; use `python -m pytest` in `backend/agent` with `requirements-dev.txt` and in `backend/mail-service` with `requirements.txt`. For `backend/operational`, run the unittest suite against PostgreSQL 18 and verify `from app.main import app; assert app.openapi()["paths"]`.
+Use Python 3.12 and separate environments for the Python services under `backend/`: run `python manage.py check` and `python manage.py test` in `backend/auth` with `DJANGO_DEBUG=True` and no shared database; use `python -m pytest` in `backend/agent` with `requirements-dev.txt` and in `backend/mail` with `requirements-dev.txt`. For `backend/operational`, run the unittest suite against PostgreSQL 18 and verify `from app.main import app; assert app.openapi()["paths"]`.
 
 Validate both integrated Compose topologies from the repository root with `docker compose --env-file .env.example config --quiet` and `docker compose -f compose.demo.yaml --env-file .env.example config --quiet`.
 

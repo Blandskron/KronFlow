@@ -43,7 +43,7 @@ services:
       IAM_PLATFORM_TENANT_SLUG: ${IAM_PLATFORM_TENANT_SLUG:-kronflow-platform}
       IAM_AUTO_VERIFY_USER_EMAIL: ${IAM_AUTO_VERIFY_USER_EMAIL:-False}
       EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
-      MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail-service:8000}
+      MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail:8000}
       MAIL_INTERNAL_API_KEY: ${MAIL_INTERNAL_API_KEY:-}
       MAIL_SENDER_KEY: ${MAIL_SENDER_KEY:-kronflow}
       EMAIL_HOST: ${EMAIL_HOST:-mail.blandskron.com}
@@ -148,7 +148,7 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/2}
       # Revocation markers live where auth writes them (same expression as the auth service).
       JWT_REVOCATION_REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-${REDIS_URL:-redis://redis:6379/0}}
-      MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail-service:8000}
+      MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail:8000}
       MAIL_INTERNAL_API_KEY: ${MAIL_INTERNAL_API_KEY:-}
       MAIL_SENDER_KEY: ${MAIL_SENDER_KEY:-kronflow}
       BAILEYS_SERVICE_URL: ${BAILEYS_SERVICE_URL:-http://baileys:3001}

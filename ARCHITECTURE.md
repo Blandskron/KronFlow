@@ -13,7 +13,7 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | IAM | [backend/auth](backend/auth/README.md) | Django/DRF: identity, tenant membership, plan state, RBAC data, RS256 JWT issuance, account email |
 | Operational | [backend/operational](backend/operational/README.md) | FastAPI + PostgreSQL 18: tenant provisioning (`tenant_schema_v22`, repeatable `v3–v22`), durable action outbox + worker, consent ledger (ISO/IEC TS 27560), HITL control, opportunities, AI proposals, multi-agent platform, DAG workflows, Tool Hub + bidirectional MCP, webchat, Meta/Shopify/Mercado Pago/Twilio + outbound connectors, contact points/forms/credentials, domain events, campaigns/channels, KPIs, ARCOP-B privacy/retention/tombstones, subprocessor governance, hash-chained audit logs, security incidents (3h/72h SLAs), webhooks, private attachments and scheduling |
 | Agent | [backend/agent](backend/agent/README.md) | FastAPI: channel-agnostic conversational runtime, business context extraction/RAG, simulation and optional Groq LLM calls |
-| Email | [backend/mail-service](backend/mail-service/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis and delivery through Resend |
+| Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis and delivery through Resend |
 | WhatsApp lab | [backend/baileys](backend/baileys/README.md) | Node/TypeScript: optional private QR pairing per tenant, consent-gated text ingestion with durable turn handoff, and idempotent human replies for the outbox worker |
 | Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`), credential init and smoke verification |
 
@@ -24,7 +24,7 @@ flowchart LR
   CRM --> Operational[backend/operational :8001]
   CRM --> Agent[backend/agent :8002]
   IAM -->|Provisioning| Operational
-  IAM -->|Transactional email| Gateway[backend/mail-service]
+  IAM -->|Transactional email| Gateway[backend/mail]
   Gateway --> Resend
   Gateway --> Redis
   Agent -->|Context persistence| Operational

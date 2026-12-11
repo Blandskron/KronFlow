@@ -1,8 +1,9 @@
 services:
-  mail-service:
+  mail:
     build:
-      context: ../../backend/mail-service
+      context: ../../backend/mail
     environment:
+      APP_ENV: ${MAIL_APP_ENV:-development}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       EMAIL_SENDERS_JSON: ${EMAIL_SENDERS_JSON:-}
@@ -12,10 +13,20 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    # Liveness only: /ready answers 503 until Resend, senders and clients are configured,
+    # and the local stack must start without a mail provider.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     restart: unless-stopped
     networks:
       kronflow-network:
         aliases:
+          - kronflow-mail
+          # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).
+          - mail-service
           - kronflow-mail-service
-          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-mail-service

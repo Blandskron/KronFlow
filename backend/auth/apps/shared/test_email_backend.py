@@ -69,3 +69,28 @@ class EmailGatewayBackendTests(SimpleTestCase):
             ),
             0,
         )
+
+    @patch("apps.shared.email_backend.requests.post")
+    def test_forwards_request_and_correlation_ids(self, post):
+        from types import SimpleNamespace
+
+        from apps.shared.middleware import _current_request
+
+        post.return_value = Mock(
+            status_code=200, **{"json.return_value": {"success": True}}
+        )
+        token = _current_request.set(
+            SimpleNamespace(request_id="req-1", correlation_id="corr-1")
+        )
+        try:
+            send_mail("Welcome", "Verify", "from@example.com", ["user@example.com"])
+        finally:
+            _current_request.reset(token)
+        self.assertEqual(
+            post.call_args.kwargs["headers"],
+            {
+                "Authorization": "Bearer test-gateway-key",
+                "X-Request-ID": "req-1",
+                "X-Correlation-ID": "corr-1",
+            },
+        )

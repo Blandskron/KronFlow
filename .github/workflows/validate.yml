@@ -97,8 +97,8 @@ jobs:
           - service: backend/agent
             requirements: requirements-dev.txt
             checks: python -m pytest -q
-          - service: backend/mail-service
-            requirements: requirements.txt
+          - service: backend/mail
+            requirements: requirements-dev.txt
             checks: python -m pytest -q
     defaults:
       run:

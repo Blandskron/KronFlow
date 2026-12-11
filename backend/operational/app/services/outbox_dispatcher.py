@@ -156,7 +156,7 @@ def validate_webhook_target_with_dns(url: str) -> str:
 
 
 class StdlibOutboxTransport:
-    """Synchronous stdlib HTTP transport for mail-service, Baileys, and signed webhooks."""
+    """Synchronous stdlib HTTP transport for the mail gateway, Baileys, and signed webhooks."""
 
     def __init__(self, settings: Settings):
         self.settings = settings

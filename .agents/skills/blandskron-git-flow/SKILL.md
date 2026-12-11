@@ -9,8 +9,12 @@ Apply this skill whenever creating branches, committing, opening or merging Pull
 
 ## 1. Active Profile & Topology
 
-- **Active Profile:** **Profile A (Individual maintainer)** — `main` + short-lived branches + self-reviewed PR + green `Validate` CI. Zero external approvals required while maintained solo; never fabricate or simulate an independent approval. Promote to **Profile B** (1 independent human approval + `CODEOWNERS`) when additional maintainers join.
-- **Permanent branch:** `main` only. Never create persistent `develop`, `qa`, or `staging` branches without a documented contractual exception.
+- **Active Profile:** **Profile A (Individual maintainer)** — `main` + `develop` + short-lived branches + self-reviewed PR + green `Validate` CI. Zero external approvals required while maintained solo; never fabricate or simulate an independent approval. Promote to **Profile B** (1 independent human approval + `CODEOWNERS`) when additional maintainers join.
+- **Permanent branches (since v2.0.0):**
+  - `main` — released code and the only source of release tags. Protected on GitHub: PR required (0 approvals), the 12 `Validate` job checks required, linear history, no force-push or deletion.
+  - `develop` — integration branch for the next release.
+  - Never create other persistent branches (`qa`, `staging`) without a documented exception.
+  - If a job name in `.github/workflows/validate.yml` changes, the required checks on `main` must be updated in the same change (with user authorization).
 - **Branch naming (lowercase ASCII, `kebab-case`, with work ID):**
   - `feature/<id>-<slug>` · `fix/<id>-<slug>` · `hotfix/<id>-<slug>`
   - `docs/<id>-<slug>` · `refactor/<id>-<slug>` · `test/<id>-<slug>` · `chore/<id>-<slug>`
@@ -19,15 +23,16 @@ Apply this skill whenever creating branches, committing, opening or merging Pull
 
 ## 2. Daily Cycle, Commits & PR Integration
 
-1. Start from clean `main`: `git status --short && git switch main && git pull --ff-only origin main && git switch -c <type>/<id>-<slug>`.
+1. Start from up-to-date `develop`: `git status --short && git fetch origin && git switch -c <type>/<id>-<slug> origin/develop`.
 2. Keep changes small and focused; review `git diff` and `git diff --cached` before committing; never stage `.env`, PEM keys, or real PII.
 3. Use **Conventional Commits 1.0.0**: `type(scope): description` (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`, `style`, `revert`, `security`; `!` or `BREAKING CHANGE` for breaking changes).
 4. Open a PR using `.github/pull_request_template.md` with task ID, scope, executed test evidence, security/data impact, and rollback notes.
-5. Integrate via **Squash merge** once all `Validate` CI gates are green. Never force-push or rewrite `main`.
+5. Target the PR at `develop` and integrate via **Squash merge** once all `Validate` CI gates are green. Never push directly to `main`, force-push or rewrite it.
+6. **Promote a release:** open a PR `develop` → `main`, squash-merge it on green CI, then sync `develop` with `git switch develop && git pull --ff-only origin develop && git merge --no-edit origin/main && git push origin develop`.
 
 ## 3. Releases (SemVer 2.0.0), Hotfixes & Rollback
 
-- **Release from validated `main` SHA:**
+- **Release from a validated `main` SHA** (after the promotion PR):
   ```sh
   git switch main
   git pull --ff-only origin main
@@ -36,7 +41,7 @@ Apply this skill whenever creating branches, committing, opening or merging Pull
   git push origin vX.Y.Z
   ```
 - Never move or overwrite a published release tag. Never release without explicit user authorization.
-- **Hotfix:** If `main` is clean and releasable, branch `hotfix/<id>-<slug>` from `main` and merge via PR. If `main` has unreleased work, branch `release/<major>.<minor>` from the deployed tag, apply the fix via PR, tag `vX.Y.(Z+1)`, and forward-port to `main`.
+- **Hotfix:** branch `hotfix/<id>-<slug>` from `main`, merge it via PR into `main`, tag `vX.Y.(Z+1)`, then merge `main` back into `develop`. For an older release line, branch `release/<major>.<minor>` from the deployed tag, fix via PR, tag, and forward-port to `develop`.
 - **Rollback:** Prefer `git revert <SHA>` in a `fix/<id>-revert-<slug>` PR over `reset` or force-push. For schema-breaking changes, follow the documented backup/restore + tombstone drill in `RELEASE_READINESS.md`.
 
 ## 4. Repository Hygiene & AI Agent Limits

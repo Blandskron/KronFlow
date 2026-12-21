@@ -1,0 +1,19 @@
+name: kronflow-iam-lab
+services:
+  kroniam:
+    profiles: [kroniam-lab]
+    image: blandskron/kroniam:0.1.0.dev1@sha256:c713605d09195ec514871375ca3ec69e6b487b735c26ce21712d2803e320f04d
+    ports:
+      - "127.0.0.1:8090:8000"
+    volumes:
+      - iam-lab-data:/data
+    networks: [iam-lab]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; [urlopen('http://localhost:8000/health/'+p, timeout=3).close() for p in ('live','ready')]"]
+      interval: 5s
+      timeout: 8s
+      retries: 20
+volumes:
+  iam-lab-data:
+networks:
+  iam-lab:

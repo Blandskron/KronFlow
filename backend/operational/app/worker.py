@@ -6,8 +6,10 @@ import signal
 import threading
 import time
 
+from app.api.internal.landing import deliver_contact
 from app.core.config import get_settings
 from app.core.database import SessionLocal, create_public_tables
+from app.services.tenant_lifecycle import retry_connectors
 from app.services.outbox_dispatcher import StdlibOutboxTransport, run_worker_cycle
 from app.services.privacy_case_service import run_due_retention_sweeps
 
@@ -39,6 +41,11 @@ def main(argv: list[str] | None = None) -> int:
     last_retention_monotonic = 0.0
     retention_interval = 3600.0
     while not stop_event.is_set():
+        try:
+            deliver_contact(SessionLocal, settings, transport)
+        except Exception:
+            logger.error("Landing notification dispatch failed")
+        retry_connectors(SessionLocal, settings)
         summary = run_worker_cycle(SessionLocal, settings=settings, transport=transport)
         if summary["claimed"] or summary["promoted_campaigns"] or summary["tenants_failed"]:
             logger.info("worker_cycle %s", summary)

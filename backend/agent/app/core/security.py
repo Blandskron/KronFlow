@@ -45,7 +45,7 @@ def is_jwt_revoked(claims: dict[str, Any], settings: Settings, *, redis_client: 
     """Check shared Redis fast-revocation markers for jti, session_id, user_id, and tenant_id (PRV-007)."""
     client = redis_client if redis_client is not None else _get_revocation_redis(settings.redis_url)
     if client is None:
-        return False
+        return settings.jwt_revocation_required
 
     jti = claims.get("jti")
     session_id = claims.get("session_id")
@@ -74,7 +74,7 @@ def is_jwt_revoked(claims: dict[str, Any], settings: Settings, *, redis_client: 
         values = client.mget([k for _, k in keys])
     except Exception:
         logger.warning("jwt_revocation_check outcome=redis_unavailable")
-        return False
+        return settings.jwt_revocation_required
 
     for (kind, _key), raw in zip(keys, values):
         if raw is None:

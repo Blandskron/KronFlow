@@ -2,6 +2,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
+from apps.accounts import product_privacy
 from apps.accounts.models import UserProfile
 from apps.security.services import verify_second_factor
 from apps.tenants.models import Tenant, TenantMembership
@@ -10,6 +11,9 @@ User = get_user_model()
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        return product_privacy.present(instance, super().to_representation(instance))
+
     class Meta:
         model = UserProfile
         fields = [

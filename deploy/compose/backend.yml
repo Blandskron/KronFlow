@@ -4,6 +4,12 @@ services:
       context: ../../backend/auth
       dockerfile: Dockerfile
     environment:
+      CONTACT_MODE: ${CONTACT_MODE:-auth}
+      PRODUCT_MEDIA_ORIGIN: ${PRODUCT_MEDIA_ORIGIN:-http://localhost:${AUTH_PORT:-8000}}
+      PRODUCT_PRIVACY_MODE: ${PRODUCT_PRIVACY_MODE:-auth}
+      PRODUCT_PRIVACY_TOKEN: ${PRODUCT_PRIVACY_TOKEN:-}
+      CONTACT_INTERNAL_TOKEN: ${CONTACT_INTERNAL_TOKEN:-}
+      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
       DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.base}
       DJANGO_SECRET_KEY_FILE: /run/kronflow/django_secret_key
       DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
@@ -90,6 +96,13 @@ services:
       context: ../../backend/operational
       dockerfile: Dockerfile
     environment:
+      CONTACT_MODE: ${CONTACT_MODE:-auth}
+      PRODUCT_PRIVACY_TOKEN: ${PRODUCT_PRIVACY_TOKEN:-}
+      CONTACT_INTERNAL_TOKEN: ${CONTACT_INTERNAL_TOKEN:-}
+      CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
+      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
+      TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
+      BAILEYS_SERVICE_URL: ${BAILEYS_SERVICE_URL:-http://baileys:3001}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
       DATABASE_GRANT_ROLE: ${OPERATIONAL_DATABASE_GRANT_ROLE:-}
@@ -142,6 +155,10 @@ services:
       # No HTTP server in the worker; the image healthcheck only fits the API.
       disable: true
     environment:
+      CONTACT_MODE: ${CONTACT_MODE:-auth}
+      CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
+      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
+      TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
       DATABASE_GRANT_ROLE: ${OPERATIONAL_DATABASE_GRANT_ROLE:-}

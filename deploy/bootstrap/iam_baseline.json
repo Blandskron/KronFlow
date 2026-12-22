@@ -1,0 +1,778 @@
+{
+  "access_payload_fields_before_signing": [
+    "amr",
+    "exp",
+    "iat",
+    "jti",
+    "membership_id",
+    "onboarding_required",
+    "permissions",
+    "roles",
+    "session_id",
+    "subscription",
+    "tenant_id",
+    "token_type",
+    "user_id"
+  ],
+  "commands": [
+    "admin_writer",
+    "bootstrap_local_workspace",
+    "contact_cutover",
+    "ensure_superuser",
+    "privacy_cutover",
+    "provision_open_workspaces",
+    "run_iam_retention",
+    "seed_iam",
+    "seed_iam_advanced",
+    "send_email_verification",
+    "test_smtp"
+  ],
+  "models": {
+    "auth_user": {
+      "date_joined": "DateTimeField",
+      "email": "CharField",
+      "first_name": "CharField",
+      "id": "AutoField",
+      "is_active": "BooleanField",
+      "is_staff": "BooleanField",
+      "is_superuser": "BooleanField",
+      "last_login": "DateTimeField",
+      "last_name": "CharField",
+      "password": "CharField",
+      "username": "CharField"
+    },
+    "iam_api_key": {
+      "created_at": "DateTimeField",
+      "created_by_id": "auth_user",
+      "expires_at": "DateTimeField",
+      "id": "BigAutoField",
+      "key_hash": "CharField",
+      "last_used_at": "DateTimeField",
+      "name": "CharField",
+      "prefix": "CharField",
+      "revoked_at": "DateTimeField",
+      "scopes": "JSONField",
+      "status": "CharField",
+      "tenant_id": "iam_tenant",
+      "updated_at": "DateTimeField"
+    },
+    "iam_audit_log": {
+      "correlation_id": "CharField",
+      "created_at": "DateTimeField",
+      "event": "CharField",
+      "id": "BigAutoField",
+      "ip_address": "GenericIPAddressField",
+      "metadata": "JSONField",
+      "tenant_id": "iam_tenant",
+      "user_agent": "TextField",
+      "user_id": "auth_user"
+    },
+    "iam_contact_message": {
+      "accept_terms": "BooleanField",
+      "company": "CharField",
+      "created_at": "DateTimeField",
+      "email": "CharField",
+      "id": "BigAutoField",
+      "ip_address": "GenericIPAddressField",
+      "message": "TextField",
+      "name": "CharField",
+      "phone": "CharField",
+      "privacy_notice_version": "CharField",
+      "status": "CharField",
+      "user_agent": "TextField"
+    },
+    "iam_email_verification_token": {
+      "created_at": "DateTimeField",
+      "expires_at": "DateTimeField",
+      "id": "BigAutoField",
+      "token_hash": "CharField",
+      "used_at": "DateTimeField",
+      "user_id": "auth_user"
+    },
+    "iam_membership_role": {
+      "created_at": "DateTimeField",
+      "id": "BigAutoField",
+      "membership_id": "iam_tenant_membership",
+      "role_id": "iam_tenant_role"
+    },
+    "iam_mfa_device": {
+      "confirmed_at": "DateTimeField",
+      "created_at": "DateTimeField",
+      "id": "BigAutoField",
+      "secret": "CharField",
+      "updated_at": "DateTimeField",
+      "user_id": "auth_user"
+    },
+    "iam_mfa_recovery_code": {
+      "code_hash": "CharField",
+      "created_at": "DateTimeField",
+      "id": "BigAutoField",
+      "used_at": "DateTimeField",
+      "user_id": "auth_user"
+    },
+    "iam_password_reset_token": {
+      "created_at": "DateTimeField",
+      "expires_at": "DateTimeField",
+      "failed_attempts": "PositiveSmallIntegerField",
+      "id": "BigAutoField",
+      "token_hash": "CharField",
+      "used_at": "DateTimeField",
+      "user_id": "auth_user"
+    },
+    "iam_permission": {
+      "action": "CharField",
+      "code": "CharField",
+      "created_at": "DateTimeField",
+      "description": "CharField",
+      "id": "BigAutoField",
+      "resource": "CharField"
+    },
+    "iam_role_permission": {
+      "created_at": "DateTimeField",
+      "id": "BigAutoField",
+      "permission_id": "iam_permission",
+      "role_id": "iam_tenant_role"
+    },
+    "iam_service_account": {
+      "client_id": "CharField",
+      "created_at": "DateTimeField",
+      "expires_at": "DateTimeField",
+      "id": "BigAutoField",
+      "last_used_at": "DateTimeField",
+      "name": "CharField",
+      "scopes": "JSONField",
+      "secret_hash": "CharField",
+      "status": "CharField",
+      "updated_at": "DateTimeField"
+    },
+    "iam_signing_key": {
+      "algorithm": "CharField",
+      "created_at": "DateTimeField",
+      "encrypted_private_key": "TextField",
+      "expires_at": "DateTimeField",
+      "id": "BigAutoField",
+      "kid": "CharField",
+      "public_key": "TextField",
+      "rotated_at": "DateTimeField",
+      "status": "CharField"
+    },
+    "iam_tenant": {
+      "country": "CharField",
+      "created_at": "DateTimeField",
+      "created_by_id": "auth_user",
+      "dpo_contact_email": "CharField",
+      "id": "BigAutoField",
+      "legal_name": "CharField",
+      "logo_url": "CharField",
+      "name": "CharField",
+      "pending_purge_at": "DateTimeField",
+      "plan": "CharField",
+      "privacy_jurisdiction": "CharField",
+      "privacy_policy_url": "CharField",
+      "purge_after": "DateTimeField",
+      "slug": "SlugField",
+      "status": "CharField",
+      "subscription_current_period_end": "DateTimeField",
+      "subscription_external_id": "CharField",
+      "subscription_provider": "CharField",
+      "subscription_status": "CharField",
+      "tax_id": "CharField",
+      "updated_at": "DateTimeField"
+    },
+    "iam_tenant_invitation": {
+      "accepted_at": "DateTimeField",
+      "accepted_by_id": "auth_user",
+      "created_at": "DateTimeField",
+      "email": "CharField",
+      "expires_at": "DateTimeField",
+      "id": "BigAutoField",
+      "invited_by_id": "auth_user",
+      "rejected_at": "DateTimeField",
+      "revoked_at": "DateTimeField",
+      "role_code": "CharField",
+      "status": "CharField",
+      "tenant_id": "iam_tenant",
+      "token_hash": "CharField"
+    },
+    "iam_tenant_membership": {
+      "created_at": "DateTimeField",
+      "id": "BigAutoField",
+      "invited_by_id": "auth_user",
+      "joined_at": "DateTimeField",
+      "revoked_at": "DateTimeField",
+      "status": "CharField",
+      "tenant_id": "iam_tenant",
+      "updated_at": "DateTimeField",
+      "user_id": "auth_user"
+    },
+    "iam_tenant_operational_runtime": {
+      "created_at": "DateTimeField",
+      "id": "BigAutoField",
+      "last_error": "TextField",
+      "last_sync_at": "DateTimeField",
+      "plan": "CharField",
+      "provisioned_at": "DateTimeField",
+      "schema_name": "CharField",
+      "status": "CharField",
+      "suspended_at": "DateTimeField",
+      "tenant_code": "CharField",
+      "tenant_id": "iam_tenant",
+      "updated_at": "DateTimeField"
+    },
+    "iam_tenant_role": {
+      "code": "CharField",
+      "created_at": "DateTimeField",
+      "description": "CharField",
+      "id": "BigAutoField",
+      "is_system": "BooleanField",
+      "name": "CharField",
+      "tenant_id": "iam_tenant",
+      "updated_at": "DateTimeField"
+    },
+    "iam_user_profile": {
+      "account_activated_at": "DateTimeField",
+      "avatar_url": "CharField",
+      "created_at": "DateTimeField",
+      "display_name": "CharField",
+      "email_verified_at": "DateTimeField",
+      "google_subject": "CharField",
+      "id": "BigAutoField",
+      "initial_password_set_at": "DateTimeField",
+      "locale": "CharField",
+      "mfa_confirmed_at": "DateTimeField",
+      "mfa_enabled": "BooleanField",
+      "onboarding_completed_at": "DateTimeField",
+      "phone": "CharField",
+      "timezone": "CharField",
+      "updated_at": "DateTimeField",
+      "user_id": "auth_user"
+    },
+    "iam_user_session": {
+      "created_at": "DateTimeField",
+      "expires_at": "DateTimeField",
+      "id": "BigAutoField",
+      "ip_address": "GenericIPAddressField",
+      "last_refresh_at": "DateTimeField",
+      "membership_id": "iam_tenant_membership",
+      "revoked_at": "DateTimeField",
+      "risk_flags": "JSONField",
+      "risk_score": "PositiveSmallIntegerField",
+      "status": "CharField",
+      "tenant_id": "iam_tenant",
+      "token_family": "CharField",
+      "updated_at": "DateTimeField",
+      "user_agent": "TextField",
+      "user_id": "auth_user"
+    }
+  },
+  "roles": {
+    "AGENT_OPERATOR": [
+      "agents.create",
+      "whatsapp.connect"
+    ],
+    "AGENT_SUPERVISOR": [
+      "users.read",
+      "agents.create"
+    ],
+    "MANAGER": [
+      "users.read",
+      "agents.create",
+      "crm.manage"
+    ],
+    "TENANT_ADMIN": [
+      "users.read",
+      "users.create",
+      "roles.assign",
+      "audit.read",
+      "tenants.read",
+      "members.manage",
+      "api_keys.manage"
+    ],
+    "TENANT_OWNER": [
+      "users.read",
+      "users.create",
+      "roles.assign",
+      "agents.create",
+      "whatsapp.connect",
+      "crm.manage",
+      "audit.read",
+      "auth.verify_token",
+      "sessions.validate",
+      "tenants.read",
+      "tenants.manage",
+      "members.manage",
+      "api_keys.manage",
+      "signing_keys.rotate",
+      "service_accounts.manage"
+    ],
+    "VENDEDOR": [
+      "users.read",
+      "crm.manage",
+      "whatsapp.connect"
+    ],
+    "VIEWER": [
+      "users.read"
+    ]
+  },
+  "routes": {
+    "DELETE /api/v1/contact/messages/dsar/": [
+      "product",
+      "landing",
+      "ContactMessageDsarView"
+    ],
+    "DELETE /api/v1/rbac/roles/{pk}/": [
+      "product",
+      "crm",
+      "TenantRoleViewSet"
+    ],
+    "DELETE /api/v1/security/api-keys/{pk}/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "DELETE /api/v1/security/service-accounts/{pk}/": [
+      "identity",
+      "admin",
+      "ServiceAccountViewSet"
+    ],
+    "DELETE /api/v1/tenants/{pk}/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "DELETE /api/v1/tenants/{pk}/members/{membership_id}/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "DELETE /api/v1/tenants/{pk}/whatsapp/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "GET /api/v1/audit/": [
+      "product",
+      "crm",
+      "AuditLogViewSet"
+    ],
+    "GET /api/v1/audit/{pk}/": [
+      "product",
+      "crm",
+      "AuditLogViewSet"
+    ],
+    "GET /api/v1/auth/jwks/": [
+      "identity",
+      "service",
+      "JwksView"
+    ],
+    "GET /api/v1/auth/me/": [
+      "mixed",
+      "crm",
+      "MeView"
+    ],
+    "GET /api/v1/auth/me/export/": [
+      "mixed",
+      "crm",
+      "MeExportView"
+    ],
+    "GET /api/v1/auth/options/": [
+      "identity",
+      "crm",
+      "AuthOptionsView"
+    ],
+    "GET /api/v1/contact/csrf/": [
+      "product",
+      "landing",
+      "ContactCsrfView"
+    ],
+    "GET /api/v1/contact/messages/dsar/": [
+      "product",
+      "landing",
+      "ContactMessageDsarView"
+    ],
+    "GET /api/v1/rbac/permissions/": [
+      "product",
+      "crm",
+      "PermissionViewSet"
+    ],
+    "GET /api/v1/rbac/permissions/{pk}/": [
+      "product",
+      "crm",
+      "PermissionViewSet"
+    ],
+    "GET /api/v1/rbac/roles/": [
+      "product",
+      "crm",
+      "TenantRoleViewSet"
+    ],
+    "GET /api/v1/rbac/roles/{pk}/": [
+      "product",
+      "crm",
+      "TenantRoleViewSet"
+    ],
+    "GET /api/v1/security/api-keys/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "GET /api/v1/security/api-keys/{pk}/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "GET /api/v1/security/service-accounts/": [
+      "identity",
+      "admin",
+      "ServiceAccountViewSet"
+    ],
+    "GET /api/v1/security/service-accounts/{pk}/": [
+      "identity",
+      "admin",
+      "ServiceAccountViewSet"
+    ],
+    "GET /api/v1/security/signing-keys/": [
+      "identity",
+      "admin",
+      "SigningKeyViewSet"
+    ],
+    "GET /api/v1/security/signing-keys/{pk}/": [
+      "identity",
+      "admin",
+      "SigningKeyViewSet"
+    ],
+    "GET /api/v1/sessions/": [
+      "identity",
+      "crm",
+      "UserSessionViewSet"
+    ],
+    "GET /api/v1/sessions/status/": [
+      "identity",
+      "crm",
+      "UserSessionViewSet"
+    ],
+    "GET /api/v1/sessions/{pk}/": [
+      "identity",
+      "crm",
+      "UserSessionViewSet"
+    ],
+    "GET /api/v1/tenants/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "GET /api/v1/tenants/invitations/preview/": [
+      "product",
+      "crm",
+      "InvitationPreviewView"
+    ],
+    "GET /api/v1/tenants/privacy-profile/{slug}/": [
+      "product",
+      "crm",
+      "PublicTenantPrivacyProfileView"
+    ],
+    "GET /api/v1/tenants/{pk}/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "GET /api/v1/tenants/{pk}/invitations/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "GET /api/v1/tenants/{pk}/members/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "GET /api/v1/tenants/{pk}/runtime/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "GET /api/v1/tenants/{pk}/whatsapp/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "PATCH /api/v1/auth/profile/": [
+      "mixed",
+      "crm",
+      "ProfileView"
+    ],
+    "PATCH /api/v1/rbac/roles/{pk}/": [
+      "product",
+      "crm",
+      "TenantRoleViewSet"
+    ],
+    "PATCH /api/v1/security/api-keys/{pk}/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "PATCH /api/v1/security/service-accounts/{pk}/": [
+      "identity",
+      "admin",
+      "ServiceAccountViewSet"
+    ],
+    "PATCH /api/v1/tenants/{pk}/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "PATCH /api/v1/tenants/{pk}/members/{membership_id}/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/auth/client-credentials/": [
+      "identity",
+      "service",
+      "ClientCredentialsView"
+    ],
+    "POST /api/v1/auth/email/confirm/": [
+      "identity",
+      "crm",
+      "EmailConfirmView"
+    ],
+    "POST /api/v1/auth/email/resend/": [
+      "identity",
+      "crm",
+      "EmailResendView"
+    ],
+    "POST /api/v1/auth/google/": [
+      "identity",
+      "crm",
+      "GoogleLoginView"
+    ],
+    "POST /api/v1/auth/introspect/": [
+      "identity",
+      "service",
+      "TokenIntrospectionView"
+    ],
+    "POST /api/v1/auth/login/": [
+      "identity",
+      "crm",
+      "LoginView"
+    ],
+    "POST /api/v1/auth/logout-all/": [
+      "identity",
+      "crm",
+      "LogoutAllView"
+    ],
+    "POST /api/v1/auth/logout/": [
+      "identity",
+      "crm",
+      "LogoutView"
+    ],
+    "POST /api/v1/auth/me/erase/": [
+      "mixed",
+      "crm",
+      "MeEraseView"
+    ],
+    "POST /api/v1/auth/mfa/confirm/": [
+      "identity",
+      "crm",
+      "MfaConfirmView"
+    ],
+    "POST /api/v1/auth/mfa/setup/": [
+      "identity",
+      "crm",
+      "MfaSetupView"
+    ],
+    "POST /api/v1/auth/mfa/verify/": [
+      "identity",
+      "crm",
+      "MfaVerifyView"
+    ],
+    "POST /api/v1/auth/password/change/": [
+      "identity",
+      "crm",
+      "ChangePasswordView"
+    ],
+    "POST /api/v1/auth/password/forgot/": [
+      "identity",
+      "crm",
+      "ForgotPasswordView"
+    ],
+    "POST /api/v1/auth/password/initial-set/": [
+      "identity",
+      "crm",
+      "InitialPasswordView"
+    ],
+    "POST /api/v1/auth/password/reset/": [
+      "identity",
+      "crm",
+      "ResetPasswordView"
+    ],
+    "POST /api/v1/auth/profile/avatar/": [
+      "mixed",
+      "crm",
+      "ProfileAvatarView"
+    ],
+    "POST /api/v1/auth/refresh/": [
+      "identity",
+      "crm",
+      "TaggedTokenRefreshView"
+    ],
+    "POST /api/v1/auth/signup/": [
+      "identity",
+      "crm",
+      "SignupView"
+    ],
+    "POST /api/v1/auth/signup/complete/": [
+      "identity",
+      "crm",
+      "SignupCompleteView"
+    ],
+    "POST /api/v1/auth/verify/": [
+      "identity",
+      "crm",
+      "TaggedTokenVerifyView"
+    ],
+    "POST /api/v1/contact/messages/": [
+      "product",
+      "landing",
+      "ContactMessageView"
+    ],
+    "POST /api/v1/rbac/membership-roles/assign/": [
+      "product",
+      "crm",
+      "MembershipRoleViewSet"
+    ],
+    "POST /api/v1/rbac/roles/": [
+      "product",
+      "crm",
+      "TenantRoleViewSet"
+    ],
+    "POST /api/v1/rbac/roles/{pk}/permissions/": [
+      "product",
+      "crm",
+      "TenantRoleViewSet"
+    ],
+    "POST /api/v1/security/api-keys/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "POST /api/v1/security/api-keys/{pk}/revoke/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "POST /api/v1/security/api-keys/{pk}/rotate/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "POST /api/v1/security/service-accounts/": [
+      "identity",
+      "admin",
+      "ServiceAccountViewSet"
+    ],
+    "POST /api/v1/security/signing-keys/rotate/": [
+      "identity",
+      "admin",
+      "SigningKeyViewSet"
+    ],
+    "POST /api/v1/sessions/{pk}/revoke/": [
+      "identity",
+      "crm",
+      "UserSessionViewSet"
+    ],
+    "POST /api/v1/tenants/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/invitations/accept/": [
+      "product",
+      "crm",
+      "AcceptInvitationView"
+    ],
+    "POST /api/v1/tenants/invitations/reject/": [
+      "product",
+      "crm",
+      "RejectInvitationView"
+    ],
+    "POST /api/v1/tenants/onboarding/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/activate/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/invitations/{invitation_id}/revoke/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/invite/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/logo/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/members/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/runtime/provision/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/runtime/rotate-ingest-key/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/subscription/activate/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/suspend/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "POST /api/v1/tenants/{pk}/whatsapp/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ],
+    "PUT /api/v1/rbac/roles/{pk}/": [
+      "product",
+      "crm",
+      "TenantRoleViewSet"
+    ],
+    "PUT /api/v1/security/api-keys/{pk}/": [
+      "identity",
+      "admin",
+      "APIKeyViewSet"
+    ],
+    "PUT /api/v1/security/service-accounts/{pk}/": [
+      "identity",
+      "admin",
+      "ServiceAccountViewSet"
+    ],
+    "PUT /api/v1/tenants/{pk}/": [
+      "product",
+      "crm",
+      "TenantViewSet"
+    ]
+  },
+  "schema_sha256": {
+    "posix": "a69dca32383e4e02eb89d0a643a5c7e3b7ee1eaf8542a4aa1de9177e2a040460",
+    "windows": "79886afa715ec9b6a5530246b6ea5b2614c4ad81b798744e918d957e0877a05e"
+  }
+}

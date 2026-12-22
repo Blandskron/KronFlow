@@ -679,3 +679,31 @@ def seed_demo_tenant_data(
             "privacy_requests": 1,
         },
     }
+
+
+def seed_demo_workspace(db, tenant):
+    from app.schemas.context import ContextDocumentCreate
+    from app.services.context_service import create_context_document, list_context_documents
+
+    if not list_context_documents(db, tenant):
+        guide_text = (
+            "BLANDSKRON ofrece una demostración de KronFlow para gestionar consultas por WhatsApp y canales digitales. "
+            "El asistente explica cómo conectar WhatsApp, cargar productos y consultar conversaciones. "
+            "El catálogo, los precios y la disponibilidad se deben confirmar con el equipo. "
+            "Si un cliente pide una cotización, toma nota del producto o servicio que busca y deriva la consulta."
+        )
+        catalog_text = (
+            "Planes de referencia KronFlow (demo): Starter (hasta 5 ejecutivos, WhatsApp + CRM + RAG), "
+            "Pro (hasta 25 ejecutivos, multi-agente, workflows DAG y campañas email) y Enterprise "
+            "(esquema dedicado, Tool Hub + MCP bidireccional, integraciones comercio/voz y soporte SLA). "
+            "Horario de atención comercial demo: lunes a viernes de 09:00 a 18:30 hora Chile."
+        )
+        for title, filename, text in (
+            ("Guía del agente demo de BLANDSKRON", "agente-demo-blandskron.txt", guide_text),
+            ("Catálogo y planes de referencia KronFlow", "catalogo-servicios-kronflow.md", catalog_text),
+        ):
+            create_context_document(db, tenant, ContextDocumentCreate(
+                tenant_id=str(tenant.auth_tenant_id), title=title, filename=filename, raw_text=text,
+                chunks=[{"chunk_index": 0, "content": text, "token_count": len(text.split())}],
+            ))
+    return seed_demo_tenant_data(db, tenant)

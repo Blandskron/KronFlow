@@ -3,3 +3,6 @@ services:
     environment:
       KRONFLOW_BOOTSTRAP_ADMIN: "True"
       KRONFLOW_DEMO_CONTEXT: "true"
+  operational:
+    environment:
+      TENANT_LIFECYCLE_DEMO: "true"

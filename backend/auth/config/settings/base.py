@@ -64,6 +64,7 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "apps.shared.middleware.CorrelationIdMiddleware",
     "apps.shared.middleware.ApiContractMiddleware",
+    "apps.tenants.admin_facade.AdminFacade",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -252,6 +253,15 @@ ACCOUNT_EMAIL_VERIFICATION = "none"
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 OPERATIONAL_SERVICE_URL = env("OPERATIONAL_SERVICE_URL", default="http://localhost:8001")
+TENANT_LIFECYCLE_PURGE_TOKEN = env("TENANT_LIFECYCLE_PURGE_TOKEN", default="")
+PRODUCT_MEDIA_ORIGIN = env("PRODUCT_MEDIA_ORIGIN", default="http://localhost:8000")
+PRODUCT_PRIVACY_MODE = env("PRODUCT_PRIVACY_MODE", default="auth")
+PRODUCT_PRIVACY_TOKEN = env("PRODUCT_PRIVACY_TOKEN", default="")
+CONTACT_MODE = env("CONTACT_MODE", default="auth")
+CONTACT_INTERNAL_TOKEN = env("CONTACT_INTERNAL_TOKEN", default="")
+TENANT_LIFECYCLE_ENABLED = env.bool("TENANT_LIFECYCLE_ENABLED", default=False)
+ADMIN_PILOT_URL = env("ADMIN_PILOT_URL", default="")
+ADMIN_PILOT_INTERNAL_TOKEN = env("ADMIN_PILOT_INTERNAL_TOKEN", default="")
 OPERATIONAL_INTERNAL_TOKEN = env("OPERATIONAL_INTERNAL_TOKEN", default="change-me-local-internal-token")
 if not DEBUG and OPERATIONAL_INTERNAL_TOKEN == "change-me-local-internal-token":
     raise ImproperlyConfigured("OPERATIONAL_INTERNAL_TOKEN must be set when DJANGO_DEBUG=False.")

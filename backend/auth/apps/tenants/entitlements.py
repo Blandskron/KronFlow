@@ -30,6 +30,13 @@ def entitlements_for_tenant(tenant):
 def subscription_summary(tenant):
     if not tenant:
         return None
+    from .admin_facade import access_context
+
+    context = access_context.get()
+    if context is not None and str(tenant.pk) in context["plans"]:
+        plan = context["plans"][str(tenant.pk)]
+        if tenant.plan == plan["plan"] and tenant.subscription_status == plan["status"]:
+            return plan
     return {
         "plan": tenant.plan,
         "status": tenant.subscription_status,

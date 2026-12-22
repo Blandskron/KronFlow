@@ -9,6 +9,10 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    product_privacy_token: str = ""
+    contact_mode: str = "auth"
+    contact_notify_to: str = ""
+    contact_internal_token: str = ""
     app_name: str = "KronFlow Operational Service"
     environment: str = "local"
     debug: bool = True
@@ -38,6 +42,7 @@ class Settings(BaseSettings):
     redis_url: str = ""
     # Redis where auth writes JWT revocation markers (PRV-007). Empty: use redis_url.
     jwt_revocation_redis_url: str = ""
+    jwt_revocation_required: bool = False
     app_encryption_keys: str = ""
     app_blind_index_key: str = ""
     attachment_storage_dir: str = ""
@@ -47,6 +52,10 @@ class Settings(BaseSettings):
     mail_internal_api_key: str = ""
     mail_sender_key: str = "kronflow"
     baileys_service_url: str = ""
+    tenant_lifecycle_purge_token: str = ""
+    tenant_lifecycle_enabled: bool = False
+    tenant_lifecycle_paused: bool = False
+    tenant_lifecycle_demo: bool = False
     worker_poll_interval_seconds: float = 2.0
     worker_batch_size: int = 20
     worker_lease_seconds: int = 120

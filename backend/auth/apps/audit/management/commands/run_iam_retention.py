@@ -26,8 +26,18 @@ def execute_iam_retention(
     audit_cutoff = current - timedelta(days=audit_email_days)
     session_cutoff = current - timedelta(days=session_days)
 
-    deleted_contacts, _ = ContactMessage.objects.filter(created_at__lt=contact_cutoff).delete()
+    if settings.CONTACT_MODE == "auth":
+        deleted_contacts, _ = ContactMessage.objects.filter(created_at__lt=contact_cutoff).delete()
+    elif settings.CONTACT_MODE == "product":
+        from apps.contact.product import remote
+        deleted_contacts = remote("retain", before=contact_cutoff.isoformat())["deleted"]
+    else:
+        deleted_contacts = 0
 
+    if settings.PRODUCT_PRIVACY_MODE == "product":
+        from apps.accounts import product_privacy as privacy
+        privacy.remote("retain")
+        privacy.expired(AuditLog.objects.all()).delete()
     redacted_audit_emails = 0
     for log in AuditLog.objects.filter(event=AuditLog.Event.LOGIN_FAILED, created_at__lt=audit_cutoff):
         meta = dict(log.metadata or {})
@@ -53,7 +63,9 @@ def execute_iam_retention(
     sender = purge_transport or _call_operational_purge
     for tenant in due_tenants:
         try:
-            if sender(tenant.id):
+            if settings.TENANT_LIFECYCLE_ENABLED and not purge_transport:
+                purged_tenants += int(_purge_due(tenant.id, current))
+            elif sender(tenant.id):
                 tenant.delete()
                 purged_tenants += 1
         except Exception:
@@ -66,6 +78,43 @@ def execute_iam_retention(
         "purged_tenants": purged_tenants,
         "purge_errors": purge_errors,
     }
+
+
+def _purge_due(tenant_id, current):
+    from django.db import transaction
+    from apps.tenants import admin_facade as facade
+    from apps.tenants.admin_fence import armed
+    from apps.tenants.lifecycle import command
+
+    with transaction.atomic():
+        product = False
+        if settings.ADMIN_PILOT_URL:
+            facade.lock()
+            before = facade.snapshot()
+            state = facade.current(before)
+            product = state["mode"] == "product"
+            if state["mode"] not in {"auth", "product"} or (product and (
+                not armed() or not facade.matches(state, before)
+            )):
+                raise facade.Unavailable
+        tenant = Tenant.objects.select_for_update().filter(
+            pk=tenant_id, status=Tenant.Status.PENDING_PURGE, purge_after__lte=current,
+        ).first()
+        if not tenant:
+            return False
+        if not settings.TENANT_LIFECYCLE_PURGE_TOKEN or not tenant.pending_purge_at or tenant.pending_purge_at >= tenant.purge_after:
+            raise ValueError("Missing purge authorization or grace period")
+        deadline = tenant.purge_after.isoformat()
+        key = f"retention-{deadline}"
+        command(tenant_id, "suspend", key=key)
+        receipt = command(tenant_id, "purge", key=key, pending_purge_at=tenant.pending_purge_at.isoformat(),
+                          purge_after=deadline)
+        if receipt.get("purged") is not True or receipt.get("auth_tenant_id") != tenant_id:
+            raise ValueError("Missing purge receipt")
+        tenant.delete()
+        if product:
+            facade.prepare_changes(state, facade.snapshot())
+        return True
 
 
 def _call_operational_purge(tenant_id: int) -> bool:

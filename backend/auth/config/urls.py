@@ -4,7 +4,7 @@ from django.contrib import admin
 from django.conf import settings
 from django.conf.urls.static import static
 from django.db import connection
-from django.http import JsonResponse
+from django.http import HttpResponseNotFound, JsonResponse
 from django.urls import include, path, re_path
 from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
@@ -44,6 +44,8 @@ urlpatterns = [
     path("api/v1/sessions/", include("apps.sessions.urls")),
     path("api/v1/audit/", include("apps.audit.urls")),
     path("api/v1/security/", include("apps.security.urls")),
+    *([re_path(r"^media/profiles/", lambda request: HttpResponseNotFound())]
+      if settings.PRODUCT_PRIVACY_MODE != "auth" else []),
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
     re_path(r"^.*$", RedirectView.as_view(url="/api/docs/", permanent=False), name="api-docs-fallback"),
 ]

@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     jwt_legacy_issuers: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron-auth-service"])
     jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
     redis_url: str = ""
+    jwt_revocation_required: bool = False
     allow_insecure_tenant_header: bool = False
     max_upload_bytes: int = 5_242_880
     allowed_upload_extensions: Annotated[List[str], NoDecode] = Field(

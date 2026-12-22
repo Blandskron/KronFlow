@@ -1,3 +1,4 @@
+from django.views.decorators.cache import never_cache
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -9,6 +10,7 @@ from rest_framework.response import Response
 from apps.shared.network import client_ip
 from apps.shared.responses import ok
 
+from .product import product, remote, submit
 from .models import ContactMessage
 from .serializers import ContactMessageSerializer
 
@@ -33,6 +35,10 @@ class ContactMessageView(views.APIView):
     def post(self, request):
         serializer = ContactMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if product():
+            form = dict(serializer.validated_data, ip_address=client_ip(request),
+                        user_agent=request.META.get("HTTP_USER_AGENT", "")[:1000])
+            return ok(submit(request, form), status=status.HTTP_201_CREATED)
         message = serializer.save(
             ip_address=client_ip(request),
             user_agent=request.META.get("HTTP_USER_AGENT", "")[:1000],
@@ -40,6 +46,7 @@ class ContactMessageView(views.APIView):
         return ok({"id": message.id, "created_at": message.created_at}, status=status.HTTP_201_CREATED)
 
 
+@method_decorator(never_cache, name="dispatch")
 class ContactMessageDsarView(views.APIView):
     """Admin DSAR export & erasure for public landing contact messages by email (PRV-015)."""
 
@@ -53,6 +60,8 @@ class ContactMessageDsarView(views.APIView):
                 {"success": False, "code": "EMAIL_REQUIRED", "message": "Parametro email requerido."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if product():
+            return ok(remote("export", email=email))
         items = list(
             ContactMessage.objects.filter(email__iexact=email)
             .order_by("-created_at")
@@ -68,5 +77,7 @@ class ContactMessageDsarView(views.APIView):
                 {"success": False, "code": "EMAIL_REQUIRED", "message": "Parametro email requerido."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if product():
+            return ok(remote("erase", email=email))
         deleted, _ = ContactMessage.objects.filter(email__iexact=email).delete()
         return ok({"email": email, "deleted": deleted})

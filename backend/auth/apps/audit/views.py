@@ -1,6 +1,7 @@
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import viewsets
 
+from apps.accounts import product_privacy as privacy
 from apps.shared.permissions import HasTenantPermission
 
 from .models import AuditLog
@@ -20,4 +21,7 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
         tenant_id = getattr(self.request, "authorized_tenant_id", None)
         if tenant_id is None:
             return AuditLog.objects.none()
-        return AuditLog.objects.filter(tenant_id=tenant_id).order_by("-created_at")
+        logs = AuditLog.objects.filter(tenant_id=tenant_id)
+        if privacy.enabled():
+            logs = privacy.retained(logs)
+        return logs.order_by("-created_at")

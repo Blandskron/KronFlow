@@ -109,7 +109,7 @@ def is_token_revoked(claims: dict, *, client=None) -> bool:
     """
     conn = client if client is not None else _get_redis_client()
     if conn is None:
-        return False
+        return bool(settings.ADMIN_PILOT_URL)
     try:
         iat = float(claims.get("iat") or 0)
     except (TypeError, ValueError):
@@ -129,7 +129,7 @@ def is_token_revoked(claims: dict, *, client=None) -> bool:
         values = conn.mget([f"{KEY_PREFIX}{suffix}" for _, suffix in suffixes])
     except Exception:
         logger.warning("jwt_revocation_check outcome=redis_unavailable")
-        return False
+        return bool(settings.ADMIN_PILOT_URL)
     for (kind, _suffix), raw in zip(suffixes, values):
         if raw is None:
             continue

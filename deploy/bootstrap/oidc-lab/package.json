@@ -1,0 +1,9 @@
+{
+  "name": "kronflow-oidc-lab",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "openid-client": "6.9.1",
+    "playwright": "1.66.1"
+  }
+}

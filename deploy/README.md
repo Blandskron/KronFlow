@@ -77,3 +77,24 @@ En una exportación limpia y el entorno aislado del ensayo administrativo, ejecu
 4. Para restaurar, aislar primero el destino. Recuperar las bajas de Auth y el diario product_erasures desde una fuente posterior a la copia. Conservar identificadores y volver a aplicar las revocaciones de Auth antes de reabrir. Para revertir las lecturas ejecutar en paused `python manage.py privacy_cutover auth`, comprobar los archivos reconstruidos y las bajas, y solo entonces volver a auth. Si se perdió el diario o aparecen usuarios activos con bajas no levantar el servicio.
 
 El laboratorio de KronIAM usa su propio volumen iam-dev2-data. No reutilizar volúmenes de dev1. La imagen de desarrollo es independiente de PRODUCT_PRIVACY_MODE. Para comprobar el contrato tras la inicialización consultar `http://localhost:8090/.well-known/openid-configuration` y el jwks_uri anunciado. No configurar este issuer en las APIs del CRM.
+
+## Laboratorio OIDC de la tarea 21
+
+El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial fijada por digest en el [perfil de referencia](compose/kroniam-lab.yml). Desde la raíz del repositorio, con Docker activo y sin levantar el stack de KronFlow, ejecutar lo siguiente.
+
+```sh
+docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+python deploy/bootstrap/oidc-lab/run.py
+```
+
+Con `local` se ejecuta solo la prueba de loopback. Con `tls` se ejecutan el escenario HTTPS y una segunda conexión de cliente independiente. Los dos manifiestos [KronFlow](bootstrap/oidc-lab/kronflow.toml) y [Agent](bootstrap/oidc-lab/agent.toml) declaran recursos distintos, un cliente web confidencial y dos clientes de introspección. Cada registro se repite en una instancia nueva. La CLI genera secretos separados en tmpfs. Solo el proceso servidor del cliente los recibe por entrada estándar. El navegador usa un formulario de acceso de laboratorio y el callback de loopback escucha únicamente en 127.0.0.1.
+
+- Local usa `http://localhost:8000` en una red compartida exclusivamente por los contenedores del ensayo. El puerto no se publica en el host.
+- TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia manual de 8090.
+- Solo el ejecutor de las instancias efímeras ordena rotaciones. Primero comprueba el solapamiento. Para verificar un cambio de firma en la misma ejecución usa el procedimiento de reemplazo inmediato en esa misma instancia desechable y vuelve a descubrir las claves. No ejecutar el procedimiento de emergencia en una instancia compartida.
+
+### Consumidor remoto independiente
+
+`python deploy/bootstrap/oidc-lab/run.py remote` inicia exclusivamente el cliente contra un proveedor de ensayo ya preparado. Pasar por stdin desde un gestor de secretos un objeto JSON con `issuer` HTTPS sin barra final, `resource`, `callback`, `logout`, `email`, `password` sintéticos y `clients` con tres objetos `browser`, `operational` y `agent`, cada uno con `id` y `secret`. Configurar las URL de los manifiestos, certificados de confianza pública y un usuario de prueba que pueda consentir. No colocar el JSON en el repositorio, los argumentos ni los logs. Este modo no administra el proveedor ni cambia sus claves. No usar credenciales de clientes de producción.
+
+Para revertir, detener el ensayo. En una terminación normal el ejecutor retira los contenedores y la red que creó. Los datos se descartan con tmpfs. Ante interrupción revisar los recursos del proyecto con prefijo kf21 y retirar únicamente los del ensayo. En modo remoto retirar los tres clientes y el usuario sintético en el proveedor de ensayo. La imagen del cliente puede eliminarse cuando se deje de utilizar. Los contratos de Auth y la configuración de confianza del CRM permanecen intactos.

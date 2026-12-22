@@ -11,6 +11,7 @@ Desde la raíz de esa exportación, con Python 3.12 y las dependencias de Auth, 
 El perfil [kroniam-lab](compose/kroniam-lab.yml) es independiente del stack. En PowerShell, con el puerto 8090 libre y desde una exportación sin configuración privada, ejecutar
 
 ```powershell
+docker pull blandskron/kroniam:0.5.0.dev2
 $project = "kfiam-" + [guid]::NewGuid().ToString("N")
 $lab = @("-f", "deploy/compose/kroniam-lab.yml", "--profile", "kroniam-lab", "-p", $project)
 docker compose @lab config --quiet
@@ -23,7 +24,7 @@ foreach ($probe in "live","ready") {
 }
 ```
 
-Usar una contraseña sintética interactiva. Seguir la [guía de copia y restauración de dev1](https://github.com/Blandskron/KronIAM/blob/f597ed6/docs/guias/copia.md) con el servicio anterior, contraseña de copia independiente, volumen destino nuevo y la misma imagen por digest. Detener el origen antes de iniciar el destino. Comparar ID de instancia, disponibilidad y rechazo de segunda inicialización. Para revertir, detener el destino y ejecutar `docker compose @lab down`. Se conserva el volumen original para recuperación. No vincular este servicio con usuarios ni clientes reales.
+Usar una contraseña sintética interactiva. Seguir la [guía de copia y restauración de dev2](https://github.com/Blandskron/KronIAM/blob/809e197b176a1c383aded2004f37e571d493ba46/docs/guias/copia.md) con el servicio anterior, contraseña de copia independiente, volumen destino nuevo y la misma imagen por digest. Detener el origen antes de iniciar el destino. Comparar ID de instancia, disponibilidad y rechazo de segunda inicialización. Para revertir, detener el destino y ejecutar `docker compose @lab down`. Se conserva el volumen original para recuperación. No vincular este servicio con usuarios ni clientes reales.
 
 ## Ensayo de corte administrativo
 
@@ -65,3 +66,14 @@ Piloto de la tarea 14 para un máximo de 500 mensajes y dentro de los límites H
 4. Para revertir, drenar, pausar y ejecutar `python manage.py contact_cutover auth`. Se restaura el conjunto vigente, se ajusta la secuencia y se confirma la copia antes de limpiar Operational. Reiniciar en auth y reconstruir la landing con CONTACT_API_BASE_URL apuntando al origen anterior. No restaurar una copia anterior a una baja ni repetir solicitudes en tránsito.
 
 Ejecutar `python -B deploy/bootstrap/admin_cutover_smoke.py --contact` en el mismo laboratorio aislado de la tarea 13. El script crea registros sintéticos, comprueba el corte por HTTP y revierte con el estado posterior a las bajas.
+
+## Piloto de privacidad de producto
+
+En una exportación limpia y el entorno aislado del ensayo administrativo, ejecutar `python -B deploy/bootstrap/admin_cutover_smoke.py --privacy`. Requiere las dependencias de ambos servicios, PostgreSQL 17, Redis y un contenedor sin red externa. El ensayo separa las bases de identidad, administración y producto. Usa almacenamiento temporal de medios y no necesita KronIAM.
+
+1. Usar bases y medios descartables. Configurar PRODUCT_PRIVACY_TOKEN con el mismo secreto exclusivo en Auth y la API Operational mediante el gestor de secretos, distinto del token interno. Limitar las rutas internas a red privada y usar TLS fuera del host. Configurar PRODUCT_MEDIA_ORIGIN para reconstruir enlaces al revertir.
+2. Mantener PRODUCT_PRIVACY_MODE=auth por defecto. Para ensayar detener entradas, escritores, administración y retención. Bloquear la publicación directa de /media/profiles/ en el servidor de medios durante el piloto. Guardar por separado las bajas confirmadas y copias coherentes de datos y archivos. Reiniciar la fachada en paused. Esta bandera no sustituye el drenaje de procesos.
+3. En Auth ejecutar `python manage.py privacy_cutover product`. Verificar conteo, huellas y paridad. Ante errores mantener la pausa y conciliar. Solo tras verificar, reiniciar en product. Probar exportación propia, permisos de equipo, avatar y auditoría cruzada. La copia local se mantiene para compatibilidad durante la transición.
+4. Para restaurar, aislar primero el destino. Recuperar las bajas de Auth y el diario product_erasures desde una fuente posterior a la copia. Conservar identificadores y volver a aplicar las revocaciones de Auth antes de reabrir. Para revertir las lecturas ejecutar en paused `python manage.py privacy_cutover auth`, comprobar los archivos reconstruidos y las bajas, y solo entonces volver a auth. Si se perdió el diario o aparecen usuarios activos con bajas no levantar el servicio.
+
+El laboratorio de KronIAM usa su propio volumen iam-dev2-data. No reutilizar volúmenes de dev1. La imagen de desarrollo es independiente de PRODUCT_PRIVACY_MODE. Para comprobar el contrato tras la inicialización consultar `http://localhost:8090/.well-known/openid-configuration` y el jwks_uri anunciado. No configurar este issuer en las APIs del CRM.

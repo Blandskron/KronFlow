@@ -124,6 +124,8 @@ class ApiContractMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
+        if request.path.startswith(("/api/v1/auth/me/", "/api/v1/auth/profile/", "/api/v1/audit/", "/api/v1/tenants/")):
+            response["Cache-Control"] = "no-store"
         if not request.path.startswith("/api/v1/"):
             return response
         content_type = response.get("Content-Type", "")
@@ -146,7 +148,7 @@ class ApiContractMiddleware:
             wrapped = _legacy_error_to_contract(payload, status_code, request)
 
         new_response = JsonResponse(wrapped, status=status_code)
-        for header in ("X-Request-ID", "X-Correlation-ID"):
+        for header in ("X-Request-ID", "X-Correlation-ID", "Cache-Control"):
             if response.get(header):
                 new_response[header] = response[header]
         if response.cookies:

@@ -305,7 +305,7 @@ class TenantViewSet(viewsets.ModelViewSet):
         tenant = self.get_object()
         if request.method == "GET":
             memberships = tenant.memberships.select_related("user", "user__profile").prefetch_related("membership_roles__role")
-            return ok(TenantMembershipSerializer(memberships, many=True).data)
+            return ok(TenantMembershipSerializer(memberships, many=True, context={"authorized_tenant_id": getattr(request, "authorized_tenant_id", None)}).data)
         user = request.user
         membership, _ = TenantMembership.objects.get_or_create(user=user, tenant=tenant, defaults={"status": TenantMembership.Status.ACTIVE, "joined_at": timezone.now()})
         audit(AuditLog.Event.MEMBER_CHANGED, request=request, tenant=tenant, action="member_added")

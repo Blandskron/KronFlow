@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    product_privacy_token: str = ""
     contact_mode: str = "auth"
     contact_notify_to: str = ""
     contact_internal_token: str = ""

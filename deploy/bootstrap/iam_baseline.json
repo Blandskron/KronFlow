@@ -19,6 +19,7 @@
     "bootstrap_local_workspace",
     "contact_cutover",
     "ensure_superuser",
+    "privacy_cutover",
     "provision_open_workspaces",
     "run_iam_retention",
     "seed_iam",

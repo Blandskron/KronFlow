@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.ingest.whatsapp import router as whatsapp_ingest_router
 from app.api.internal.context import router as internal_context_router
 from app.api.internal.migrations import router as internal_migrations_router
+from app.api.internal.product_privacy import router as privacy_router
 from app.api.internal.landing import router as landing_router
 from app.api.internal.tenants import router as internal_tenants_router
 from app.api.v1.agents import router as agents_router
@@ -73,6 +74,7 @@ app.add_middleware(
 # Outermost, so embedded widgets get their own credential-less CORS before the dashboard allowlist.
 app.add_middleware(PublicWebchatCorsMiddleware)
 
+app.include_router(privacy_router)
 app.include_router(landing_router)
 app.include_router(internal_tenants_router)
 app.include_router(internal_migrations_router)

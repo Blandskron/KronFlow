@@ -151,6 +151,20 @@ class TenantMembershipSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["joined_at", "revoked_at", "created_at", "updated_at"]
 
+    def to_representation(self, instance):
+        from django.conf import settings
+        result = super().to_representation(instance)
+        if settings.PRODUCT_PRIVACY_MODE != "auth":
+            result["avatar_url"] = ""
+            if (settings.PRODUCT_PRIVACY_MODE == "product" and instance.status == "active"
+                    and self.context.get("authorized_tenant_id") == instance.tenant_id):
+                from apps.accounts.product_privacy import read
+                item = read(instance.user.profile)
+                result["display_name"] = item["display_name"]
+                if item["avatar"]:
+                    result["avatar_url"] = "data:image/webp;base64," + item["avatar"]
+        return result
+
     def get_role_codes(self, obj):
         return list(obj.membership_roles.select_related("role").values_list("role__code", flat=True))
 

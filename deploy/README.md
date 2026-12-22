@@ -2,6 +2,35 @@
 
 El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail` y `baileys`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
 
+## Ensayo de fase 0 de KronIAM
+
+Usar una exportación limpia de Git y un proyecto Docker nuevo para cada ensayo. No copiar archivos locales privados. [Inventario y criterios](../ARCHITECTURE.md#roadmap-de-migración-a-kroniam).
+
+Desde la raíz de esa exportación, con Python 3.12 y las dependencias de Auth, ejecutar `python deploy/bootstrap/iam_baseline.py`. El ensayo compara [la referencia](bootstrap/iam_baseline.json) con las rutas DRF, el hash del esquema y los modelos cargados. Usa SQLite en memoria y claves de prueba temporales. Solo usar `--record` para una actualización deliberada tras revisar cambios de contrato y versiones de dependencias. Ejecutar además `python -m unittest discover -s tests -p test_operational_restore.py -v` en backend/operational con las dependencias de desarrollo y KRONFLOW_TEST_POSTGRES_BIN apuntando al directorio de binarios de PostgreSQL, como usuario sin privilegios.
+
+El perfil [kroniam-lab](compose/kroniam-lab.yml) es independiente del stack. En PowerShell, con el puerto 8090 libre y desde una exportación sin configuración privada, ejecutar
+
+```powershell
+$project = "kfiam-" + [guid]::NewGuid().ToString("N")
+$lab = @("-f", "deploy/compose/kroniam-lab.yml", "--profile", "kroniam-lab", "-p", $project)
+docker compose @lab config --quiet
+docker compose @lab up --wait
+docker compose @lab exec kroniam kroniam create_owner --email owner@example.com
+docker compose @lab restart kroniam
+docker compose @lab up --wait
+foreach ($probe in "live","ready") {
+    (Invoke-WebRequest "http://127.0.0.1:8090/health/$probe").StatusCode
+}
+```
+
+Usar una contraseña sintética interactiva. Seguir la [guía de copia y restauración de dev1](https://github.com/Blandskron/KronIAM/blob/f597ed6/docs/guias/copia.md) con el servicio anterior, contraseña de copia independiente, volumen destino nuevo y la misma imagen por digest. Detener el origen antes de iniciar el destino. Comparar ID de instancia, disponibilidad y rechazo de segunda inicialización. Para revertir, detener el destino y ejecutar `docker compose @lab down`. Se conserva el volumen original para recuperación. No vincular este servicio con usuarios ni clientes reales.
+
+## Ensayo de corte administrativo
+
+Ejecutar [admin_cutover_smoke.py](bootstrap/admin_cutover_smoke.py) desde una exportación limpia de Git en un contenedor descartable sin acceso a red externa. La imagen local de pruebas debe incluir Python 3.12, las dependencias de Auth y Operational, redis-server y los binarios PostgreSQL en PATH. Ejecutar con un usuario sin privilegios, `--init --rm --network none --tmpfs /tmp:rw,mode=1777` y la exportación montada en solo lectura en /repo. Desde /repo ejecutar `python -B deploy/bootstrap/admin_cutover_smoke.py` con aserciones activas. No montar configuración, datos ni claves reales.
+
+El script crea dos clústeres PostgreSQL independientes, un Redis local, claves temporales y un proceso privado de Operational. Comprueba el flujo DRF, la pérdida de una respuesta después de preparar la escritura, el delta inverso y la retirada de las barreras. Simula el envío de la invitación y la provisión de runtime al activar un plan. No cambia los stacks estándar ni demo. [Secuencia del piloto](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12).
+
 ## Módulos Compose
 
 - `compose/bootstrap.yml`: servicio `init` que genera y preserva credenciales por volumen (`/bootstrap/*`).

@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     redis_url: str = ""
     # Redis where auth writes JWT revocation markers (PRV-007). Empty: use redis_url.
     jwt_revocation_redis_url: str = ""
+    jwt_revocation_required: bool = False
     app_encryption_keys: str = ""
     app_blind_index_key: str = ""
     attachment_storage_dir: str = ""

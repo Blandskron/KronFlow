@@ -2,6 +2,31 @@
 
 Microservicio FastAPI de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) que mantiene datos operacionales aislados en un schema PostgreSQL 18 por tenant (`tenant_schema_v22`, migraciones repetibles `v3–v22`). Expone lectura/escritura para el CRM, bandeja HITL, pipeline comercial, plataforma multi-agente, workflows DAG, Tool Hub/MCP, webchat, comercio/voz, campañas y privacidad ARCOP-B, ingesta omnicanal durable y endpoints internos de aprovisionamiento, migración y contexto RAG.
 
+## Ensayo administrativo de migración (tarea 11)
+
+El [importador](scripts/import_admin_v1.py) trabaja fuera de la aplicación. Sus [nueve tablas](app/services/admin_snapshot.py) usan metadatos SQLAlchemy separados de Base y de los schemas tenant. No se crean al arrancar, no aparecen en OpenAPI y ninguna ruta las consulta. Auth conserva la identidad y todas las decisiones actuales de acceso. El ID original del usuario identifica al actor. La pareja única `(kronflow-auth, str(user_id))` identifica su procedencia en v1, sin inferir cuentas por correo ni emitir tokens.
+
+1. **Origen aislado.** En una exportación limpia del repositorio con Django configurado únicamente contra una copia sintética autorizada, ejecutar desde la raíz con el entorno Python de Auth y el directorio backend/auth en PYTHONPATH. Usar un directorio privado cifrado fuera de Git y un nombre nuevo. El [adaptador](../../deploy/bootstrap/export_admin_v1.py) solo consulta campos permitidos, en una transacción de lectura repetible en PostgreSQL.
+
+   ```sh
+   PYTHONPATH=backend/auth DJANGO_SETTINGS_MODULE=config.settings.base python -c "import django; django.setup(); from deploy.bootstrap.export_admin_v1 import export_admin; export_admin('/transfer/admin-v1.json')"
+   ```
+
+2. **Transferencia controlada.** El JSON `kronflow-admin/v1` contiene PII administrativa. Restringir acceso, autenticar el canal y verificar su integridad antes de cargar. La huella local solo detecta cambios entre reintentos. El archivo incluye actors, tenants, memberships, invitations, permissions, roles, role_permissions y membership_roles. Se conservan estados, IDs, referencias y fechas ISO con zona. Las invitaciones conservan metadatos sin hash ni capacidad de canje. No viajan sesiones, contraseñas, factores, claves, tokens, schemas ni datos CRM. El proceso carga todo el archivo en memoria.
+3. **Validación en destino.** Desde backend/operational ejecutar `python -m scripts.import_admin_v1 /transfer/admin-v1.json`. Por defecto valida y ensaya en SQLite en memoria sin leer la URL operativa. Rechaza versiones, campos o tipos inesperados, duplicados, referencias ausentes y cruces de tenant. Inactivos y revocados permanecen registrados para conciliación.
+4. **Ensayo persistente opcional.** Solo para una BD PostgreSQL vacía y exclusiva de preparación de Operational, inyectar ADMIN_STAGING_DATABASE_URL por el gestor de secretos con controlador postgresql+psycopg y nombre de BD con prefijo `kf_admin_stage_`. Usar un rol limitado a ese destino, sin permisos en Auth ni en el CRM. Añadir `--apply` al comando anterior. Ejecutar un solo proceso por destino. Comparar su informe de recuentos por tenant en dos ejecuciones.
+5. **Reanudación y reversión.** El manifiesto y los datos globales se confirman juntos. Cada tenant se confirma íntegro. Reintentar con los mismos bytes verifica las filas ya escritas y completa solo los tenants pendientes. Si cambia el origen o diverge el destino, detener el proceso y preparar otra base. Para revertir, detener el comando, retirar el acceso de preparación y aislar esa base. No modificar Auth ni restaurar datos sobre el CRM. Aplicar la política de retención al archivo y la copia.
+
+Prueba focalizada desde backend/operational con `python -m unittest discover -s tests -p test_admin_snapshot.py -v`. Configurar KRONFLOW_TEST_POSTGRES_BIN como en CI para incluir el ensayo PostgreSQL descartable.
+
+## Escritor administrativo aislado
+
+Para la tarea 12, iniciar desde backend/operational `python -m uvicorn app.admin_pilot:app --host 127.0.0.1 --port 18091` en una red de laboratorio, con la base exclusiva ya importada mediante ADMIN_STAGING_DATABASE_URL y un ADMIN_PILOT_INTERNAL_TOKEN dedicado distinto de los demás secretos. No publicar el puerto. Este proceso se ejecuta separado de la API del CRM. No carga claves de firma ni abre conexión a la base de Auth.
+
+Los POST privados `/internal/admin/v1/{action}` exigen X-Internal-Token. `status` devuelve revisión, estado, huella y decisiones por membresía y tenant. El [escritor](app/services/admin_writer.py) bloquea el manifiesto, verifica la revisión y usa la tabla admin_writer para coordinar freeze, sync, activate, rollback y cancel. La función de permisos intersecta los permisos de los roles con los derechos de suscripción. Un actor inactivo o una membresía inactiva no reciben permisos. Se comprueban referencias, propietario activo, aislamiento y estados terminales de invitaciones.
+
+En product, `prepare` valida la propuesta de la fachada y aplica las diferencias por ID en una transacción. El siguiente acceso serializado ejecuta `settle` si hay una respuesta pendiente. Si la copia de Django coincide con el estado aceptado, confirma la revisión. Si coincide con la huella previa, compensa el cambio interrumpido. Cualquier tercer estado bloquea el avance. No hay atomicidad distribuida con correo, Redis ni provisión de runtime. Ver [secuencia de corte y regreso](../auth/README.md#piloto-administrativo-de-la-tarea-12).
+
 ## Capacidades reales
 
 - Provisiona schemas `tenant_<slug>` con aislamiento estricto y registra su runtime en tablas públicas.

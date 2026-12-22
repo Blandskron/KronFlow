@@ -66,7 +66,25 @@ def seed_roles_for_tenant(tenant):
 def roles_for_membership(membership):
     if not membership:
         return []
+    decision = product_decision(membership)
+    if decision is not None:
+        return decision["roles"]
     return list(membership.membership_roles.filter(role__tenant_id=membership.tenant_id).values_list("role__code", flat=True))
+
+
+def product_decision(membership):
+    from apps.tenants.admin_facade import access_context
+
+    context = access_context.get()
+    if context is None:
+        return None
+    decision = context["members"].get(str(membership.pk))
+    if decision is None:
+        # Newly created during onboarding. The response is released only after product validation.
+        return None
+    if decision["tenant_id"] != membership.tenant_id or decision["user_id"] != membership.user_id:
+        return {"roles": [], "permissions": []}
+    return decision
 
 
 def role_permissions_for_membership(membership):
@@ -83,6 +101,9 @@ def role_permissions_for_membership(membership):
 def permissions_for_membership(membership):
     if not membership:
         return []
+    decision = product_decision(membership)
+    if decision is not None:
+        return decision["permissions"]
     from apps.tenants.entitlements import entitlements_for_tenant
 
     role_permissions = set(role_permissions_for_membership(membership))

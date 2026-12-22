@@ -3,8 +3,10 @@ import json
 import os
 from typing import Annotated, List, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.core.external_identity import validate_settings
 
 
 class Settings(BaseSettings):
@@ -31,6 +33,16 @@ class Settings(BaseSettings):
     jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
     redis_url: str = ""
     jwt_revocation_required: bool = False
+    # KronIAM pilot. Disabled by default and not wired in Compose: Auth is the only authority.
+    external_identity_enabled: bool = False
+    external_identity_issuer: str = ""
+    external_identity_introspection_url: str = ""
+    external_identity_resource: str = ""
+    external_identity_client_id: str = ""
+    external_identity_client_secret: SecretStr = SecretStr("")
+    external_identity_context_url: str = ""
+    external_identity_context_token: SecretStr = SecretStr("")
+    external_identity_max_token_seconds: int = Field(default=600, gt=0, le=3600)
     allow_insecure_tenant_header: bool = False
     max_upload_bytes: int = 5_242_880
     allowed_upload_extensions: Annotated[List[str], NoDecode] = Field(
@@ -50,6 +62,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         secrets_dir=os.getenv("KRONFLOW_SETTINGS_DIR"),
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     @field_validator("cors_allowed_origins", "allowed_upload_extensions", "jwt_legacy_issuers", "jwt_legacy_audiences", mode="before")
@@ -75,6 +88,11 @@ class Settings(BaseSettings):
         if isinstance(value, str) and value.startswith("postgresql://"):
             return value.replace("postgresql://", "postgresql+psycopg://", 1)
         return value
+
+    @model_validator(mode="after")
+    def check_external_identity(self):
+        validate_settings(self)
+        return self
 
 
 @lru_cache

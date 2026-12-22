@@ -70,7 +70,7 @@ Rutas actuales relativas a `/api/v1/`. Las decisiones de destino describen la pr
 | Superficie actual | Destino y condición de paridad |
 | --- | --- |
 | [Auth](backend/auth/README.md) · `auth/options, signup, signup/complete, login, google, email/*, password/*, mfa/*` | KronIAM controla credenciales, verificación, recuperación, federación y factores. Dev2 cubre parte del ciclo. Separar el registro personal del onboarding comercial. Mantener los flujos habilitados hasta probar E4, incluidos códigos de recuperación. |
-| `auth/refresh, verify, introspect, jwks, logout, logout-all`, `sessions/`, `security/signing-keys/` | KronIAM gestiona sesiones de identidad y claves propias. E3 validado en laboratorio, integración en las API pendiente. KronFlow conserva invalidación de acceso al producto. No transferir SigningKey, UserSession, refresh, enlaces de verificación/reset ni semillas MFA. |
+| `auth/refresh, verify, introspect, jwks, logout, logout-all`, `sessions/`, `security/signing-keys/` | KronIAM gestiona sesiones de identidad y claves propias. E3 y la validación en las API están probadas en laboratorio ([tarea 22](#tarea-22-validación-por-perfil-y-autoridad-única)), sin habilitar. KronFlow conserva invalidación de acceso al producto. No transferir SigningKey, UserSession, refresh, enlaces de verificación/reset ni semillas MFA. |
 | `auth/me, profile, profile/avatar, me/export, me/erase`, `audit/` | Identidad personal y auditoría IAM en el proveedor. Preferencias CRM, medios de UserProfile, AuditLog histórico, derechos sobre datos del producto y evidencias de borrado en KronFlow. Coordinar solicitudes por ámbito sin borrar una identidad compartida al salir de un tenant. |
 | [Tenants](backend/auth/apps/tenants/models.py) · `tenants/`, onboarding, invitaciones, perfil público de privacidad, `rbac/permissions, roles, membership-roles` | Módulo de administración de KronFlow en Operational. Preservar Tenant, plan, estado y referencias de suscripción, TenantMembership, TenantInvitation, TenantRole, Permission, RolePermission y MembershipRole. Una organización IAM no implica pertenencia a un tenant. |
 | [Servicios de tenant](backend/auth/apps/tenants/services.py), TenantOperationalRuntime | Reconciliar con TenantRuntime de Operational. Trasladar provisión, ciclo de vida, rotación de ingesta, purga, semilla demo y gestión de sesión [Baileys](backend/baileys/README.md). Conservar contratos internos y efectos durables. |
@@ -110,7 +110,7 @@ P0 protege datos y contratos, P1 habilita adopción, P2 retira infraestructura. 
 | 15 P0 · Privacidad (12) · [Validada en laboratorio](#tarea-15-privacidad-de-producto) | Migrar preferencias, avatares, auditoría, exportación, anonimización y retención. Separar datos de cuenta y CRM. | Verificar inventario PII de CI, integridad de ficheros, acceso restringido y restauración sin resucitar borrados. | Revertir lecturas tras sincronizar cambios y reaplicar bajas. |
 | **2 · Integración condicionada a publicación** | | | |
 | 21 P0 · Plataforma y seguridad (03) · [Validada en laboratorio](#tarea-21-oidc-con-kroniam-dev2) | Elegir nueva imagen apta para el uso previsto. Configurar externamente issuer, clientes, recursos, redirecciones y secretos separados. Probar también proveedor remoto sin contenedor local. | E3 publicado y probado con biblioteca estándar, discovery, JWKS, PKCE, rotación, introspección, revocación y salida. Mismo issuer alcanzable por navegador y servicios. TLS remoto. | Retirar clientes de prueba y volver al laboratorio aislado. |
-| 22 P0 · APIs (12,21) | Implementar validación por perfil y resolución común de contexto en ambas APIs. Aplicar control de autoridad también a Auth. | Casos 401/403 para token incorrecto, audiencia cruzada, firma inválida, suspensión, Redis o introspección caídos y tenant ajeno. Probar rotación y compatibilidad legacy. | Desactivar perfil nuevo antes del piloto. Después aplicar R. |
+| 22 P0 · APIs (12,21) · [Validada en laboratorio](#tarea-22-validación-por-perfil-y-autoridad-única) | Implementar validación por perfil y resolución común de contexto en ambas APIs. Aplicar control de autoridad también a Auth. | Casos 401/403 para token incorrecto, audiencia cruzada, firma inválida, suspensión, Redis o introspección caídos y tenant ajeno. Probar rotación y compatibilidad legacy. | Desactivar perfil nuevo antes del piloto. Después aplicar R. |
 | 23 P1 · BFF y Angular (22) | Añadir entrada, callback, sesión, renovación serializada, logout y cambio de tenant detrás de selector de cohorte. Mantener HttpClient y restringir cabeceras por origen. | E2E de varias pestañas, expiración, CSRF, replay, offline, salida global y retorno malicioso. Sin tokens externos en almacenamiento web ni logs. | Cerrar sesiones BFF y desactivar ruta nueva según R. |
 | 24 P0 · Identidad y soporte (15,23) | Probar alta, enlace, recuperación, correo, Google, MFA y privacidad contra versión publicada. Exigir reinscripción de factores antes del corte y tratamiento de cuentas sin acceso. | Probar correo coincidente hostil, factor perdido, usuario suspendido, cuenta multi-tenant y borrado parcial. Sin degradar garantías ni duplicar actores. | Cancelar vínculos pendientes y revocar autorizaciones de prueba. |
 | 25 P1 · Integraciones (22) | Registrar máquinas con E6 publicado, mapear permisos y entregar credenciales nuevas por canal seguro. Cambiar un cliente por vez. | Probar client_credentials, expiración, revocación, scopes y audiencia. Cero acceso fuera del tenant. Canales y servicios internos pasan pruebas sin cambios de confianza. | Revocar credencial nueva y reprovisionar una única anterior con secreto nuevo. |
@@ -224,6 +224,33 @@ Ensayo del 2026-12-22 con `blandskron/kroniam:0.5.0.dev2` fijada por [digest](de
 | Claves | Discovery y JWKS válidos. Se observó solapamiento programado. Sin esperar las dos horas, se ensayó por separado el reemplazo inmediato en datos desechables, retirada de la clave anterior y verificación con la nueva tras redescubrimiento. |
 
 La validación habilita el trabajo de integración posterior. No se habilitó confianza en tokens externos en las API reales. Para revertir, retirar el laboratorio y sus clientes sintéticos. No hay cambios de datos ni de claves de KronFlow que restaurar.
+
+#### Tarea 22. Validación por perfil y autoridad única
+
+**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:0.5.0.dev2`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Compose no expone ninguna variable del perfil y una prueba lo comprueba. No se usaron datos, cuentas ni claves reales. [Instrucciones y reversión](deploy/README.md#laboratorio-de-apis-de-la-tarea-22) · [Ejecutor](deploy/bootstrap/oidc-lab/run_apis.py) · [Ensayo](deploy/bootstrap/oidc-lab/apis_smoke.py) · [CI oidc-lab](.github/workflows/validate.yml).
+
+| Pieza | Decisión |
+| --- | --- |
+| [Perfil externo](backend/operational/app/core/external_identity.py), idéntico en Operational y Agent | Dev2 emite access tokens opacos. Cada API los valida por introspección con su propio cliente y exige `active`, emisor, audiencia exacta, sujeto y vigencia. Las URL salen de la configuración, nunca del token. Los JWT siguen el perfil de Auth. Un fallo no prueba el otro emisor. Sin caché, la revocación rige en la petición siguiente. |
+| [Contexto común](backend/operational/app/services/identity_authority.py) | El proceso privado de la tarea 12 resuelve `(iss, sub) → actor_id`, autoridad y membresía activa. X-Tenant-ID solo selecciona. Roles, permisos y plan salen del producto. Se ignoran `roles` y `organization` del proveedor. |
+| Autoridad por persona | Estados `legacy → linking → external → blocked`, con generación comparada en cada cambio y vínculo único. Los tokens anteriores al último corte no se recuperan. Los cambios de estado no tienen ruta HTTP. |
+| [Control en Auth](backend/auth/apps/shared/authority.py) | Con `IDENTITY_AUTHORITY_ENFORCED`, una persona externa no puede usar tokens ni sesiones de Auth, entrar, renovar ni restablecer su contraseña. Sin respuesta de la autoridad, se deniega. |
+
+| Prueba con dev2 real y HTTP entre servicios | Resultado observado |
+| --- | --- |
+| Antes del corte | Token de Auth 200 y token externo 403 en ambas API, también durante la vinculación. |
+| Después del corte | Externo 200 y Auth 401 en ambas API para la misma persona. En Auth, acceso 401, entrada 403 y renovación 401. Otra persona siguió con Auth sin cambios. El token externo emitido antes del corte recibió 403. |
+| Token incorrecto | 401 para audiencia cruzada entre Operational y Agent, ID token, refresh token, firma alterada y token desconocido. |
+| Tenant | 403 para tenant ajeno, sin selección y con membresía suspendida. Al bajar el rol, Agent respondió 403 y Operational mantuvo la lectura. |
+| Rotación y revocación | Acceso válido tras renovar y reemplazar la clave de firma. Un token revocado recibió 401 en la petición siguiente. Dev2 invalidó también su renovación. |
+| Caídas | Sin Redis, token de Auth 401 y externo 200. Sin KronIAM, externo 401 y Auth 200. |
+| Reversión R | Bloqueo de ambos emisores y vuelta a Auth. La sesión antigua siguió en 401 y solo sirvió una entrada nueva. |
+
+**Regresión.** Operational ejecutó 233 pruebas, con 232 aprobadas y una de volumen opcional omitida. Auth pasó 113 y Agent 98. Se conservan 207 rutas en Operational y la referencia de Auth, sin migraciones nuevas. Se repitieron los ensayos de las tareas 12 a 15 y 21.
+
+**Corrección en la tarea 12.** Cada cambio administrativo quedaba pendiente hasta la siguiente petición a Auth, lo que habría bloqueado a quien ya no lo usa. La [fachada](backend/auth/apps/tenants/admin_facade.py) confirma ahora tras el commit.
+
+**Límites.** Laboratorio en un único motor Docker, por HTTP en loopback. Falta medir la latencia de introspección con carga. No cubre la vinculación con reautenticación (24), el BFF (23) ni máquinas (25). `auth/verify` solo comprueba firma y vigencia, igual que antes. No activar con datos reales antes de la tarea 31.
 
 ### Mini-prompts independientes para KronIAM
 

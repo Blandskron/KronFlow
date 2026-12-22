@@ -19,6 +19,7 @@ from apps.rbac.services import permissions_for_membership, roles_for_membership
 from apps.sessions.models import UserSession
 from apps.sessions.revocation import revoke_jti, revoke_session, revoke_user_tokens
 from apps.sessions.services import mark_refresh_reuse
+from apps.shared.authority import auth_allowed
 from apps.shared.legacy import LEGACY_REFRESH_COOKIE_NAME
 from apps.shared.responses import ok
 from apps.shared.image_uploads import absolute_media_url, encode_uploaded_image, save_uploaded_image
@@ -381,6 +382,8 @@ class TaggedTokenRefreshView(TokenRefreshView):
                 status=TenantMembership.Status.ACTIVE, tenant__status="active",
             ).first()
         if not session or (not membership and not refresh_claims.get("onboarding_required")):
+            return Response({"detail": "Tu sesión expiró o se cerró.", "code": "token_not_valid"}, status=401)
+        if not auth_allowed(session.user_id, refresh_claims.get("iat")):
             return Response({"detail": "Tu sesión expiró o se cerró.", "code": "token_not_valid"}, status=401)
 
         serializer = self.get_serializer(data={"refresh": raw_refresh})

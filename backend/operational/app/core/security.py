@@ -10,6 +10,7 @@ import jwt
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.core.config import Settings, get_settings
+from app.core.external_identity import external_principal, is_opaque, require_auth_authority
 
 try:
     import redis
@@ -159,11 +160,25 @@ def get_current_principal(
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
 
+    token = authorization.split(" ", 1)[1].strip()
+    if settings.external_identity_enabled and is_opaque(token):
+        context, claims = external_principal(settings, request, token)
+        principal = CurrentPrincipal(
+            user_id=str(context["actor_id"]),
+            tenant_id=context["tenant_id"],
+            membership_id=str(context["membership_id"]),
+            roles=context["roles"],
+            permissions=context["permissions"],
+            subscription=context["subscription"],
+            raw_claims=claims,
+        )
+        request.state.user = principal
+        return principal
+
     public_key = load_public_key(settings)
     if not public_key:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="JWT public key is not configured")
 
-    token = authorization.split(" ", 1)[1].strip()
     try:
         claims = jwt.decode(
             token,
@@ -180,6 +195,7 @@ def get_current_principal(
 
     if is_jwt_revoked(claims, settings):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been revoked")
+    require_auth_authority(settings, claims)
 
     tenant_id = claims.get("tenant_id")
     if not str(tenant_id).isascii() or not str(tenant_id).isdecimal() or int(tenant_id) < 1:

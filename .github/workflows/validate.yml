@@ -137,7 +137,12 @@ jobs:
           node-version: 24
       - run: npm audit --audit-level=high
       - run: docker build -t kf-oidc-client:dev2 .
-      - run: python run.py
+      - name: Validate the provider and the API profile against dev2
+        run: |
+          python run_apis.py &
+          apis=$!
+          python run.py
+          wait "$apis"
 
   compose-startup:
     runs-on: ubuntu-latest

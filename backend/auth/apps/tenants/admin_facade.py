@@ -23,7 +23,7 @@ class Unavailable(Exception):
     pass
 
 
-def remote(action, **body):
+def pilot_url():
     url = settings.ADMIN_PILOT_URL.rstrip("/")
     token = settings.ADMIN_PILOT_INTERNAL_TOKEN
     parsed = urlsplit(url)
@@ -43,6 +43,12 @@ def remote(action, **body):
         or settings.SIMPLE_JWT["ISSUER"] != "kronflow-auth"
     ):
         raise Unavailable
+    return url
+
+
+def remote(action, **body):
+    url = pilot_url()
+    token = settings.ADMIN_PILOT_INTERNAL_TOKEN
     try:
         result = requests.post(
             f"{url}/internal/admin/v1/{action}",
@@ -193,3 +199,13 @@ def prepare_changes(state, after):
         after
     ):
         raise Unavailable
+    transaction.on_commit(lambda: confirm(prepared, after))
+
+
+def confirm(prepared, after):
+    """Settle right after the local commit: external actors may never send Auth another request."""
+    try:
+        remote("settle", revision=prepared["revision"], snapshot=after)
+    except Unavailable:
+        # Still pending, or already settled by a concurrent request. current() resolves both.
+        logger.warning("admin_settle outcome=deferred")

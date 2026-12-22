@@ -4,8 +4,10 @@ import os
 import re
 from typing import Annotated, List
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.core.external_identity import validate_settings
 
 
 class Settings(BaseSettings):
@@ -35,6 +37,16 @@ class Settings(BaseSettings):
     jwt_legacy_issuers: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron-auth-service"])
     jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
 
+    # KronIAM pilot. Disabled by default and not wired in Compose: Auth is the only authority.
+    external_identity_enabled: bool = False
+    external_identity_issuer: str = ""
+    external_identity_introspection_url: str = ""
+    external_identity_resource: str = ""
+    external_identity_client_id: str = ""
+    external_identity_client_secret: SecretStr = SecretStr("")
+    external_identity_context_url: str = ""
+    external_identity_context_token: SecretStr = SecretStr("")
+    external_identity_max_token_seconds: int = Field(default=600, gt=0, le=3600)
     default_page_size: int = 50
     max_page_size: int = 200
     tenant_migration_version: str = "tenant_schema_v22"
@@ -70,6 +82,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         secrets_dir=os.getenv("KRONFLOW_SETTINGS_DIR"),
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     @field_validator("cors_allowed_origins", "jwt_legacy_issuers", "jwt_legacy_audiences", mode="before")
@@ -102,6 +115,11 @@ class Settings(BaseSettings):
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
             raise ValueError("DATABASE_SCHEMA must be a valid PostgreSQL identifier.")
         return value
+
+    @model_validator(mode="after")
+    def check_external_identity(self):
+        validate_settings(self)
+        return self
 
 
 @lru_cache

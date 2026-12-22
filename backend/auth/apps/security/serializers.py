@@ -10,6 +10,7 @@ from rest_framework import serializers
 
 from apps.sessions.models import UserSession
 from apps.sessions.revocation import revoke_user_tokens
+from apps.shared.authority import auth_allowed
 
 from .models import APIKey, EmailVerificationToken, PasswordResetToken, ServiceAccount, SigningKey
 from .services import hash_token, password_reset_code_hash
@@ -41,7 +42,7 @@ class ResetPasswordSerializer(serializers.Serializer):
         with transaction.atomic():
             user = User.objects.filter(email__iexact=email, is_active=True).first()
             reset = None
-            if user is not None:
+            if user is not None and auth_allowed(user.pk):
                 reset = (
                     PasswordResetToken.objects.select_for_update()
                     .filter(user=user, used_at__isnull=True, expires_at__gt=now)
@@ -88,6 +89,8 @@ class EmailConfirmSerializer(serializers.Serializer):
             raise serializers.ValidationError("Token invalido.", code="TOKEN_INVALID")
         if email_token.expires_at < timezone.now():
             raise serializers.ValidationError("Token expirado.", code="TOKEN_EXPIRED")
+        if self.validated_data.get("new_password") and not auth_allowed(email_token.user_id):
+            raise serializers.ValidationError("Token invalido.", code="TOKEN_INVALID")
         email_token.user.profile.email_verified_at = timezone.now()
         if not email_token.user.profile.account_activated_at:
             email_token.user.profile.account_activated_at = timezone.now()

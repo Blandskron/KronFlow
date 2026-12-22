@@ -27,6 +27,7 @@ from apps.audit.models import AuditLog
 from apps.audit.services import audit
 from apps.sessions.models import UserSession
 from apps.sessions.revocation import is_token_revoked
+from apps.shared.authority import auth_allowed
 
 from .models import APIKey, EmailVerificationToken, MfaDevice, MfaRecoveryCode, PasswordResetToken, ServiceAccount, SigningKey
 
@@ -225,6 +226,8 @@ def introspect_token(raw_token):
             return {"active": False, "reason": "session_inactive"}
     if is_token_revoked(payload):
         return {"active": False, "reason": "revoked"}
+    if payload.get("user_id") and not auth_allowed(payload["user_id"], payload.get("iat")):
+        return {"active": False, "reason": "authority"}
     return {"active": True, "claims": payload}
 
 

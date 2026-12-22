@@ -18,6 +18,7 @@ from jwt import ExpiredSignatureError, InvalidAlgorithmError, InvalidTokenError
 
 from apps.sessions.models import UserSession
 from apps.sessions.revocation import is_token_revoked
+from apps.shared.authority import auth_allowed
 
 
 class SessionBoundJWTAuthentication(JWTAuthentication):
@@ -39,6 +40,8 @@ class SessionBoundJWTAuthentication(JWTAuthentication):
                 raise InvalidToken({"detail": "Token session is no longer active.", "code": "token_not_valid"})
         if is_token_revoked(validated.payload):
             raise InvalidToken({"detail": "Token has been revoked.", "code": "token_not_valid"})
+        if not auth_allowed(validated.get("user_id"), validated.get("iat")):
+            raise InvalidToken({"detail": "Token authority cannot be confirmed.", "code": "token_not_valid"})
         return validated
 
 

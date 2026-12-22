@@ -1,0 +1,317 @@
+"""Task 22: validation by profile, common context and a single authority per actor."""
+
+import json
+import os
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+from starlette.requests import Request
+
+from app import admin_pilot
+from app.core import external_identity as profile
+from app.core.config import Settings
+from app.core.security import get_current_principal
+from app.services import identity_authority as identity
+from app.services.admin_snapshot import SnapshotError, import_snapshot
+from app.services.admin_writer import dispatch
+from test_admin_snapshot import sample
+
+ISSUER = "https://id.example.test"
+SUBJECT = "00000000-0000-4000-8000-000000000009"
+RESOURCE = "https://operational.example.test"
+OPAQUE = "synthetic-opaque-access-token"
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+PUBLIC = KEY.public_key().public_bytes(
+    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+).decode()
+
+
+def configuration(**changes):
+    values = dict(
+        _env_file=None,
+        jwt_public_key=PUBLIC,
+        jwt_revocation_required=True,
+        internal_token="internal-example",
+        external_identity_enabled=True,
+        external_identity_issuer=ISSUER,
+        external_identity_introspection_url=ISSUER + "/oauth/introspect",
+        external_identity_resource=RESOURCE,
+        external_identity_client_id="operational-example",
+        external_identity_client_secret="client-example",
+        external_identity_context_url="http://localhost:18091",
+        external_identity_context_token="context-example",
+    )
+    return Settings(**{**values, **changes})
+
+
+def request(*tenants):
+    headers = [(b"x-tenant-id", value.encode()) for value in tenants]
+    return Request({"type": "http", "method": "GET", "path": "/api/v1/leads", "headers": headers})
+
+
+class IdentityCase(unittest.TestCase):
+    def setUp(self):
+        self.db = create_engine(
+            "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+        )
+        self.addCleanup(self.db.dispose)
+        self.data = sample()
+        self.data["actors"][0]["is_active"] = True
+        self.data["memberships"][0].update(status="active", revoked_at=None)
+        self.data["roles"][0]["code"] = "TENANT_OWNER"
+        self.data["invitations"][0]["role_code"] = "TENANT_OWNER"
+        import_snapshot(self.db, json.dumps(self.data, sort_keys=True).encode())
+        identity.links.create(self.db)
+        dispatch(self.db, "freeze", 0)
+        state = dispatch(self.db, "status")
+        dispatch(self.db, "activate", 1, expected=state["digest"])
+
+        self.settings = configuration()
+        self.claims = {
+            "active": True, "iss": ISSUER, "sub": SUBJECT, "aud": [RESOURCE],
+            "client_id": "browser-example", "exp": int(time.time()) + 600,
+            # The provider's own organization and roles must never grant access here.
+            "organization": "another", "roles": ["TENANT_OWNER", "admin"],
+        }
+        self.provider = (200, self.claims)
+        self.calls = []
+        client = TestClient(admin_pilot.app)
+
+        def transport(url, data, headers):
+            self.calls.append(url)
+            if url.startswith(ISSUER):
+                if isinstance(self.provider, Exception):
+                    raise self.provider
+                return self.provider
+            if self.context_down:
+                raise ConnectionRefusedError
+            response = client.post(url.removeprefix("http://localhost:18091"), content=data, headers=headers)
+            return response.status_code, response.json()
+
+        self.context_down = False
+        redis = type("Redis", (), {"mget": lambda _, keys: [None] * len(keys)})()
+        for target in (
+            patch.object(profile, "_post", transport),
+            patch.object(admin_pilot, "staging_engine", lambda: self.db),
+            patch.dict(os.environ, ADMIN_PILOT_INTERNAL_TOKEN="context-example"),
+            patch("app.core.security._get_revocation_redis", lambda url: redis),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def cut(self, now=None):
+        identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
+        return identity.transition(self.db, 9, "external", 1, now=time.time() - 60 if now is None else now)
+
+    def external(self, *tenants, token=OPAQUE):
+        return get_current_principal(request(*(tenants or ("1",))), f"Bearer {token}", self.settings)
+
+    def auth(self, key=KEY, **changes):
+        now = int(time.time())
+        claims = {
+            "user_id": "9", "tenant_id": "1", "jti": "example", "iat": now, "exp": now + 60,
+            "iss": "kronflow-auth", "aud": "kronflow", "token_type": "access", "permissions": ["crm.manage"],
+        }
+        token = jwt.encode({**claims, **changes}, key, algorithm="RS256")
+        return get_current_principal(request(), f"Bearer {token}", self.settings)
+
+    def denied(self, code, operation, *args, **kwargs):
+        with self.assertRaises(HTTPException) as error:
+            operation(*args, **kwargs)
+        self.assertEqual(error.exception.status_code, code)
+
+
+class ExternalProfileTests(IdentityCase):
+    def test_product_context_ignores_provider_roles(self):
+        self.cut()
+        principal = self.external()
+        self.assertEqual((principal.user_id, principal.tenant_id, principal.membership_id), ("9", 1, "1"))
+        self.assertEqual(principal.permissions, ["crm.manage"])
+        self.assertEqual(principal.roles, ["TENANT_OWNER"])
+        self.assertEqual(principal.subscription["plan"], "free")
+        self.assertEqual(set(principal.raw_claims), {"iss", "sub", "exp"})
+
+    def test_invalid_introspection_is_401_before_context(self):
+        self.cut()
+        now = int(time.time())
+        for change in (
+            {"active": False}, {"active": "true"}, {"iss": "https://other.example.test"},
+            {"aud": ["https://agent.example.test"]}, {"aud": []}, {"aud": None}, {"aud": RESOURCE + "/"},
+            {"sub": ""}, {"sub": 9}, {"exp": now - 1}, {"exp": None}, {"exp": True}, {"exp": now + 3600},
+        ):
+            with self.subTest(change=change):
+                self.provider = (200, {**self.claims, **change})
+                self.calls.clear()
+                self.denied(401, self.external)
+                self.assertEqual(self.calls, [ISSUER + "/oauth/introspect"])
+
+    def test_provider_outage_and_malformed_answers_are_401(self):
+        self.cut()
+        for answer in (TimeoutError(), ConnectionRefusedError(), ValueError(), (503, None), (401, None), (302, None), (200, [])):
+            with self.subTest(answer=answer):
+                self.provider = answer
+                self.denied(401, self.external)
+
+    def test_malformed_token_never_reaches_the_provider(self):
+        for token in ("short", "a" * 513, "bad token with spaces", "token&client_id=other"):
+            self.denied(401, self.external, token=token)
+        self.assertEqual(self.calls, [])
+
+    def test_tenant_selection_is_never_authorization(self):
+        self.cut()
+        for tenants in (("2",), ("999",), ("0",), ("-1",), ("1 OR 1=1",), ("tenant_lab",), ("1", "2")):
+            with self.subTest(tenants=tenants):
+                self.denied(403, self.external, *tenants)
+        self.denied(403, get_current_principal, request(), f"Bearer {OPAQUE}", self.settings)
+
+    def test_suspension_applies_to_the_next_request(self):
+        self.cut()
+        self.external()
+        shadow = identity.s
+        for table, key, change in (
+            (shadow.actors, 9, {"is_active": False}),
+            (shadow.memberships, 1, {"status": "suspended"}),
+            (shadow.tenants, 1, {"status": "suspended"}),
+        ):
+            with self.subTest(table=table.name):
+                with self.db.begin() as conn:
+                    before = {k: conn.execute(table.select().where(table.c.id == key)).mappings().one()[k] for k in change}
+                    conn.execute(table.update().where(table.c.id == key).values(**change))
+                self.denied(403, self.external)
+                with self.db.begin() as conn:
+                    conn.execute(table.update().where(table.c.id == key).values(**before))
+                self.external()
+
+    def test_unlinked_and_unavailable_context_are_403(self):
+        self.denied(403, self.external)
+        identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
+        self.denied(403, self.external)
+        identity.transition(self.db, 9, "external", 1, now=time.time() - 60)
+        self.context_down = True
+        self.denied(403, self.external)
+        self.context_down = False
+        dispatch(self.db, "freeze", 2)
+        self.denied(403, self.external)
+
+    def test_disabled_profile_rejects_opaque_tokens_without_requests(self):
+        self.cut()
+        self.settings = Settings(_env_file=None, jwt_public_key=PUBLIC)
+        self.denied(401, self.external)
+        self.assertEqual(self.auth().tenant_id, 1)
+        self.assertEqual(self.calls, [])
+
+
+class SingleAuthorityTests(IdentityCase):
+    def test_auth_tokens_keep_their_contract_during_the_pilot(self):
+        self.assertEqual(self.auth().permissions, ["crm.manage"])
+        self.assertEqual(self.auth(iss="flowkron-auth-service", aud="flowkron").tenant_id, 1)
+        identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
+        self.assertEqual(self.auth().tenant_id, 1)
+
+    def test_invalid_auth_tokens_do_not_fall_back(self):
+        self.cut()
+        other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.denied(401, self.auth, key=other)
+        for change in ({"aud": RESOURCE}, {"iss": ISSUER}, {"token_type": "refresh"}, {"exp": 1}):
+            self.denied(401, self.auth, **change)
+        self.assertEqual(self.calls, [])
+
+    def test_redis_outage_denies_auth_tokens(self):
+        with patch("app.core.security._get_revocation_redis", lambda url: None):
+            self.denied(401, self.auth)
+
+    def test_authority_outage_denies_auth_tokens(self):
+        self.context_down = True
+        self.denied(401, self.auth)
+
+    def test_cut_and_rollback_never_revive_tokens(self):
+        now = time.time()
+        self.cut(now - 30)
+        self.external()
+        self.denied(401, self.auth)
+        with self.assertRaises(SnapshotError):
+            identity.transition(self.db, 9, "legacy", 2)
+        identity.transition(self.db, 9, "blocked", 2, now=now - 20)
+        self.denied(403, self.external)
+        self.denied(401, self.auth)
+        identity.transition(self.db, 9, "legacy", 3, now=now - 10)
+        self.denied(403, self.external)
+        self.denied(401, self.auth, iat=int(now) - 40)
+        self.assertEqual(self.auth().tenant_id, 1)
+        # A second cut also rejects external tokens issued before it.
+        identity.transition(self.db, 9, "linking", 4, ISSUER, SUBJECT)
+        identity.transition(self.db, 9, "external", 5, now=now + 5)
+        self.denied(403, self.external)
+
+    def test_transitions_are_compare_and_set_and_links_are_unique(self):
+        with self.assertRaises(SnapshotError):
+            identity.transition(self.db, 9, "external", 0)
+        with self.assertRaises(SnapshotError):
+            identity.transition(self.db, 9, "linking", 0, "kronflow-auth", "9")
+        with self.assertRaises(SnapshotError):
+            identity.transition(self.db, 404, "linking", 0, ISSUER, SUBJECT)
+        identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
+        with self.assertRaises(SnapshotError):
+            identity.transition(self.db, 9, "external", 0)
+        with self.db.begin() as conn:
+            conn.execute(identity.s.actors.insert().values(id=10, issuer="kronflow-auth", subject="10", is_active=True))
+        with self.assertRaises(SnapshotError):
+            identity.transition(self.db, 10, "linking", 0, ISSUER, SUBJECT)
+        identity.transition(self.db, 9, "legacy", 1)
+        self.assertEqual(identity.transition(self.db, 10, "linking", 0, ISSUER, SUBJECT), 1)
+
+    def test_private_transport_requires_its_own_credential(self):
+        client = TestClient(admin_pilot.app)
+        for path, body in (
+            ("auth", {"actor_id": 9}),
+            ("context", {"issuer": ISSUER, "subject": SUBJECT, "tenant_id": 1, "issued_at": 1.0}),
+        ):
+            url = f"/internal/identity/v1/{path}"
+            self.assertEqual(client.post(url, json=body).status_code, 401)
+            headers = {"X-Internal-Token": "context-example"}
+            self.assertEqual(client.post(url, json={**body, "state": "external"}, headers=headers).status_code, 422)
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_partial_or_ambiguous_trust_does_not_start(self):
+        configuration()
+        for change in (
+            {"external_identity_issuer": "http://id.example.test"},
+            {"external_identity_introspection_url": ""},
+            {"external_identity_context_url": "http://operational:8001"},
+            {"external_identity_resource": ""},
+            {"external_identity_client_secret": ""},
+            {"external_identity_client_secret": "context-example"},
+            {"external_identity_context_token": "internal-example"},
+            {"jwt_revocation_required": False},
+            {"jwt_legacy_issuers": [ISSUER]},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValidationError) as error:
+                configuration(**change)
+            self.assertNotIn("client-example", str(error.exception))
+
+    def test_both_apis_share_one_profile_and_compose_does_not_enable_it(self):
+        root = Path(__file__).resolve().parents[3]
+        copies = {
+            (root / f"backend/{name}/app/core/external_identity.py").read_text(encoding="utf-8")
+            for name in ("operational", "agent")
+        }
+        self.assertEqual(len(copies), 1)
+        for path in (*root.glob("compose*.yaml"), *(root / "deploy/compose").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("EXTERNAL_IDENTITY", text)
+            self.assertNotIn("IDENTITY_AUTHORITY_ENFORCED", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

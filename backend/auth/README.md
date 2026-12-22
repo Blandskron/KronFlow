@@ -20,6 +20,8 @@ Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py ad
 
 Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escritor previo. Nunca deshabilitar la fachada como mecanismo de conmutación. La barrera evita escrituras accidentales de otros procesos, pero no sustituye los permisos de PostgreSQL. El ensayo reproducible se describe en [despliegue](../../deploy/README.md#ensayo-de-corte-administrativo).
 
+**Autoridad de identidad (tarea 22).** `IDENTITY_AUTHORITY_ENFORCED` vale `false` y Auth autoriza a todas las personas sin consultar a nadie. Solo en el laboratorio, con `true`, el [control](apps/shared/authority.py) pregunta al piloto si Auth conserva la autoridad antes de aceptar un token o sesión, emitir, renovar, introspeccionar o restablecer una contraseña. Una denegación o una caída bloquean. [Evidencias](../../ARCHITECTURE.md#tarea-22-validación-por-perfil-y-autoridad-única).
+
 ## Capacidades implementadas
 
 - Creación manual de usuarios, verificación de correo, activación de cuenta, login, refresh, logout y recuperación de contraseña.

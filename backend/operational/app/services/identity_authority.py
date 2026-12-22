@@ -1,0 +1,144 @@
+"""One authority per actor and one product context for both APIs.
+
+Lives only in the disposable administrative pilot database. Auth authorizes every
+actor without a row here, and nothing in this module is reachable from a browser.
+"""
+
+import time
+
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    Float,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    UniqueConstraint,
+    select,
+)
+
+from app.services import admin_snapshot as s
+from app.services.admin_writer import access, gate
+
+links = Table(
+    "identity_links",
+    MetaData(),
+    Column("actor_id", BigInteger, primary_key=True, autoincrement=False),
+    # Released when a link is cancelled, so a wrong subject never blocks its owner.
+    Column("issuer", String(255)),
+    Column("subject", String(255)),
+    Column("state", String(16), nullable=False),
+    Column("generation", Integer, nullable=False),
+    # Tokens issued at or before the last change of authority never come back.
+    Column("cut_at", Float),
+    UniqueConstraint("issuer", "subject"),
+)
+TRANSITIONS = {
+    "legacy": {"linking"},
+    "linking": {"legacy", "external"},
+    "external": {"blocked"},
+    "blocked": {"legacy", "external"},
+}
+
+
+class Denied(Exception):
+    """The caller is known not to be authorized."""
+
+
+def transition(engine, actor_id, state, generation, issuer=None, subject=None, now=None):
+    """Operator-only compare-and-set. `generation` is the one the operator last saw."""
+    now = time.time() if now is None else now
+    links.create(engine, checkfirst=True)
+    with engine.begin() as conn:
+        row = conn.execute(
+            select(links).where(links.c.actor_id == actor_id).with_for_update()
+        ).mappings().one_or_none()
+        current = dict(row) if row else {
+            "actor_id": actor_id, "issuer": None, "subject": None,
+            "state": "legacy", "generation": 0, "cut_at": None,
+        }
+        if generation != current["generation"] or state not in TRANSITIONS[current["state"]]:
+            raise s.SnapshotError("identity state conflict")
+        if state == "linking":
+            if not issuer or not subject or issuer == "kronflow-auth":
+                raise s.SnapshotError("external identity required")
+            if not conn.scalar(select(s.actors.c.is_active).where(s.actors.c.id == actor_id)):
+                raise s.SnapshotError("active actor required")
+            taken = select(links.c.actor_id).where(
+                links.c.issuer == issuer, links.c.subject == subject, links.c.actor_id != actor_id
+            )
+            if conn.scalar(taken) is not None:
+                raise s.SnapshotError("identity already linked")
+            current.update(issuer=issuer, subject=subject)
+        elif issuer or subject:
+            raise s.SnapshotError("identity cannot change in this transition")
+        if state == "legacy":
+            current.update(issuer=None, subject=None)
+        # Linking and its cancellation keep Auth as the authority, so sessions survive them.
+        if "external" in (state, current["state"]) or current["state"] == "blocked":
+            current["cut_at"] = now
+        current.update(state=state, generation=generation + 1)
+        statement = links.update().where(links.c.actor_id == actor_id) if row else links.insert()
+        conn.execute(statement.values(**current))
+        return current["generation"]
+
+
+def check_auth(engine, actor_id, issued_at=None):
+    """Raise unless Auth is the authority. `issued_at` is None when Auth is about to issue."""
+    with engine.connect() as conn:
+        row = conn.execute(select(links).where(links.c.actor_id == actor_id)).mappings().one_or_none()
+    if row is None:
+        return
+    stale = issued_at is not None and row["cut_at"] is not None and issued_at <= row["cut_at"]
+    if row["state"] not in {"legacy", "linking"} or stale:
+        raise Denied
+
+
+def external_context(engine, issuer, subject, tenant_id, issued_at):
+    """Resolve (issuer, subject) and the selected tenant to live product authorization."""
+    with engine.connect() as conn:
+        if conn.dialect.name == "postgresql":
+            conn = conn.execution_options(isolation_level="REPEATABLE READ")
+        state = conn.execute(select(gate)).mappings().one_or_none()
+        if state is None or state["mode"] != "product" or state["previous"]:
+            raise s.SnapshotError("product administration is not authoritative")
+        link = conn.execute(
+            select(links).where(links.c.issuer == issuer, links.c.subject == subject)
+        ).mappings().one_or_none()
+        if link is None or link["state"] != "external" or issued_at <= link["cut_at"]:
+            raise Denied
+
+        def load(table, *where):
+            return {r["id"]: dict(r) for r in conn.execute(select(table).where(*where)).mappings()}
+
+        actor_id = link["actor_id"]
+        rows = {
+            s.actors: load(s.actors, s.actors.c.id == actor_id),
+            s.permissions: load(s.permissions),
+            s.tenants: load(s.tenants, s.tenants.c.id == tenant_id),
+            s.memberships: load(
+                s.memberships, s.memberships.c.tenant_id == tenant_id, s.memberships.c.user_id == actor_id
+            ),
+            s.roles: load(s.roles, s.roles.c.tenant_id == tenant_id),
+            s.role_permissions: load(s.role_permissions, s.role_permissions.c.tenant_id == tenant_id),
+            s.membership_roles: load(s.membership_roles, s.membership_roles.c.tenant_id == tenant_id),
+        }
+    actor, tenant = rows[s.actors].get(actor_id), rows[s.tenants].get(tenant_id)
+    membership = next(iter(rows[s.memberships].values()), None)
+    if (
+        not actor or not actor["is_active"]
+        or not tenant or tenant["status"] != "active"
+        or not membership or membership["status"] != "active"
+    ):
+        raise Denied
+    granted = access(rows)
+    member = granted["members"][str(membership["id"])]
+    return {
+        "actor_id": actor_id,
+        "tenant_id": tenant_id,
+        "membership_id": membership["id"],
+        "roles": member["roles"],
+        "permissions": member["permissions"],
+        "subscription": granted["plans"][str(tenant_id)],
+    }

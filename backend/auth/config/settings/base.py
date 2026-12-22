@@ -262,6 +262,12 @@ CONTACT_INTERNAL_TOKEN = env("CONTACT_INTERNAL_TOKEN", default="")
 TENANT_LIFECYCLE_ENABLED = env.bool("TENANT_LIFECYCLE_ENABLED", default=False)
 ADMIN_PILOT_URL = env("ADMIN_PILOT_URL", default="")
 ADMIN_PILOT_INTERNAL_TOKEN = env("ADMIN_PILOT_INTERNAL_TOKEN", default="")
+# KronIAM pilot. False keeps Auth as the only authority, without external requests.
+IDENTITY_AUTHORITY_ENFORCED = env.bool("IDENTITY_AUTHORITY_ENFORCED", default=False)
+if IDENTITY_AUTHORITY_ENFORCED:
+    if not ADMIN_PILOT_URL or not ADMIN_PILOT_INTERNAL_TOKEN:
+        raise ImproperlyConfigured("IDENTITY_AUTHORITY_ENFORCED requires the administrative pilot.")
+    AUTHENTICATION_BACKENDS[-1] = "apps.shared.authority.AuthorityModelBackend"
 OPERATIONAL_INTERNAL_TOKEN = env("OPERATIONAL_INTERNAL_TOKEN", default="change-me-local-internal-token")
 if not DEBUG and OPERATIONAL_INTERNAL_TOKEN == "change-me-local-internal-token":
     raise ImproperlyConfigured("OPERATIONAL_INTERNAL_TOKEN must be set when DJANGO_DEBUG=False.")

@@ -1,8 +1,10 @@
+from rest_framework.exceptions import PermissionDenied
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.rbac.services import permissions_for_membership, roles_for_membership
 from apps.sessions.models import UserSession
 from apps.sessions.services import evaluate_session_risk
+from apps.shared.authority import auth_allowed
 from apps.tenants.entitlements import subscription_summary
 
 
@@ -22,6 +24,9 @@ class KronFlowRefreshToken(RefreshToken):
 
 
 def issue_tokens(user, membership, request, amr="pwd"):
+    # Every login, Google access, onboarding and workspace switch issues tokens here.
+    if not auth_allowed(user.pk):
+        raise PermissionDenied("Esta cuenta no puede iniciar sesión con KronFlow Auth.")
     session = UserSession.objects.create_from_request(user=user, membership=membership, request=request)
     evaluate_session_risk(session, request=request)
     refresh = KronFlowRefreshToken.for_user_session(user, membership, session, amr=amr)

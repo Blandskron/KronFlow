@@ -98,3 +98,26 @@ Con `local` se ejecuta solo la prueba de loopback. Con `tls` se ejecutan el esce
 `python deploy/bootstrap/oidc-lab/run.py remote` inicia exclusivamente el cliente contra un proveedor de ensayo ya preparado. Pasar por stdin desde un gestor de secretos un objeto JSON con `issuer` HTTPS sin barra final, `resource`, `callback`, `logout`, `email`, `password` sintéticos y `clients` con tres objetos `browser`, `operational` y `agent`, cada uno con `id` y `secret`. Configurar las URL de los manifiestos, certificados de confianza pública y un usuario de prueba que pueda consentir. No colocar el JSON en el repositorio, los argumentos ni los logs. Este modo no administra el proveedor ni cambia sus claves. No usar credenciales de clientes de producción.
 
 Para revertir, detener el ensayo. En una terminación normal el ejecutor retira los contenedores y la red que creó. Los datos se descartan con tmpfs. Ante interrupción revisar los recursos del proyecto con prefijo kf21 y retirar únicamente los del ensayo. En modo remoto retirar los tres clientes y el usuario sintético en el proveedor de ensayo. La imagen del cliente puede eliminarse cuando se deje de utilizar. Los contratos de Auth y la configuración de confianza del CRM permanecen intactos.
+
+## Laboratorio de APIs de la tarea 22
+
+[run_apis.py](bootstrap/oidc-lab/run_apis.py) comprueba tokens reales de KronIAM dev2 contra Auth, Operational y Agent. Requiere Docker, Git y Python 3.11 o posterior. Desde la raíz del repositorio, ejecutar lo siguiente.
+
+```sh
+docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+python deploy/bootstrap/oidc-lab/run_apis.py
+```
+
+La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo que excluye `.env` y claves locales. PostgreSQL, Redis, cuentas, claves y secretos se crean en tmpfs dentro de una red interna sin puertos publicados. La salida muestra solo etiquetas y códigos HTTP. Con las imágenes construidas tarda cerca de un minuto.
+
+| Variable del perfil en Operational y Agent | Uso |
+| --- | --- |
+| `EXTERNAL_IDENTITY_ENABLED` | `false` por defecto. Con `true` el servicio no arranca si falta un valor o si `JWT_REVOCATION_REQUIRED` no está activo. |
+| `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL`, `EXTERNAL_IDENTITY_CONTEXT_URL` | HTTPS, o HTTP solo en loopback. |
+| `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |
+| `EXTERNAL_IDENTITY_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`, distinto de `INTERNAL_TOKEN`. |
+| `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en dev2. Una vida mayor se rechaza. |
+
+En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose no propaga estas variables.
+
+Para revertir antes de un piloto, desactivar el perfil en ambas API y después el control en Auth. Si ya hubo personas con autoridad externa, aplicar antes la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia): bloquear, comprobar bajas y MFA, volver a `legacy` y exigir una entrada nueva. Ante una interrupción, retirar solo los recursos con prefijo kf22.

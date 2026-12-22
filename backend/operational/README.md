@@ -27,6 +27,8 @@ Los POST privados `/internal/admin/v1/{action}` exigen X-Internal-Token. `status
 
 En product, `prepare` valida la propuesta de la fachada y aplica las diferencias por ID en una transacción. El siguiente acceso serializado ejecuta `settle` si hay una respuesta pendiente. Si la copia de Django coincide con el estado aceptado, confirma la revisión. Si coincide con la huella previa, compensa el cambio interrumpido. Cualquier tercer estado bloquea el avance. No hay atomicidad distribuida con correo, Redis ni provisión de runtime. Ver [secuencia de corte y regreso](../auth/README.md#piloto-administrativo-de-la-tarea-12).
 
+**Identidad externa (tarea 22).** El mismo proceso expone `POST /internal/identity/v1/auth` y `/context` con su credencial exclusiva. La tabla `identity_links` existe solo en la base `kf_admin_stage_*`. Los cambios de autoridad se hacen con `transition` en [identity_authority.py](app/services/identity_authority.py), sin ruta HTTP. La API pública acepta tokens externos solo con `EXTERNAL_IDENTITY_ENABLED=true`. [Configuración](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
+
 ## Capacidades reales
 
 - Provisiona schemas `tenant_<slug>` con aislamiento estricto y registra su runtime en tablas públicas.

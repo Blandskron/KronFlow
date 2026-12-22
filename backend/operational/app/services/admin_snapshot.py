@@ -1,29 +1,70 @@
-"""Offline shadow tables. Intentionally absent from Base, API startup and authorization."""
+"""Administrative tables and their import contract.
+
+They live in their own schema, outside Base and every tenant schema. See admin_migrations.
+"""
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Integer,
     MetaData,
     String,
     Table,
     UniqueConstraint,
     select,
 )
+from sqlalchemy.types import TypeDecorator
 
 VERSION = "kronflow-admin/v1"
-metadata = MetaData()
+SCHEMA = "product_admin"
+# A set of rows is written in any order and checked as a whole, still inside the transaction.
+DEFERRABLE = {"deferrable": True, "initially": "IMMEDIATE"}
+metadata = MetaData(schema=SCHEMA)
+
+
+class Moment(TypeDecorator):
+    """timestamptz in PostgreSQL, canonical UTC ISO text everywhere else."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(
+            self.impl if dialect.name == "postgresql" else String(40)
+        )
+
+    def process_bind_param(self, value, dialect):
+        if value is None or dialect.name != "postgresql":
+            return value
+        return datetime.fromisoformat(value)
+
+    def process_result_value(self, value, dialect):
+        if value is None or dialect.name != "postgresql":
+            return value
+        return value.astimezone(timezone.utc).isoformat()
+
+
+def bind(engine):
+    """Offline checks use SQLite, which has no schemas."""
+    if (
+        engine.dialect.name == "postgresql"
+        or "schema_translate_map" in engine.get_execution_options()
+    ):
+        return engine
+    return engine.execution_options(schema_translate_map={SCHEMA: None})
 
 
 def table(name, *fields):
     return Table(
-        "shadow_" + name,
+        name,
         metadata,
         Column("id", BigInteger, primary_key=True, autoincrement=False),
         *fields,
@@ -34,14 +75,22 @@ def text(name, size, optional=False):
     return Column(name, String(size), nullable=optional)
 
 
-def ref(name, target, optional=False):
+def moment(name, optional=False):
+    return Column(name, Moment, nullable=optional)
+
+
+def ref(name, target, optional=False, index=False):
     return Column(
-        name, BigInteger, ForeignKey("shadow_" + target + ".id"), nullable=optional
+        name,
+        BigInteger,
+        ForeignKey(target + ".id", **DEFERRABLE),
+        nullable=optional,
+        index=index,
     )
 
 
 def timestamps():
-    return text("created_at", 40), text("updated_at", 40)
+    return moment("created_at"), moment("updated_at")
 
 
 manifest = table("manifest", text("version", 32), text("digest", 64))
@@ -58,7 +107,7 @@ permissions = table(
     text("resource", 64),
     text("action", 64),
     text("description", 255),
-    text("created_at", 40),
+    moment("created_at"),
     UniqueConstraint("code"),
 )
 tenants = table(
@@ -77,9 +126,9 @@ tenants = table(
     text("subscription_status", 24),
     text("subscription_provider", 64),
     text("subscription_external_id", 160),
-    text("subscription_current_period_end", 40, True),
-    text("pending_purge_at", 40, True),
-    text("purge_after", 40, True),
+    moment("subscription_current_period_end", True),
+    moment("pending_purge_at", True),
+    moment("purge_after", True),
     ref("created_by_id", "actors", True),
     *timestamps(),
     UniqueConstraint("slug"),
@@ -87,11 +136,11 @@ tenants = table(
 memberships = table(
     "memberships",
     ref("tenant_id", "tenants"),
-    ref("user_id", "actors"),
+    ref("user_id", "actors", index=True),
     text("status", 16),
     ref("invited_by_id", "actors", True),
-    text("joined_at", 40, True),
-    text("revoked_at", 40, True),
+    moment("joined_at", True),
+    moment("revoked_at", True),
     *timestamps(),
     UniqueConstraint("tenant_id", "user_id"),
     UniqueConstraint("tenant_id", "id"),
@@ -109,46 +158,56 @@ roles = table(
 )
 invitations = table(
     "invitations",
-    ref("tenant_id", "tenants"),
+    ref("tenant_id", "tenants", index=True),
     text("email", 254),
     text("role_code", 64),
     text("status", 16),
     ref("invited_by_id", "actors", True),
     ref("accepted_by_id", "actors", True),
-    text("expires_at", 40),
-    text("accepted_at", 40, True),
-    text("rejected_at", 40, True),
-    text("revoked_at", 40, True),
-    text("created_at", 40),
+    moment("expires_at"),
+    moment("accepted_at", True),
+    moment("rejected_at", True),
+    moment("revoked_at", True),
+    moment("created_at"),
     ForeignKeyConstraint(
-        ["tenant_id", "role_code"], ["shadow_roles.tenant_id", "shadow_roles.code"]
+        ["tenant_id", "role_code"], ["roles.tenant_id", "roles.code"], **DEFERRABLE
     ),
 )
 role_permissions = table(
     "role_permissions",
-    ref("tenant_id", "tenants"),
+    ref("tenant_id", "tenants", index=True),
     Column("role_id", BigInteger, nullable=False),
     ref("permission_id", "permissions"),
-    text("created_at", 40),
+    moment("created_at"),
     ForeignKeyConstraint(
-        ["tenant_id", "role_id"], ["shadow_roles.tenant_id", "shadow_roles.id"]
+        ["tenant_id", "role_id"], ["roles.tenant_id", "roles.id"], **DEFERRABLE
     ),
     UniqueConstraint("role_id", "permission_id"),
 )
 membership_roles = table(
     "membership_roles",
-    ref("tenant_id", "tenants"),
+    ref("tenant_id", "tenants", index=True),
     Column("role_id", BigInteger, nullable=False),
     Column("membership_id", BigInteger, nullable=False),
-    text("created_at", 40),
+    moment("created_at"),
     ForeignKeyConstraint(
-        ["tenant_id", "role_id"], ["shadow_roles.tenant_id", "shadow_roles.id"]
+        ["tenant_id", "role_id"], ["roles.tenant_id", "roles.id"], **DEFERRABLE
     ),
     ForeignKeyConstraint(
         ["tenant_id", "membership_id"],
-        ["shadow_memberships.tenant_id", "shadow_memberships.id"],
+        ["memberships.tenant_id", "memberships.id"],
+        **DEFERRABLE,
     ),
     UniqueConstraint("membership_id", "role_id"),
+)
+
+writer = Table(
+    "writer",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=False),
+    Column("mode", String(24), nullable=False),
+    # Changes of writer only. Data changes are guarded row by row.
+    Column("revision", Integer, nullable=False),
 )
 
 GLOBAL = (actors, permissions)
@@ -180,14 +239,40 @@ def valid(column, value):
         return type(value) is int and 0 < value < 2**63
     if isinstance(column.type, Boolean):
         return type(value) is bool
-    if not isinstance(value, str) or len(value) > column.type.length or "\x00" in value:
+    if not isinstance(value, str):
         return False
-    if column.name.endswith("_at") or column.name == "subscription_current_period_end":
+    if isinstance(column.type, Moment):
         try:
-            return datetime.fromisoformat(value).tzinfo is not None
+            moment = datetime.fromisoformat(value)
         except ValueError:
             return False
-    return True
+        # One spelling per instant: rows are compared as text on both sides.
+        return (
+            moment.tzinfo is not None
+            and moment.astimezone(timezone.utc).isoformat() == value
+        )
+    return len(value) <= column.type.length and "\x00" not in value
+
+
+def check_row(target, item):
+    if (
+        not isinstance(item, dict)
+        or set(item) != set(target.c.keys())
+        or not all(valid(col, item[col.name]) for col in target.c)
+    ):
+        raise SnapshotError(f"invalid fields in {target.name}")
+    if target is actors and (
+        item["issuer"] != "kronflow-auth" or item["subject"] != str(item["id"])
+    ):
+        raise SnapshotError("invalid legacy actor")
+    if target in STATES and item["status"] not in STATES[target]:
+        raise SnapshotError("invalid status")
+    if (
+        target is memberships
+        and item["revoked_at"]
+        and item["status"] not in {"revoked", "suspended"}
+    ):
+        raise SnapshotError("inconsistent revocation")
 
 
 def parse_snapshot(raw):
@@ -199,34 +284,17 @@ def parse_snapshot(raw):
     if (
         not isinstance(doc, dict)
         or doc.get("version") != VERSION
-        or set(doc) != {"version", *(t.name.removeprefix("shadow_") for t in tables)}
+        or set(doc) != {"version", *(t.name for t in tables)}
     ):
         raise SnapshotError("invalid version or sections")
     rows = {}
     for target in tables:
-        items = doc[target.name.removeprefix("shadow_")]
+        items = doc[target.name]
         if not isinstance(items, list):
             raise SnapshotError("expected list")
         rows[target] = {}
         for item in items:
-            if (
-                not isinstance(item, dict)
-                or set(item) != set(target.c.keys())
-                or not all(valid(col, item[col.name]) for col in target.c)
-            ):
-                raise SnapshotError(f"invalid fields in {target.name}")
-            if target is actors and (
-                item["issuer"] != "kronflow-auth" or item["subject"] != str(item["id"])
-            ):
-                raise SnapshotError("invalid legacy actor")
-            if target in STATES and item["status"] not in STATES[target]:
-                raise SnapshotError("invalid status")
-            if (
-                target is memberships
-                and item["revoked_at"]
-                and item["status"] not in {"revoked", "suspended"}
-            ):
-                raise SnapshotError("inconsistent revocation")
+            check_row(target, item)
             if item["id"] in rows[target]:
                 raise SnapshotError(f"duplicate id in {target.name}")
             rows[target][item["id"]] = item
@@ -268,7 +336,11 @@ def write_group(conn, group, expected, resume):
 
 
 def import_snapshot(engine, raw):
-    """Commit global rows once and each tenant atomically. Never update or delete."""
+    """Commit global rows once and each tenant atomically. Never update or delete.
+
+    The schema must already be migrated, and the writer never switched.
+    """
+    engine = bind(engine)
     rows = parse_snapshot(raw)
     digest = hashlib.sha256(raw).hexdigest()
     batches = {key: {t: {} for t in SCOPED} for key in rows[tenants]}
@@ -276,7 +348,8 @@ def import_snapshot(engine, raw):
         for key, row in rows[target].items():
             batches[row.get("tenant_id", key)][target][key] = row
     with engine.begin() as conn:
-        metadata.create_all(conn)
+        if conn.scalar(select(writer.c.revision).with_for_update()) != 0:
+            raise SnapshotError("the store is already in use")
         current = conn.execute(select(manifest)).mappings().one_or_none()
         if current is None:
             if any(

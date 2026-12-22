@@ -6,15 +6,15 @@ Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKR
 
 ## Piloto administrativo de la tarea 12
 
-Sin `ADMIN_PILOT_URL` se conserva el flujo normal. Auth siempre autentica, aplica MFA, comprueba los tokens de invitación y firma JWT. La [fachada temporal](apps/tenants/admin_facade.py) mantiene las URLs, permisos de entrada, serializers y respuestas DRF. En el modo product consume los permisos y planes calculados por [Operational](../operational/README.md#escritor-administrativo-aislado). El ORM de Django prepara la modificación dentro de una transacción y conserva una proyección de compatibilidad. La decisión de aceptar la escritura pertenece a Operational. Las invitaciones se envían tras confirmar la transacción. En ese modo `email_sent=false` no confirma entrega.
+Sin `ADMIN_PILOT_URL` se conserva el flujo normal. Auth siempre autentica, aplica MFA, comprueba los tokens de invitación y firma JWT. La [fachada temporal](apps/tenants/admin_facade.py) mantiene las URLs, permisos de entrada, serializers y respuestas DRF. En el modo product consume los permisos y planes calculados por [Operational](../operational/README.md#escritor-administrativo-aislado). El ORM de Django prepara la modificación dentro de una transacción y conserva una proyección de compatibilidad. Unos disparadores de PostgreSQL anotan qué filas cambian y solo esas viajan a Operational. La decisión de aceptar la escritura pertenece a Operational. Las invitaciones se envían tras confirmar la transacción. En ese modo `email_sent=false` no confirma entrega.
 
-**Solo para un laboratorio pequeño, una instalación por base.** Configurar todas las réplicas igual y detener jobs externos de administración durante el ensayo. El piloto serializa solicitudes con un bloqueo transaccional PostgreSQL. Lee el conjunto administrativo completo y transfiere la propuesta completa al cambiar datos. No habilitar con datos reales ni en despliegues mixtos. Fijar `ADMIN_PILOT_URL` al servicio aislado mediante HTTPS (HTTP solo en loopback) y suministrar `ADMIN_PILOT_INTERNAL_TOKEN` por un canal privado. Redis de revocación debe estar disponible y compartido con los dos verificadores. Activar `JWT_REVOCATION_REQUIRED=true` en Operational y Agent antes de ingresar al piloto. En ese modo ambos deniegan tokens si no pueden verificar la revocación. No compartir credenciales de bases de datos.
+**Desactivado por defecto y validado solo en laboratorio.** Configurar todas las réplicas igual y detener jobs externos de administración. Las peticiones comparten un bloqueo de PostgreSQL y avanzan a la vez. Solo las órdenes `admin_writer` las detienen, el tiempo de comparar el conjunto completo. No habilitar con datos reales antes de la [fase 9](../../ARCHITECTURE.md#fases-y-tareas) ni en despliegues mixtos. Fijar `ADMIN_PILOT_URL` al servicio aislado mediante HTTPS (HTTP solo en loopback) y suministrar `ADMIN_PILOT_INTERNAL_TOKEN` por un canal privado. Redis de revocación debe estar disponible y compartido con los dos verificadores. Activar `JWT_REVOCATION_REQUIRED=true` en Operational y Agent antes de ingresar al piloto. En ese modo ambos deniegan tokens si no pueden verificar la revocación. No compartir credenciales de bases de datos.
 
 Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py admin_writer ACCIÓN` siguiendo este orden.
 
 | Acción | Resultado requerido |
 | --- | --- |
-| status, arm | Comparar la copia inicial. Instalar las siete barreras PostgreSQL de escritura mediante un rol autorizado en la copia de Auth. Las escrituras ORM externas se rechazan incluso en sombra. |
+| status, arm | Comparar la copia inicial. Instalar las barreras y los disparadores de PostgreSQL mediante un rol autorizado en la copia de Auth. No son migraciones de Django y `disarm` los retira. Las escrituras ORM externas se rechazan incluso en sombra, también crear, borrar o desactivar personas. |
 | freeze, sync | Congelar cambios, drenar la operación previa y reconciliar el delta hacia Operational. Se espera `mode=frozen_auth` y `parity=True`. |
 | activate, status | Permitir product únicamente si coinciden las filas, roles, permisos efectivos y planes. Una caída o discrepancia bloquea el acceso administrativo. La salida de sesión permanece disponible. |
 | freeze, rollback, status | Congelar product. La proyección inversa se mantiene en cada operación. Resolver la última propuesta y exigir igualdad completa antes de devolver escritura a Auth. Si diverge, mantener la pausa e investigar. No restaurar una copia anterior. |
@@ -23,6 +23,25 @@ Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py ad
 Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escritor previo. Nunca deshabilitar la fachada como mecanismo de conmutación. La barrera evita escrituras accidentales de otros procesos, pero no sustituye los permisos de PostgreSQL. El ensayo reproducible se describe en [despliegue](../../deploy/README.md#ensayo-de-corte-administrativo).
 
 **Autoridad de identidad (tarea 22).** `IDENTITY_AUTHORITY_ENFORCED` vale `false` y Auth autoriza a todas las personas sin consultar a nadie. Solo en el laboratorio, con `true`, el [control](apps/shared/authority.py) pregunta al piloto si Auth conserva la autoridad antes de aceptar un token o sesión, emitir, renovar, introspeccionar o restablecer una contraseña. Una denegación o una caída bloquean. [Evidencias](../../ARCHITECTURE.md#tarea-22-validación-por-perfil-y-autoridad-única).
+
+## Informe de uso antes de migrar
+
+Tarea F1-02 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas). La ejecuta el operador en su instalación, con Auth en marcha:
+
+```powershell
+docker compose exec auth python manage.py auth_usage_report
+```
+
+[La orden](apps/security/management/commands/auth_usage_report.py) no escribe nada y muestra un JSON sin nombres, correos ni secretos.
+
+| Bloque | Para qué sirve |
+| --- | --- |
+| `people` | Tamaño de la importación, quién reinscribirá MFA y cuántos correos corregir (`needs_manual_review`) |
+| `credentials` | Último uso de cada cuenta de servicio. `seeded` marca las creadas al instalar. `not_tracked`: Auth no registra el uso de las claves de API |
+| `live_refresh_tokens` | Tokens de renovación vigentes, con los emitidos como *Flowkron* aparte |
+| `tenants`, `rows_to_move` | Volumen para dimensionar el traslado y las pruebas de carga |
+
+En una instalación muy pequeña los totales pueden señalar a una persona concreta: no publicar el resultado.
 
 ## Capacidades implementadas
 

@@ -57,7 +57,7 @@ See [AGENTS.md](AGENTS.md) for invariants/skills and [deploy/README.md](deploy/R
 
 **Objetivo.** Adoptar KronIAM 1.0.0 (`blandskron/kroniam:1.0.0`) como proveedor de identidad y retirar `backend/auth` por completo, sin perder capacidades de KronFlow y usando solo interfaces públicas y documentadas de KronIAM.
 
-**Diagnóstico del 22 de diciembre de 2026, KronFlow `e8b9212`.** Sustituye al del 21 de diciembre (`658c839`), hecho sobre versiones de desarrollo. **El cambio de autoridad sigue bloqueado** y Auth es el único emisor operativo. No se ha encontrado una carencia documentada de KronIAM 1.0.0 que impida retirar Auth. Faltan pruebas con esa versión y trabajo propio de KronFlow. Este roadmap es planificación: ninguna tarea F2 a F9 ha comenzado.
+**Diagnóstico del 22 de diciembre de 2026, KronFlow `e8b9212`.** Sustituye al del 21 de diciembre (`658c839`), hecho sobre versiones de desarrollo. **El cambio de autoridad sigue bloqueado** y Auth es el único emisor operativo. No se ha encontrado una carencia documentada de KronIAM 1.0.0 que impida retirar Auth. Faltan pruebas con esa versión y trabajo propio de KronFlow. De las tareas F2 a F9 solo está hecha F4-04, en laboratorio. F1-02 está en curso.
 
 **Cómo leerlo.** [Capacidades y brechas](#kroniam-100-capacidades-y-brechas) · [Inventario de Auth](#inventario-y-destino) · [Decisiones](#decisiones-de-arquitectura) · [Contrato objetivo](#contrato-objetivo-y-coexistencia) · [Fases](#fases-y-tareas) · [Criterios obligatorios](#criterios-obligatorios-y-dónde-se-validan) · [Historial](#historial-tareas-01-a-23)
 
@@ -111,7 +111,7 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | K4 | La configuración del BFF y de las API solo admite HTTPS o loopback. Rechazaría la [dirección interna](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/06-decisiones.md#adr-16) `http://kroniam:8000` | F2-02 |
 | K5 | Si KronIAM no responde, las API contestan 401, igual que con un token inválido | F3-02 |
 | K6 | Una sesión anterior al corte puede seguir abierta hasta 10 minutos, y una respuesta en curso hasta 120 segundos | F3-04 |
-| K7 | Las tareas 12 a 15 y 22 son pilotos: base desechable, bloqueo global, copia completa en cada cambio y tope de 500 mensajes de contacto | F4-04, F5-03, F5-04 |
+| K7 | Las tareas 13 a 15 son pilotos, con un tope de 500 mensajes de contacto. La base desechable, el bloqueo global y la copia completa de las tareas 12 y 22 quedaron resueltos en F4-04 | F5-03, F5-04 |
 | K8 | Django Admin y el superusuario son hoy la administración de plataforma | F5-05 |
 
 ### Inventario y destino
@@ -196,7 +196,7 @@ Migrar por persona en todos sus tenants. Estados `legacy → linking → externa
 ### Fases y tareas
 
 **Prioridad.** P0 protege datos, acceso o contratos. P1 habilita la adopción. P2 retira infraestructura.
-**Estado.** `Hecha`, `Lista` (puede empezar), `Pendiente` (espera sus dependencias), `Decisión` (espera al propietario) o `Bloqueada`.
+**Estado.** `Hecha`, `En curso`, `Lista` (puede empezar), `Pendiente` (espera sus dependencias), `Decisión` (espera al propietario) o `Bloqueada`.
 **Reglas comunes.** Un cambio por tarea, desactivado por defecto hasta F9. Solo datos sintéticos hasta F9-01. Una única autoridad por persona en todo momento. Cada tarea ejecuta la [validación proporcional](AGENTS.md#5-validación-proporcional-paridad-con-ci) y registra aquí su evidencia y el ensayo de su reversión. «R» es la [regla de reversión](#contrato-objetivo-y-coexistencia).
 
 ```mermaid
@@ -214,7 +214,7 @@ flowchart LR
   F8 --> F9[F9 Corte y retirada]
 ```
 
-El orden exacto lo fijan las dependencias de cada tarea. F4-04 abre la fase 5 y no depende de KronIAM: puede avanzar en paralelo con F2.
+El orden exacto lo fijan las dependencias de cada tarea. F4-04 abrió la fase 5: F5-03 y F5-04 no dependen de KronIAM y pueden avanzar en paralelo con F2.
 
 | Fase | Resultado | Puerta de salida |
 | --- | --- | --- |
@@ -243,7 +243,7 @@ El orden exacto lo fijan las dependencias de cada tarea. F4-04 abre la fase 5 y 
 
 ##### F1-02 · Uso real por instalación
 
-- **Prioridad y estado:** P0 · `Lista`
+- **Prioridad y estado:** P0 · `En curso`. La orden está validada con datos sintéticos. Falta ejecutarla en cada instalación
 - **Objetivo y alcance:** Medir, con recuentos y sin datos personales, qué usa cada instalación: personas activas, inactivas, sin correo verificado, con Google, con MFA y en varios tenants. También correos duplicados o erróneos, cuentas de servicio y claves de API usadas, y tokens *Flowkron* recientes.
 - **Dependencias:** F1-01.
 - **Componentes:** `backend/auth`, `deploy/bootstrap/iam_baseline.py`.
@@ -251,6 +251,8 @@ El orden exacto lo fijan las dependencias de cada tarea. F4-04 abre la fase 5 y 
 - **Aceptación:** Informe repetible. Consta el último uso de cada credencial de máquina y cuántas personas necesitan trato manual.
 - **Pruebas:** Fixture sintético con cada caso. Dos ejecuciones iguales y sin escrituras.
 - **Reversión:** No cambia datos. Retirar la orden.
+- **Evidencia, 22 de diciembre de 2026:** la orden [`auth_usage_report`](backend/auth/README.md#informe-de-uso-antes-de-migrar) no escribe y solo da totales, más el identificador interno y el último uso de cada credencial. En PostgreSQL 18 corre en una transacción de solo lectura, que rechazó una escritura de prueba. [Seis pruebas](backend/auth/apps/security/test_usage_report.py) cubren cada caso, dos ejecuciones iguales y la ausencia de datos personales. Auth pasó 119 pruebas en SQLite, con una omitida por ser exclusiva de PostgreSQL. La referencia mantiene 70 rutas, 91 operaciones y 20 modelos, y suma esta orden.
+- **Límite:** Auth no registra el uso de las claves de API, así que el informe no puede probar que estén sin usar. F7-01 debe confirmarlo con sus titulares.
 
 ##### F1-03 · Decisiones del propietario
 
@@ -403,7 +405,7 @@ El orden exacto lo fijan las dependencias de cada tarea. F4-04 abre la fase 5 y 
 
 ##### F4-04 · Membresías, roles y permisos en el producto
 
-- **Prioridad y estado:** P0 · `Lista`
+- **Prioridad y estado:** P0 · `Hecha` en laboratorio. Desactivada por defecto: Auth sigue siendo el escritor hasta la fase 9
 - **Objetivo y alcance:** Convertir los pilotos 11, 12 y 22 en el almacén definitivo de actores, vínculos, tenants, membresías, roles y permisos en Operational, con escrituras por fila y migraciones propias, fuera de los schemas de tenant.
 - **Dependencias:** Tareas 11, 12 y 22. No depende de KronIAM.
 - **Componentes:** `admin_snapshot.py`, `admin_writer.py`, `identity_authority.py`, `admin_facade.py` en Auth.
@@ -411,6 +413,12 @@ El orden exacto lo fijan las dependencias de cada tarea. F4-04 abre la fase 5 y 
 - **Aceptación:** Mismos ID. Cero diferencias de permisos efectivos frente a Auth. Retirar un rol rige en la petición siguiente. Siempre queda un propietario por tenant.
 - **Pruebas:** Comparación en sombra, concurrencia, interrupción, volumen definido con F1-02 y matriz de actualización.
 - **Reversión:** Congelar, conciliar el delta inverso y devolver la escritura a Auth.
+- **Resultado:** schema `product_admin` con [migraciones propias](backend/operational/app/services/admin_migrations.py) y [escritor por filas](backend/operational/app/services/admin_writer.py). Cada cambio compara la versión anterior de sus filas y reserva solo sus tenants y personas. La [fachada de Auth](backend/auth/apps/tenants/admin_facade.py) ya no copia ni compara todo en cada petición.
+- **Evidencia, 22 de diciembre de 2026:**
+  - El [ensayo de corte](deploy/bootstrap/admin_cutover_smoke.py) terminó con paridad completa en ida y vuelta. Cubre pérdida de respuesta, confirmación perdida, un tenant lento que no frena a otro, dos propietarios que se degradan a la vez, alta de empresa, purga y borrado de una persona.
+  - Las variantes de privacidad y contacto y los laboratorios de [APIs](deploy/bootstrap/oidc-lab/apis_smoke.py) y de [navegador](deploy/bootstrap/oidc-lab/bff_smoke.py) con dev2 siguen pasando sobre el nuevo almacén.
+  - Volumen sintético en un portátil, con 1.000 tenants, 10.000 personas y 14.990 membresías, una empresa con unas 5.000: consulta de 10 ms y cambio confirmado de 27 ms de mediana en Operational, sin contar la red ni Auth. Quitar un permiso a un rol de esa empresa tardó 0,5 s. La comparación completa del operador, 2,2 s.
+- **Límites:** el volumen se eligió sin medidas reales: repetir la prueba si F1-02 da cifras mayores. Compose no incluye el proceso privado. Las tablas de `product_admin` guardan correos de invitación y aún no figuran en el inventario de datos: añadirlas en F5-04 antes de usar datos reales.
 
 #### Fase 5. Desacoplar el dominio comercial y operativo
 
@@ -438,7 +446,7 @@ El orden exacto lo fijan las dependencias de cada tarea. F4-04 abre la fase 5 y 
 
 ##### F5-03 · Ciclo de vida y WhatsApp
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Lista`
 - **Objetivo y alcance:** Activar de forma permanente la tarea 13: provisión, suspensión, rotación de ingesta, demo, purga y sesiones de Baileys coordinadas por Operational, con rutas propias en vez de la fachada de Django.
 - **Dependencias:** F4-04.
 - **Componentes:** `tenants/{id}/runtime`, `tenants/{id}/whatsapp`, Operational, worker, `backend/baileys`.
@@ -449,7 +457,7 @@ El orden exacto lo fijan las dependencias de cada tarea. F4-04 abre la fase 5 y 
 
 ##### F5-04 · Contacto, privacidad y auditoría
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Lista`
 - **Objetivo y alcance:** Activar de forma permanente las tareas 14 y 15 y conservar el histórico de auditoría de Auth. Coordinar los derechos de la persona entre los dos productos.
 - **Dependencias:** F4-04.
 - **Componentes:** `contact/*`, `me/export`, `me/erase`, avatares, `audit/`, retención, `compliance/data_inventory.yaml`.

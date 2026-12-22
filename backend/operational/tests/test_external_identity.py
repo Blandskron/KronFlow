@@ -22,6 +22,7 @@ from app.core import external_identity as profile
 from app.core.config import Settings
 from app.core.security import get_current_principal
 from app.services import identity_authority as identity
+from app.services.admin_migrations import migrate
 from app.services.admin_snapshot import SnapshotError, import_snapshot
 from app.services.admin_writer import dispatch
 from test_admin_snapshot import sample
@@ -70,10 +71,11 @@ class IdentityCase(unittest.TestCase):
         self.data["memberships"][0].update(status="active", revoked_at=None)
         self.data["roles"][0]["code"] = "TENANT_OWNER"
         self.data["invitations"][0]["role_code"] = "TENANT_OWNER"
+        self.db = identity.s.bind(self.db)
+        migrate(self.db)
         import_snapshot(self.db, json.dumps(self.data, sort_keys=True).encode())
-        identity.links.create(self.db)
         dispatch(self.db, "freeze", 0)
-        state = dispatch(self.db, "status")
+        state = dispatch(self.db, "compare")
         dispatch(self.db, "activate", 1, expected=state["digest"])
 
         self.settings = configuration()

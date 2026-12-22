@@ -128,7 +128,7 @@ def prepare(config, work, cleanup, both_tenants=False):
     subprocess.run([BINARIES / "initdb", "-D", data, "-A", "trust", "-U", "pilot", "--no-locale", "-E", "UTF8"], **quiet)
     subprocess.run([BINARIES / "pg_ctl", "-D", data, "-l", work / "pg.log", "-o", f"-p 55431 -h 127.0.0.1 -k {work}", "-w", "start"], **quiet)
     cleanup.callback(subprocess.run, [BINARIES / "pg_ctl", "-D", data, "-m", "fast", "-w", "stop"], **quiet)
-    for name in ("identity", "kf_admin_stage_task22", "runtime"):
+    for name in ("identity", "product_admin", "runtime"):
         subprocess.run(["createdb", "-h", "127.0.0.1", "-p", "55431", "-U", "pilot", name], **quiet)
     cache = [redis(work)]
     cleanup.callback(lambda: (cache[0].terminate(), cache[0].wait()))
@@ -140,8 +140,8 @@ def prepare(config, work, cleanup, both_tenants=False):
         JWT_PRIVATE_KEY_PATH=str(work / "private.pem"), JWT_PUBLIC_KEY_PATH=str(work / "public.pem"),
     )
     runpy.run_path(str(AUTH / "scripts/generate_jwt_keys.py"))
-    stage = "postgresql+psycopg://pilot@127.0.0.1:55431/kf_admin_stage_task22"
-    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(ADMIN_STAGING_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
+    stage = "postgresql+psycopg://pilot@127.0.0.1:55431/product_admin"
+    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
     common = dict(
         INTERNAL_TOKEN=internal, JWT_PUBLIC_KEY_PATH=str(work / "public.pem"), JWT_REVOCATION_REQUIRED="true",
         REDIS_URL="redis://127.0.0.1:16379/0", EXTERNAL_IDENTITY_ENABLED="true",
@@ -180,6 +180,7 @@ def prepare(config, work, cleanup, both_tenants=False):
 
     logging.disable(logging.CRITICAL)
     from app.services import identity_authority as identity
+    from app.services.admin_migrations import migrate
     from app.services.admin_snapshot import import_snapshot
     from apps.rbac.models import MembershipRole
     from apps.tenants.admin_export import export_admin
@@ -215,6 +216,7 @@ def prepare(config, work, cleanup, both_tenants=False):
     export_admin(work / "admin.json")
     engine = create_engine(stage)
     cleanup.callback(engine.dispose)
+    migrate(engine)
     import_snapshot(engine, (work / "admin.json").read_bytes())
     wait("http://127.0.0.1:18091/internal/admin/v1/status", "POST")
     for action in ("arm", "freeze", "sync", "activate"):

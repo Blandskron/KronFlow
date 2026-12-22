@@ -83,20 +83,23 @@ def execute_iam_retention(
 def _purge_due(tenant_id, current):
     from django.db import transaction
     from apps.tenants import admin_facade as facade
-    from apps.tenants.admin_fence import armed
+    from apps.tenants.admin_fence import drain
     from apps.tenants.lifecycle import command
 
     with transaction.atomic():
         product = False
         if settings.ADMIN_PILOT_URL:
             facade.lock()
-            before = facade.snapshot()
-            state = facade.current(before)
+            state = facade.remote("status")
             product = state["mode"] == "product"
-            if state["mode"] not in {"auth", "product"} or (product and (
-                not armed() or not facade.matches(state, before)
-            )):
+            if state["mode"] not in {"auth", "product"}:
                 raise facade.Unavailable
+            if product:
+                facade.start_capture()
+                # Purging cannot be undone: both sides must already agree that it has no access.
+                plans = facade.insist("lookup", tenants=[tenant_id])["plans"]
+                if plans != facade.local_access([], [tenant_id])["plans"] or plans[str(tenant_id)]["entitlements"]:
+                    raise facade.Unavailable
         tenant = Tenant.objects.select_for_update().filter(
             pk=tenant_id, status=Tenant.Status.PENDING_PURGE, purge_after__lte=current,
         ).first()
@@ -113,7 +116,7 @@ def _purge_due(tenant_id, current):
             raise ValueError("Missing purge receipt")
         tenant.delete()
         if product:
-            facade.prepare_changes(state, facade.snapshot())
+            facade.publish(drain())
         return True
 
 

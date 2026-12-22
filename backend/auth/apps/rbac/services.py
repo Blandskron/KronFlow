@@ -78,13 +78,7 @@ def product_decision(membership):
     context = access_context.get()
     if context is None:
         return None
-    decision = context["members"].get(str(membership.pk))
-    if decision is None:
-        # Newly created during onboarding. The response is released only after product validation.
-        return None
-    if decision["tenant_id"] != membership.tenant_id or decision["user_id"] != membership.user_id:
-        return {"roles": [], "permissions": []}
-    return decision
+    return context.decision(membership)
 
 
 def role_permissions_for_membership(membership):

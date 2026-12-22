@@ -62,6 +62,8 @@ def exercise(work, service_env):
         user.profile.save()
         return user
 
+    actor.password = password
+
     owner, other = actor("owner"), actor("other")
     tenant, first = create_owned_tenant(owner, "First")
     second, _ = create_owned_tenant(owner, "Second")
@@ -121,11 +123,13 @@ def exercise(work, service_env):
     assert "parity=True" in command("sync")
     assert "mode=product" in command("activate")
 
-    # Lose the response after Operational commits. The local projection must
-    # roll back, then the next locked request compensates exactly that proposal.
+    # Operational accepts, then neither its answer nor the cancellation arrives. The local
+    # projection must roll back, and the next operation reverts exactly that proposal.
     def lose_ack(action, **body):
+        if action == "settle":
+            raise Unavailable
         state = remote(action, **body)
-        if action == "prepare":
+        if action == "change":
             raise Unavailable
         return state
 
@@ -161,7 +165,7 @@ def exercise(work, service_env):
     assert stale.get("/api/v1/auth/me/").status_code == 401
     assert (
         "crm.manage"
-        not in remote("status")["access"]["members"][str(member.pk)]["permissions"]
+        not in remote("lookup", memberships=[member.pk])["members"][str(member.pk)]["permissions"]
     )
     with patch(
         "apps.tenants.serializers.send_invitation_email", return_value=True
@@ -210,17 +214,180 @@ def exercise(work, service_env):
         if expected == 200:
             assert result["Cache-Control"] == "no-store"
     print("OK: product plan, HTTP runtime provisioning and single-use rotation")
+    exercise_concurrency(client, owner, tenant, second, login)
+    exercise_lifecycle(owner, tenant, actor, login)
+    assert "parity=True" in command("status")
     assert "parity=True" in command("freeze")
     assert "mode=auth" in command("rollback")
     assert "armed=False" in command("disarm")
     assert Tenant.objects.get(pk=tenant.pk).plan == "pro"
     assert member.membership_roles.get().role.code == "VIEWER"
-    assert tenant.invitations.get().status == "accepted"
+    assert tenant.invitations.get(email="new@example.com").status == "accepted"
     assert client.get(prefix + "members/").status_code == 200
     connection.close()
     print(
         "OK: fence, forward delta, owner, tenant switch, revocation, invitation replay, plan and rollback"
     )
+
+
+def exercise_concurrency(client, owner, tenant, second, login):
+    """Real transactions in parallel: isolation between tenants and a single last owner."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from apps.rbac.models import MembershipRole
+    from apps.tenants import admin_facade as facade
+    from apps.tenants.models import Tenant, TenantMembership
+    from django.contrib.auth import get_user_model
+    from django.db import connection
+
+    original = facade.remote
+    elsewhere, _ = login(owner, second)
+    client, _ = login(owner, tenant)
+    prefix = f"/api/v1/tenants/{tenant.pk}/"
+
+    def call(request):
+        try:
+            return request().status_code
+        finally:
+            connection.close()
+
+    # The first tenant's change stays open while another tenant works normally.
+    held, release = threading.Event(), threading.Event()
+
+    def slow(action, **body):
+        result = original(action, **body)
+        if action == "change" and body["items"][0]["new"]["id"] == tenant.pk:
+            held.set()
+            assert release.wait(20)
+        return result
+
+    with patch.object(facade, "remote", slow), ThreadPoolExecutor(2) as pool:
+        first = pool.submit(call, lambda: client.patch(prefix, {"name": "Slow"}, format="json"))
+        assert held.wait(20)
+        other = pool.submit(call, lambda: elsewhere.patch(
+            f"/api/v1/tenants/{second.pk}/", {"name": "Quick"}, format="json"))
+        try:
+            assert other.result(timeout=10) == 200
+            assert not first.done()
+        finally:
+            release.set()
+        assert first.result(timeout=20) == 200
+    print("OK: a slow change in one tenant does not hold another")
+
+    # Two owners demote each other at once. Both pass Django's check, only one may win.
+    peer = TenantMembership.objects.get(tenant=tenant, user__username="other")
+    mine = TenantMembership.objects.get(tenant=tenant, user=owner)
+    assert client.patch(
+        prefix + f"members/{peer.pk}/", {"role_codes": ["TENANT_OWNER"]}, format="json"
+    ).status_code == 200
+    rival, _ = login(get_user_model().objects.get(username="other"), tenant)
+    barrier = threading.Barrier(2)
+
+    def together(action, **body):
+        if action == "change":
+            try:
+                barrier.wait(5)
+            except threading.BrokenBarrierError:
+                pass
+        return original(action, **body)
+
+    with patch.object(facade, "remote", together), ThreadPoolExecutor(2) as pool:
+        results = [
+            pool.submit(call, lambda a=actor, m=target: a.patch(
+                prefix + f"members/{m.pk}/", {"role_codes": ["VIEWER"]}, format="json"))
+            for actor, target in ((client, peer), (rival, mine))
+        ]
+        codes = sorted(result.result(timeout=40) for result in results)
+    owners = MembershipRole.objects.filter(membership__tenant=tenant, role__code="TENANT_OWNER")
+    assert codes[0] == 200 and codes[1] >= 400 and owners.count() == 1, (codes, owners.count())
+    survivor, demoted = (mine, peer) if owners.get().membership_id == mine.pk else (peer, mine)
+    MembershipRole.objects.filter(membership=survivor).get()
+    if survivor is peer:
+        rival, _ = login(peer.user, tenant)
+        assert rival.patch(
+            prefix + f"members/{mine.pk}/", {"role_codes": ["TENANT_OWNER"]}, format="json"
+        ).status_code == 200
+        client, _ = login(owner, tenant)
+        assert client.patch(
+            prefix + f"members/{peer.pk}/", {"role_codes": ["VIEWER"]}, format="json"
+        ).status_code == 200
+
+    # The process dies after Django commits. The outcome is confirmed later, never reverted.
+    def silent(action, **body):
+        if action == "settle":
+            raise facade.Unavailable
+        return original(action, **body)
+
+    client, _ = login(owner, tenant)
+    with patch.object(facade, "remote", silent):
+        assert client.patch(prefix, {"name": "Committed"}, format="json").status_code == 200
+    assert original("status")["pending"]
+    assert client.patch(prefix, {"name": "After"}, format="json").status_code == 200
+    assert not original("status")["pending"]
+    assert Tenant.objects.get(pk=tenant.pk).name == "After"
+    print("OK: concurrent owners keep one, and an unconfirmed commit survives")
+
+
+def exercise_lifecycle(owner, tenant, actor, login):
+    """A company created, purged and a person deleted while the product is the writer."""
+    from datetime import timedelta
+
+    from apps.audit.management.commands.run_iam_retention import _purge_due
+    from apps.tenants import admin_facade as facade
+    from apps.tenants import admin_fence
+    from apps.tenants.models import Tenant, TenantInvitation, TenantMembership
+    from django.conf import settings
+    from django.contrib.auth import get_user_model
+    from django.db import DatabaseError, transaction
+    from django.utils import timezone
+    from rest_framework.test import APIClient
+
+    def through_facade(operation):
+        with transaction.atomic():
+            facade.lock()
+            facade.start_capture()
+            result = operation()
+            facade.publish(admin_fence.drain())
+        return result
+
+    try:
+        get_user_model().objects.create_user(username="outside")
+    except DatabaseError:
+        pass
+    else:
+        raise AssertionError("a person was created outside the facade")
+    founder = through_facade(lambda: actor("founder"))
+    client = APIClient()
+    signed = client.post("/api/v1/auth/login/", {"email": founder.email, "password": actor.password}, format="json")
+    assert signed.status_code == 200, signed.status_code
+    client.credentials(HTTP_AUTHORIZATION="Bearer " + signed.data["data"]["access"])
+    created = client.post("/api/v1/tenants/onboarding/", {"name": "Third", "legal_name": "Third"}, format="json")
+    assert created.status_code in (200, 201), (created.status_code, created.data)
+    third = Tenant.objects.get(name="Third")
+    own = TenantMembership.objects.get(tenant=third, user=founder)
+    decision = facade.remote("lookup", memberships=[own.pk])["members"][str(own.pk)]
+    assert decision["roles"] == ["TENANT_OWNER"]
+    print("OK: onboarding in product mode")
+
+    now = timezone.now()
+    through_facade(lambda: Tenant.objects.filter(pk=third.pk).update(
+        status="pending_purge", pending_purge_at=now - timedelta(days=31), purge_after=now - timedelta(days=1)))
+    settings.TENANT_LIFECYCLE_PURGE_TOKEN = "synthetic"
+    receipt = {"purged": True, "auth_tenant_id": third.pk}
+    with patch("apps.tenants.lifecycle.command", return_value=receipt):
+        assert _purge_due(third.pk, now)
+    assert not Tenant.objects.filter(pk=third.pk).exists()
+    assert str(third.pk) not in facade.remote("lookup", tenants=[third.pk])["plans"]
+
+    # Deleting a person clears who invited, in rows of a tenant they do not belong to.
+    invitation = through_facade(lambda: TenantInvitation.objects.create(
+        tenant=tenant, email="later@example.com", token_hash="synthetic", role_code="VIEWER",
+        invited_by=founder, expires_at=now + timedelta(days=1)))
+    through_facade(founder.delete)
+    invitation.refresh_from_db()
+    assert invitation.invited_by_id is None
+    print("OK: purge and personal deletion keep both sides equal")
 
 
 def main():
@@ -238,14 +405,14 @@ def main():
         env = dict(
             os.environ,
             ADMIN_PILOT_INTERNAL_TOKEN=secrets.token_urlsafe(),
-            ADMIN_STAGING_DATABASE_URL="postgresql+psycopg://pilot@127.0.0.1:55432/kf_admin_stage_test",
+            PRODUCT_ADMIN_DATABASE_URL="postgresql+psycopg://pilot@127.0.0.1:55432/product_admin",
         )
         from contextlib import ExitStack
 
         with ExitStack() as cleanup:
             for port, name in (
                 ("55431", "identity"),
-                ("55432", "kf_admin_stage_test"),
+                ("55432", "product_admin"),
                 ("55433", "runtime"),
             ):
                 data = work / name

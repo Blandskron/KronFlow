@@ -112,3 +112,28 @@ Para tenants existentes, despues de agregar nuevas tablas tenant activas se debe
 ## Protocolo y licencia
 
 La auditoría integral del servicio (inventario de endpoints, integraciones, roadmap y evidencias) está en [AUDIT.md](AUDIT.md). Las fronteras entre servicios están en [ARCHITECTURE.md](../../ARCHITECTURE.md); las reglas agénticas y de validación viven en [AGENTS.md](../../AGENTS.md) y [.agents/skills/backend-multitenant/SKILL.md](../../.agents/skills/backend-multitenant/SKILL.md). Distribuido bajo [Apache License 2.0](../../LICENSE). No incluyas secretos, ingest keys ni datos personales en documentación o logs.
+
+## Ciclo de vida de tenants
+
+El piloto de la tarea 13 está apagado por defecto. Auth sigue verificando identidad, permisos y tenant. Con `TENANT_LIFECYCLE_ENABLED=true`, la API rechaza las mutaciones heredadas incluso durante la pausa. El contrato interno usa `POST /internal/tenants/{tenant_id}/lifecycle`, `X-Internal-Token`, `Idempotency-Key` opaca y un JSON con `operation`. El identificador debe proceder de la autorización de servidor. El modelo rechaza campos desconocidos, incluido el schema.
+
+| Operación | Condiciones y efecto |
+| --- | --- |
+| provision | Requiere slug y plan. Crea o actualiza el runtime sin recrear el schema. |
+| suspend, activate | Suspender bloquea el runtime y cancela inicios pendientes. Activar exige provisión y desconexión resuelta. |
+| rotate | Solo activo. Una repetición devuelve 409 interno sin revelar ni cambiar otra vez la clave. Si se perdió, autorizar otra rotación con clave de solicitud nueva. |
+| demo | Requiere runtime activo y TENANT_LIFECYCLE_DEMO. Datos y documentos sintéticos. |
+| start, stop | Persisten la intención antes del contacto con Baileys. GET sobre la misma ruta con sufijo /session solo consulta sesiones activas del tenant. |
+| purge | Requiere X-Purge-Authorization adicional, runtime suspendido, desconexión resuelta y pending_purge_at anterior a purge_after ya vencido. La fachada verifica el expediente bajo bloqueo. Un runtime ausente sin recibo exige conciliación manual. |
+
+La tabla compartida `tenant_lifecycle_jobs` se crea con las tablas públicas y sobrevive a la purga. Los trabajos locales se confirman junto con sus efectos SQL. El bloqueo por tenant y la unicidad por tenant, operación y huella de clave serializan reintentos. Otra carga útil para la misma clave genera conflicto. Solo se almacenan metadatos y huellas, sin QR, tokens ni contenido de sesión. Conservar los recibos de purga para impedir la reutilización de identificadores.
+
+El worker procesa los pendientes aun con el tenant suspendido. Consulta el estado remoto antes de repetir, con espera exponencial hasta 300 segundos. La entrega de red puede repetirse. Se busca alcanzar el estado solicitado. No existe transacción distribuida con Auth o Baileys.
+
+### Pausa y reversión
+
+1. Congelar mutaciones administrativas y retención. Poner `TENANT_LIFECYCLE_PAUSED=true` en API y worker, esperar a que finalicen las solicitudes en curso.
+2. Revisar `SELECT tenant_id, operation, state, attempts, available_at FROM tenant_lifecycle_jobs WHERE state = 'pending' ORDER BY available_at` en la base de Operational. Cotejar runtime, proyección de Auth y estado del conector. Resolver discrepancias antes de abrir accesos. Para drenar, reanudar solo el worker con las entradas bloqueadas.
+3. Con cero pendientes y paridad confirmada, detener el consumidor, desactivar el piloto en los tres servicios y reabrir la fachada. Conservar recibos. No reenviar trabajos completados. La reversión de coordinación no restaura un schema purgado ni una clave previa.
+
+Ejecutar `python -m unittest discover -s tests -p test_tenant_lifecycle.py -v` sobre PostgreSQL desechable. Véase también el [ensayo de integración](../../deploy/bootstrap/admin_cutover_smoke.py).

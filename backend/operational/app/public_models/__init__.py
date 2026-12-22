@@ -2,6 +2,7 @@ from app.public_models.billing_reference import BillingReference
 from app.public_models.capture_access import PublicCaptureForm, ScopedIntegrationCredential
 from app.public_models.channel_route import PublicChannelWebhookRoute
 from app.public_models.erasure_tombstone import PrivacyErasureTombstone
+from app.public_models.lifecycle_job import LifecycleJob
 from app.public_models.migration_registry import MigrationRegistry
 from app.public_models.security_incident import SecurityIncident
 from app.public_models.system_event import SystemEvent
@@ -11,6 +12,7 @@ from app.public_models.webchat import PublicWebchatWidget
 
 __all__ = [
     "BillingReference",
+    "LifecycleJob",
     "MigrationRegistry",
     "PrivacyErasureTombstone",
     "PublicCaptureForm",

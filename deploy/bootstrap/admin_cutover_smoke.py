@@ -32,6 +32,9 @@ def exercise(work, service_env):
         JWT_PUBLIC_KEY_PATH=str(work / "public.pem"),
         DATABASE_URL="postgresql://pilot@127.0.0.1:55431/identity",
         REDIS_URL="redis://127.0.0.1:16379/0",
+        TENANT_LIFECYCLE_ENABLED="true",
+        OPERATIONAL_SERVICE_URL="http://127.0.0.1:18092",
+        OPERATIONAL_INTERNAL_TOKEN=service_env["INTERNAL_TOKEN"],
         ADMIN_PILOT_URL="http://127.0.0.1:18091",
         ADMIN_PILOT_INTERNAL_TOKEN=service_env["ADMIN_PILOT_INTERNAL_TOKEN"],
     )
@@ -193,14 +196,20 @@ def exercise(work, service_env):
     admin = APIClient()
     owner.is_superuser = True
     admin.force_authenticate(user=owner, token={"amr": "mfa"})
-    with patch("apps.tenants.services.provision_operational_runtime"):
-        plan = admin.post(
-            prefix + "subscription/activate/", {"plan": "pro"}, format="json"
-        )
-        assert (
-            plan.status_code == 200
-            and plan.data["data"]["subscription"]["plan"] == "pro"
-        )
+    plan = admin.post(prefix + "subscription/activate/", {"plan": "pro"}, format="json")
+    assert (
+        plan.status_code == 200 and plan.data["data"]["subscription"]["plan"] == "pro"
+    )
+    tenant.refresh_from_db()
+    assert tenant.operational_runtime.plan == "pro"
+    assert tenant.operational_runtime.status == "active"
+    rotate = prefix + "runtime/rotate-ingest-key/"
+    for expected in (200, 409):
+        result = client.post(rotate, {}, format="json", HTTP_IDEMPOTENCY_KEY="repeat")
+        assert result.status_code == expected, result.status_code
+        if expected == 200:
+            assert result["Cache-Control"] == "no-store"
+    print("OK: product plan, HTTP runtime provisioning and single-use rotation")
     assert "parity=True" in command("freeze")
     assert "mode=auth" in command("rollback")
     assert "armed=False" in command("disarm")
@@ -234,7 +243,11 @@ def main():
         from contextlib import ExitStack
 
         with ExitStack() as cleanup:
-            for port, name in (("55431", "identity"), ("55432", "kf_admin_stage_test")):
+            for port, name in (
+                ("55431", "identity"),
+                ("55432", "kf_admin_stage_test"),
+                ("55433", "runtime"),
+            ):
                 data = work / name
                 run(
                     "initdb",
@@ -291,6 +304,27 @@ def main():
             )
             cleanup.callback(server.wait)
             cleanup.callback(server.terminate)
+            env["INTERNAL_TOKEN"] = secrets.token_urlsafe()
+            runtime = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "app.main:app",
+                    "--port",
+                    "18092",
+                    "--no-access-log",
+                ],
+                cwd=OP,
+                env=dict(
+                    os.environ,
+                    TENANT_LIFECYCLE_ENABLED="true",
+                    INTERNAL_TOKEN=env["INTERNAL_TOKEN"],
+                    DATABASE_URL="postgresql+psycopg://pilot@127.0.0.1:55433/runtime",
+                ),
+            )
+            cleanup.callback(runtime.wait)
+            cleanup.callback(runtime.terminate)
             exercise(work, env)
 
 

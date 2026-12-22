@@ -1,9 +1,10 @@
 import { registerLocaleData } from '@angular/common';
 import localeEsCl from '@angular/common/locales/es-CL';
-import { ApplicationConfig, LOCALE_ID, provideZonelessChangeDetection } from '@angular/core';
+import { ApplicationConfig, LOCALE_ID, inject, provideAppInitializer, provideZonelessChangeDetection } from '@angular/core';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes';
+import { AuthService } from './domains/auth/data-access/auth-api.service';
 import { authInterceptor } from './core/interceptors/auth.interceptor';
 
 registerLocaleData(localeEsCl);
@@ -13,6 +14,7 @@ export const appConfig: ApplicationConfig = {
     provideZonelessChangeDetection(),
     { provide: LOCALE_ID, useValue: 'es-CL' },
     provideHttpClient(withInterceptors([authInterceptor])),
+    provideAppInitializer(() => inject(AuthService).restoreExternalSession()),
     provideRouter(routes, withComponentInputBinding())
   ]
 };

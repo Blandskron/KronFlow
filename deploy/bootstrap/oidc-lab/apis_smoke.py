@@ -14,6 +14,7 @@ from contextlib import ExitStack
 from glob import glob
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -88,10 +89,10 @@ class Provider:
         return {name: token["access"] for name, token in self.tokens.items()}
 
 
-def start(cleanup, module, port, cwd, env):
+def start(cleanup, module, port, cwd, env, *options, log=subprocess.DEVNULL):
     process = subprocess.Popen(
-        [sys.executable, "-B", "-m", "uvicorn", module, "--port", str(port), "--no-access-log", "--log-level", "error"],
-        cwd=cwd, env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [sys.executable, "-B", "-m", "uvicorn", module, "--port", str(port), "--no-access-log", "--log-level", "error", *options],
+        cwd=cwd, env={**os.environ, **env}, stdout=log, stderr=log,
     )
     cleanup.callback(process.wait)
     cleanup.callback(process.terminate)
@@ -120,8 +121,8 @@ def redis(work):
     raise AssertionError("redis did not start")
 
 
-def exercise(config, work, cleanup):
-    provider = Provider(config)
+def prepare(config, work, cleanup, both_tenants=False):
+    """Auth, Operational, Agent and the administrative pilot with synthetic accounts."""
     data = work / "pg"
     quiet = dict(check=True, stdout=subprocess.DEVNULL)
     subprocess.run([BINARIES / "initdb", "-D", data, "-A", "trust", "-U", "pilot", "--no-locale", "-E", "UTF8"], **quiet)
@@ -208,6 +209,9 @@ def exercise(config, work, cleanup):
     wait("http://127.0.0.1:%d/ready" % PORTS["agent"])
     for item in (tenant, foreign):
         provision_operational_runtime(item)
+    if both_tenants:
+        second = TenantMembership.objects.create(tenant=foreign, user=owner, status="active")
+        MembershipRole.objects.create(membership=second, role=foreign.roles.get(code="TENANT_OWNER"))
     export_admin(work / "admin.json")
     engine = create_engine(stage)
     cleanup.callback(engine.dispose)
@@ -216,6 +220,17 @@ def exercise(config, work, cleanup):
     for action in ("arm", "freeze", "sync", "activate"):
         with open(os.devnull, "w") as sink:
             call_command("admin_writer", action, stdout=sink)
+    return SimpleNamespace(
+        APIClient=APIClient, identity=identity, engine=engine, cache=cache, password=password, pilot_token=pilot_token,
+        owner=owner, colleague=colleague, tenant=tenant, foreign=foreign, member=member,
+    )
+
+
+def exercise(config, work, cleanup):
+    provider = Provider(config)
+    lab = prepare(config, work, cleanup)
+    APIClient, identity, cache, password = lab.APIClient, lab.identity, lab.cache, lab.password
+    owner, colleague, tenant, foreign, member = lab.owner, lab.colleague, lab.tenant, lab.foreign, lab.member
 
     def login(user):
         response = APIClient().post(
@@ -231,12 +246,12 @@ def exercise(config, work, cleanup):
     both("legacy before link", 200, session["access"])
     both("external without link", 403, provider.access(), tenant.pk)
     actor, subject = owner.pk, provider.tokens["operational"]["sub"]
-    identity.transition(engine, actor, "linking", 0, config["issuer"], subject)
+    identity.transition(lab.engine, actor, "linking", 0, config["issuer"], subject)
     both("legacy while linking", 200, session["access"])
     both("external while linking", 403, provider.access(), tenant.pk)
     print("OK Auth is the only authority before the cut", flush=True)
 
-    identity.transition(engine, actor, "external", 1)
+    identity.transition(lab.engine, actor, "external", 1)
     both("token issued before the cut", 403, provider.access(), tenant.pk)
     time.sleep(1.1)
     access = provider.renew()
@@ -294,11 +309,11 @@ def exercise(config, work, cleanup):
     both("Redis back", 200, peer["access"])
 
     # Rollback R: block, then return to Auth with a new sign-in.
-    identity.transition(engine, actor, "blocked", 2)
+    identity.transition(lab.engine, actor, "blocked", 2)
     both("blocked external", 403, access, tenant.pk)
     both("blocked legacy", 401, session["access"])
     expect("blocked login", login(owner)[0], 403)
-    identity.transition(engine, actor, "legacy", 3)
+    identity.transition(lab.engine, actor, "legacy", 3)
     both("old session stays closed", 401, session["access"])
     both("external after rollback", 403, provider.renew(), tenant.pk)
     time.sleep(1.1)
@@ -313,7 +328,7 @@ def exercise(config, work, cleanup):
     print("OK provider outage denies external tokens and keeps Auth working", flush=True)
 
 
-if __name__ == "__main__":
+def main(run):
     if not __debug__ or not Path("/.dockerenv").exists():
         raise RuntimeError("Use the disposable container with assertions enabled")
     config = json.loads(sys.stdin.readline())
@@ -321,4 +336,8 @@ if __name__ == "__main__":
     os.environ.clear()
     os.environ.update(PATH=path, HOME="/tmp", PYTHONDONTWRITEBYTECODE="1")
     with TemporaryDirectory() as folder, ExitStack() as cleanup:
-        exercise(config, Path(folder), cleanup)
+        run(config, Path(folder), cleanup)
+
+
+if __name__ == "__main__":
+    main(exercise)

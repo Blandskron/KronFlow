@@ -1,11 +1,12 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, catchError, finalize, map, of, shareReplay, switchMap, tap, throwError } from 'rxjs';
-import { API_BASE_URL } from '@core/config/api.config';
+import { DOCUMENT, DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { NEVER, Observable, catchError, finalize, map, of, shareReplay, switchMap, tap, throwError, timeout } from 'rxjs';
+import { API_BASE_URL, BFF_BASE_URL } from '@core/config/api.config';
 import { ApiErrorBody, ApiResponse } from '@shared/types/api.types';
 import {
   AuthError,
   AuthOptions,
+  ExternalSession,
   GoogleLoginRequest,
   LoginRequest,
   LoginResponse,
@@ -27,13 +28,21 @@ import {
   writeTokens
 } from '@core/utils/token-storage';
 
+const SESSION_CHANNEL = 'kronflow.session';
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
+  private readonly document = inject(DOCUMENT);
+  private readonly bffUrl = inject(BFF_BASE_URL);
+  private readonly channel = this.openChannel();
   private refreshRequest$: Observable<RefreshResponse> | null = null;
 
   readonly accessToken = signal<string | null>(readAccessToken());
   readonly refreshToken = signal<string | null>(readRefreshToken());
+  /** In memory only: a reload asks the server for it again. */
+  readonly externalSession = signal<ExternalSession | null>(null);
+  readonly externalLoginEnabled = this.bffUrl !== null;
   readonly currentTenantId = signal<number | null>(readTenantId());
   readonly currentUser = signal<User | null>(null);
   readonly currentTenant = signal<Tenant | null>(null);
@@ -42,7 +51,7 @@ export class AuthService {
   readonly subscription = signal<SubscriptionInfo | null>(null);
   readonly isLoading = signal(false);
 
-  readonly isAuthenticated = computed(() => Boolean(this.accessToken()));
+  readonly isAuthenticated = computed(() => Boolean(this.externalSession() || this.accessToken()));
   readonly requiresTenantOnboarding = computed(() => this.isAuthenticated() && Boolean(this.currentUser()) && !this.currentTenant());
   readonly displayName = computed(() => {
     const user = this.currentUser();
@@ -60,7 +69,7 @@ export class AuthService {
   setCurrentTenant(tenant: Tenant | null): void {
     this.currentTenant.set(tenant);
     this.currentTenantId.set(tenant?.id ?? null);
-    writeTenantId(tenant?.id ?? null);
+    this.rememberTenant();
   }
 
   authOptions(): Observable<AuthOptions> {
@@ -102,7 +111,77 @@ export class AuthService {
     );
   }
 
+  /**
+   * Runs before the first route. Without a KronIAM session, Auth sessions continue untouched,
+   * also when the session backend does not answer.
+   */
+  restoreExternalSession(): Observable<ExternalSession | null> {
+    if (!this.bffUrl) {
+      return of(null);
+    }
+    return this.fetchExternalSession().pipe(timeout(5000), catchError(() => of(null)));
+  }
+
+  startExternalLogin(returnTo = ''): void {
+    const query = returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : '';
+    this.document.location.assign(`${this.bffUrl}/login${query}`);
+  }
+
+  /** Reloads the application: no data of the previous tenant stays in memory. */
+  selectTenant(tenantId: number): Observable<never> {
+    return this.http.post(`${this.bffUrl}/tenant`, { tenant_id: tenantId }).pipe(
+      catchError((error) => throwError(() => this.toAuthError(error))),
+      switchMap(() => {
+        this.document.location.assign('/app/home');
+        return NEVER;
+      })
+    );
+  }
+
+  /** The cookie now belongs to another session, so nothing on screen can be trusted. */
+  reload(): void {
+    this.document.location.reload();
+  }
+
+  private fetchExternalSession(): Observable<ExternalSession | null> {
+    return this.http.get<ApiResponse<ExternalSession> | null>(`${this.bffUrl}/session`).pipe(
+      map((response) => response?.data ?? null),
+      tap((session) => {
+        if (session) {
+          this.applyExternalSession(session);
+        }
+      })
+    );
+  }
+
+  private applyExternalSession(session: ExternalSession): void {
+    // One authority per browser: an earlier Auth session must not come back after signing out.
+    clearTokens();
+    this.accessToken.set(null);
+    this.refreshToken.set(null);
+    this.externalSession.set(session);
+    this.applyMeResponse(session);
+  }
+
+  private openChannel(): BroadcastChannel | null {
+    if (!this.bffUrl || typeof BroadcastChannel === 'undefined') {
+      return null;
+    }
+    const channel = new BroadcastChannel(SESSION_CHANNEL);
+    channel.onmessage = () => {
+      if (this.externalSession()) {
+        this.clearLocalSession();
+        this.document.location.assign('/login');
+      }
+    };
+    inject(DestroyRef).onDestroy(() => channel.close());
+    return channel;
+  }
+
   loadCurrentUser(): Observable<MeResponse | null> {
+    if (this.externalSession()) {
+      return this.fetchExternalSession().pipe(catchError((error) => throwError(() => this.toAuthError(error))));
+    }
     if (!this.accessToken()) {
       return of(null);
     }
@@ -139,6 +218,24 @@ export class AuthService {
   }
 
   logout(): Observable<void> {
+    if (this.externalSession()) {
+      return this.http.post<ApiResponse<{ end_session_url: string | null }>>(`${this.bffUrl}/logout`, {}).pipe(
+        map((response) => response.data.end_session_url),
+        catchError((error) => {
+          // 401 means it was already closed. Otherwise the session is still open: say so.
+          return error instanceof HttpErrorResponse && error.status === 401 ? of(null) : throwError(() => this.toAuthError(error));
+        }),
+        switchMap((url) => {
+          this.clearLocalSession();
+          this.channel?.postMessage('signed-out');
+          if (!url) {
+            return of(void 0);
+          }
+          this.document.location.assign(url);
+          return NEVER;
+        })
+      );
+    }
     if (!this.accessToken()) {
       this.clearLocalSession();
       return of(void 0);
@@ -221,6 +318,7 @@ export class AuthService {
 
   clearLocalSession(): void {
     clearTokens();
+    this.externalSession.set(null);
     this.accessToken.set(null);
     this.refreshToken.set(null);
     this.currentTenantId.set(null);
@@ -277,10 +375,17 @@ export class AuthService {
     this.currentUser.set(me.user);
     this.currentTenant.set(me.tenant);
     this.currentTenantId.set(me.tenant?.id ?? null);
-    writeTenantId(this.currentTenantId());
+    this.rememberTenant();
     this.roles.set(me.roles);
     this.permissions.set(me.permissions);
     this.subscription.set(me.subscription);
+  }
+
+  private rememberTenant(): void {
+    // With a KronIAM session each tab keeps its tenant in memory and the server remembers the last one.
+    if (!this.externalSession()) {
+      writeTenantId(this.currentTenantId());
+    }
   }
 
   private storeTokens(tokens: RefreshResponse, tenantId?: number | null): void {

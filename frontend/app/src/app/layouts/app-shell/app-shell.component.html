@@ -21,6 +21,14 @@
       </button>
     </div>
 
+    @if (tenants().length > 1) {
+      <select class="field tenant-select" aria-label="Espacio de trabajo" (change)="selectTenant($event)">
+        @for (tenant of tenants(); track tenant.id) {
+          <option [value]="tenant.id" [selected]="tenant.id === tenantId()">{{ tenant.name }}</option>
+        }
+      </select>
+    }
+
     <nav class="nav" aria-label="Navegación del CRM">
       @for (group of navGroups; track group.label) {
         <div class="nav-group">

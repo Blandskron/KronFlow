@@ -25,7 +25,8 @@ resource = "{resource}"
 [[clients]]
 name = "web"
 kind = "web"
-redirect_uris = ["http://localhost:8801/callback"]
+redirect_uris = ["http://localhost:8801/callback", "http://127.0.0.1:8801/bff/callback"]
+post_logout_redirect_uris = ["http://127.0.0.1:8801/login"]
 secret_file = "{name}-web.secret"
 
 [[clients]]
@@ -76,45 +77,55 @@ def register(provider, name):
     return clients
 
 
-def main():
-    build()
-    name = "kf22-" + secrets.token_hex(5)
-    started = time.monotonic()
-    with ExitStack() as cleanup:
-        docker("network", "create", "--internal", name + "-net")
-        cleanup.callback(docker, "network", "rm", name + "-net")
-        docker(
-            "run", "--rm", "-d", "--name", name, "--network", name + "-net",
-            "--tmpfs", "/data:rw,mode=1777", "--tmpfs", "/tmp:rw,mode=1777",
-            "-e", "KRONIAM_PUBLIC_URL=" + ISSUER, "--entrypoint", "sleep", IMAGE, "600",
-        )
-        cleanup.callback(stop, name)
-        docker("exec", name, "kroniam", "migrate")
-        email, password = "owner@example.com", secrets.token_urlsafe(32)
-        docker("exec", "-i", name, "sh", "-c", "umask 077; cat > /tmp/owner", data=password.encode())
-        docker("exec", name, "kroniam", "create_owner", "--email", email, "--password-file", "/tmp/owner")
-        clients = {key: register(name, key) for key in RESOURCES}
-        docker("exec", "-d", name, "kroniam", "serve")
-        docker("exec", name, "python", "-c", f"""
+def provide(cleanup, name):
+    """Start a disposable issuer with both applications and one synthetic person."""
+    docker("network", "create", "--internal", name + "-net")
+    cleanup.callback(docker, "network", "rm", name + "-net")
+    docker(
+        "run", "--rm", "-d", "--name", name, "--network", name + "-net",
+        "--tmpfs", "/data:rw,mode=1777", "--tmpfs", "/tmp:rw,mode=1777",
+        "-e", "KRONIAM_PUBLIC_URL=" + ISSUER, "--entrypoint", "sleep", IMAGE, "600",
+    )
+    cleanup.callback(stop, name)
+    docker("exec", name, "kroniam", "migrate")
+    email, password = "owner@example.com", secrets.token_urlsafe(32)
+    docker("exec", "-i", name, "sh", "-c", "umask 077; cat > /tmp/owner", data=password.encode())
+    docker("exec", name, "kroniam", "create_owner", "--email", email, "--password-file", "/tmp/owner")
+    clients = {key: register(name, key) for key in RESOURCES}
+    docker("exec", "-d", name, "kroniam", "serve")
+    docker("exec", name, "python", "-c", f"""
 import time, urllib.request as u
 for _ in range(80):
     try: u.urlopen('{ISSUER}/health/ready', timeout=2); break
     except OSError: time.sleep(.5)
 else: raise SystemExit(1)
 """)
+    return email, password, clients
+
+
+def sign_in(name, email, password, clients, suffixes=("",)):
+    request = {
+        "issuer": ISSUER, "email": email, "password": password,
+        "applications": {
+            key + suffix: {**clients[key]["web"], "resource": RESOURCES[key]}
+            for key in RESOURCES for suffix in suffixes
+        },
+    }
+    return json.loads(docker(
+        "run", "--rm", "--init", "-i", "--network", "container:" + name, CLIENT, "node", "tokens.mjs",
+        data=json.dumps(request).encode(),
+    ))
+
+
+def main():
+    build()
+    name = "kf22-" + secrets.token_hex(5)
+    started = time.monotonic()
+    with ExitStack() as cleanup:
+        email, password, clients = provide(cleanup, name)
         network = "container:" + name
-        request = {
-            "issuer": ISSUER, "email": email, "password": password,
-            # One session per application for the whole run and another one to revoke.
-            "applications": {
-                key + suffix: {**clients[key]["web"], "resource": RESOURCES[key]}
-                for key in RESOURCES for suffix in ("", "-revocable")
-            },
-        }
-        tokens = json.loads(docker(
-            "run", "--rm", "--init", "-i", "--network", network, CLIENT, "node", "tokens.mjs",
-            data=json.dumps(request).encode(),
-        ))
+        # One session per application for the whole run and another one to revoke.
+        tokens = sign_in(name, email, password, clients, ("", "-revocable"))
         print("OK dev2 issued two sessions per application through Chromium", flush=True)
         payload = {"issuer": ISSUER, "resources": RESOURCES, "clients": clients, "tokens": tokens}
         with subprocess.Popen(

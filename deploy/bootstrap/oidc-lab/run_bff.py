@@ -1,0 +1,92 @@
+"""Task 23 lab: Chromium, the Angular build and the session backend against real dev2."""
+
+import json
+import secrets
+import subprocess
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+from run import CLIENT, docker
+from run_apis import APIS, ISSUER, RESOURCES, ROOT, SERVE_DOWN, build, provide, sign_in
+
+APP = "kf-identity-app:dev2"
+PIPE = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8")
+
+
+def build_app():
+    subprocess.run(
+        ["docker", "build", "-q", "-t", APP, "--build-arg", "BFF_PUBLIC_PATH=/bff",
+         "--build-arg", "OPERATIONAL_API_PUBLIC_URL=http://127.0.0.1:18092/api/v1",
+         "--build-arg", "AGENT_CORE_API_PUBLIC_URL=http://127.0.0.1:18093/api/v1",
+         "--build-arg", "API_PUBLIC_URL=http://127.0.0.1:18095/api/v1", str(ROOT / "frontend/app")],
+        stdout=subprocess.DEVNULL, check=True,
+    )
+
+
+def ask(process, message):
+    process.stdin.write(message + "\n")
+    process.stdin.flush()
+    for line in process.stdout:
+        if line.startswith(">"):
+            return line[1:].strip()
+    raise RuntimeError("Lab services stopped")
+
+
+def main():
+    build()
+    build_app()
+    name = "kf23-" + secrets.token_hex(5)
+    started = time.monotonic()
+    with ExitStack() as cleanup:
+        email, password, clients = provide(cleanup, name)
+        network = "container:" + name
+        # The operator learns the subject from the provider, never from an email match.
+        subject = sign_in(name, email, password, clients)["operational"]["sub"]
+        docker("create", "--rm", "--name", name + "-app", "--network", network, "-e", "PORT=8801", APP)
+        docker("cp", str(Path(__file__).with_name("bff.nginx.conf")), f"{name}-app:/etc/nginx/bff.conf")
+        cleanup.callback(subprocess.run, ["docker", "rm", "-f", name + "-app"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        docker("start", name + "-app")
+        docker("exec", name + "-app", "sh", "-c",
+               "mkdir -p /etc/nginx/kronflow.d && mv /etc/nginx/bff.conf /etc/nginx/kronflow.d/ && nginx -t -q && nginx -s reload")
+        api = cleanup.enter_context(subprocess.Popen(
+            ["docker", "run", "--rm", "--init", "-i", "--name", name + "-apis", "--network", network, "--read-only",
+             "--tmpfs", "/tmp:rw,mode=1777", APIS, "python", "-B", "deploy/bootstrap/oidc-lab/bff_smoke.py"], **PIPE,
+        ))
+        config = {"issuer": ISSUER, "resources": RESOURCES, "clients": clients, "subject": subject, "email": email}
+        if ask(api, json.dumps(config)) != '"READY"':
+            raise RuntimeError("Lab services did not start")
+        with subprocess.Popen(
+            ["docker", "run", "--rm", "--init", "-i", "--network", network, CLIENT, "node", "bff.mjs"], **PIPE,
+        ) as browser:
+            browser.stdin.write(json.dumps({"issuer": ISSUER, "email": email, "password": password}) + "\n")
+            browser.stdin.flush()
+            for line in browser.stdout:
+                action = line.strip()
+                if not action.startswith("@"):
+                    print(action, flush=True)
+                    continue
+                if action == "@PROVIDER_DOWN":
+                    docker("exec", name, "python", "-c", SERVE_DOWN)
+                    answer = "null"
+                else:
+                    answer = ask(api, action[1:])
+                browser.stdin.write(answer + "\n")
+                browser.stdin.flush()
+        if browser.returncode:
+            raise RuntimeError("Browser session check failed")
+        ask(api, "LEAKS")
+        logs = subprocess.run(["docker", "logs", name + "-app"], capture_output=True, text=True, check=True)
+        assert "GET / " in logs.stdout + logs.stderr or "GET /login" in logs.stdout + logs.stderr
+        assert "/bff/" not in logs.stdout + logs.stderr and "code=" not in logs.stdout + logs.stderr
+        print("OK no token, code or personal data in Redis or in the logs", flush=True)
+        api.stdin.close()
+        if api.wait(timeout=60):
+            raise RuntimeError("Lab services failed")
+    print(f"OK lab removed after {time.monotonic() - started:.0f} s", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Assertions required")
+    main()

@@ -36,6 +36,15 @@
         </button>
       </form>
 
+      @if (auth.externalLoginEnabled) {
+        <div class="identity">
+          @if (identityMessage()) {
+            <p class="form-error" role="alert">{{ identityMessage() }}</p>
+          }
+          <button class="btn btn-secondary" type="button" (click)="auth.startExternalLogin(return_to())">Continuar con KronIAM</button>
+        </div>
+      }
+
       @if (signupEnabled()) {
         <p class="signup-link">¿Primera vez en KronFlow? <a routerLink="/registrarse">Crear cuenta</a></p>
       }

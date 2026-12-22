@@ -1,18 +1,25 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpHandlerFn, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
-import { AGENT_CORE_API_BASE_URL, API_BASE_URL, OPERATIONAL_API_BASE_URL } from '@core/config/api.config';
+import {
+  AGENT_CORE_API_BASE_URL,
+  API_BASE_URL,
+  BFF_BASE_URL,
+  OPERATIONAL_API_BASE_URL,
+  isWithin
+} from '@core/config/api.config';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const auth = inject(AuthService);
   const router = inject(Router);
+  const bffUrl = inject(BFF_BASE_URL);
   const accessToken = auth.getAccessToken();
   const tenantId = auth.getTenantId();
-  const isApiRequest = request.url.startsWith(API_BASE_URL);
-  const isOperationalRequest = request.url.startsWith(OPERATIONAL_API_BASE_URL);
-  const isAgentCoreRequest = request.url.startsWith(AGENT_CORE_API_BASE_URL);
+  const isApiRequest = isWithin(request.url, API_BASE_URL);
+  const isOperationalRequest = isWithin(request.url, OPERATIONAL_API_BASE_URL);
+  const isAgentCoreRequest = isWithin(request.url, AGENT_CORE_API_BASE_URL);
   const shouldAttachAuth = isApiRequest || isOperationalRequest || isAgentCoreRequest;
   const isAuthRequest =
     request.url.includes('/auth/login/') ||
@@ -23,6 +30,16 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
     request.url.includes('/auth/password/reset/') ||
     request.url.includes('/auth/email/confirm/');
   const isRefreshRequest = request.url.includes('/auth/refresh/');
+
+  const isBffRequest = bffUrl !== null && isWithin(request.url, bffUrl);
+  if (!shouldAttachAuth && !isBffRequest) {
+    // Another origin receives neither credentials nor identifiers.
+    return next(request);
+  }
+  const external = bffUrl === null ? null : auth.externalSession();
+  if (bffUrl !== null && (isBffRequest || (external && !isAuthRequest))) {
+    return sendThroughBff(request, next, bffUrl, auth, router);
+  }
 
   let headers = request.headers.set('X-Correlation-ID', crypto.randomUUID());
 
@@ -75,3 +92,49 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
     })
   );
 };
+
+/** The session cookie authenticates. The browser has no token to attach, refresh or leak. */
+function sendThroughBff(request: HttpRequest<unknown>, next: HttpHandlerFn, bffUrl: string, auth: AuthService, router: Router) {
+  let url = request.url;
+  if (isWithin(url, API_BASE_URL)) {
+    // Auth does not serve people whose authority is KronIAM.
+    return throwError(
+      () =>
+        new HttpErrorResponse({
+          status: 403,
+          url,
+          error: { code: 'EXTERNAL_IDENTITY', message: 'Esta función aún no está disponible para cuentas de KronIAM.' }
+        })
+    );
+  }
+  if (isWithin(url, OPERATIONAL_API_BASE_URL)) {
+    url = `${bffUrl}/api/operational${url.slice(OPERATIONAL_API_BASE_URL.length)}`;
+  } else if (isWithin(url, AGENT_CORE_API_BASE_URL)) {
+    url = `${bffUrl}/api/agent${url.slice(AGENT_CORE_API_BASE_URL.length)}`;
+  }
+
+  const session = auth.externalSession();
+  const tenantId = auth.getTenantId();
+  let headers = request.headers.set('X-Correlation-ID', crypto.randomUUID());
+  if (session) {
+    headers = headers.set('X-KronFlow-CSRF', session.csrf_token);
+    if (tenantId) {
+      headers = headers.set('X-Tenant-ID', String(tenantId));
+    }
+  }
+
+  return next(request.clone({ url, headers })).pipe(
+    catchError((error: unknown) => {
+      if (session && error instanceof HttpErrorResponse) {
+        if (error.status === 401 && auth.externalSession()) {
+          const returnTo = router.url.split(/[?#]/)[0];
+          auth.clearLocalSession();
+          void router.navigate(['/login'], { queryParams: { identity: 'expired', return_to: returnTo } });
+        } else if (error.status === 403 && error.error?.code === 'CSRF_FAILED') {
+          auth.reload();
+        }
+      }
+      return throwError(() => error);
+    })
+  );
+}

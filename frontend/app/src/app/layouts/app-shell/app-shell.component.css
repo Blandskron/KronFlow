@@ -81,6 +81,11 @@
   display: none;
 }
 
+.tenant-select {
+  width: auto;
+  margin: 0 var(--kf-space-3) var(--kf-space-2);
+}
+
 .nav {
   flex: 1;
   overflow-y: auto;

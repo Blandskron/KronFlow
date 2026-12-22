@@ -95,8 +95,8 @@ def check_auth(engine, actor_id, issued_at=None):
         raise Denied
 
 
-def external_context(engine, issuer, subject, tenant_id, issued_at):
-    """Resolve (issuer, subject) and the selected tenant to live product authorization."""
+def external_session(engine, issuer, subject, issued_at, tenant_id=None):
+    """Resolve (issuer, subject) to the actor and its live product context per active tenant."""
     with engine.connect() as conn:
         if conn.dialect.name == "postgresql":
             conn = conn.execution_options(isolation_level="REPEATABLE READ")
@@ -113,32 +113,57 @@ def external_context(engine, issuer, subject, tenant_id, issued_at):
             return {r["id"]: dict(r) for r in conn.execute(select(table).where(*where)).mappings()}
 
         actor_id = link["actor_id"]
+        own = [s.memberships.c.user_id == actor_id, s.memberships.c.status == "active"]
+        if tenant_id is not None:
+            own.append(s.memberships.c.tenant_id == tenant_id)
+        memberships = load(s.memberships, *own)
+        tenants = load(
+            s.tenants,
+            s.tenants.c.id.in_([m["tenant_id"] for m in memberships.values()]),
+            s.tenants.c.status == "active",
+        )
         rows = {
             s.actors: load(s.actors, s.actors.c.id == actor_id),
             s.permissions: load(s.permissions),
-            s.tenants: load(s.tenants, s.tenants.c.id == tenant_id),
-            s.memberships: load(
-                s.memberships, s.memberships.c.tenant_id == tenant_id, s.memberships.c.user_id == actor_id
-            ),
-            s.roles: load(s.roles, s.roles.c.tenant_id == tenant_id),
-            s.role_permissions: load(s.role_permissions, s.role_permissions.c.tenant_id == tenant_id),
-            s.membership_roles: load(s.membership_roles, s.membership_roles.c.tenant_id == tenant_id),
+            s.tenants: tenants,
+            s.memberships: {k: m for k, m in memberships.items() if m["tenant_id"] in tenants},
+            **{
+                table: load(table, table.c.tenant_id.in_(list(tenants)))
+                for table in (s.roles, s.role_permissions, s.membership_roles)
+            },
         }
-    actor, tenant = rows[s.actors].get(actor_id), rows[s.tenants].get(tenant_id)
-    membership = next(iter(rows[s.memberships].values()), None)
-    if (
-        not actor or not actor["is_active"]
-        or not tenant or tenant["status"] != "active"
-        or not membership or membership["status"] != "active"
-    ):
+    actor = rows[s.actors].get(actor_id)
+    if not actor or not actor["is_active"] or not tenants:
         raise Denied
+    # Only this actor's memberships were loaded, so other people's assignments are left out.
+    rows[s.membership_roles] = {
+        k: r for k, r in rows[s.membership_roles].items() if r["membership_id"] in rows[s.memberships]
+    }
     granted = access(rows)
-    member = granted["members"][str(membership["id"])]
     return {
         "actor_id": actor_id,
-        "tenant_id": tenant_id,
-        "membership_id": membership["id"],
-        "roles": member["roles"],
-        "permissions": member["permissions"],
-        "subscription": granted["plans"][str(tenant_id)],
+        "tenants": [
+            {
+                "tenant_id": m["tenant_id"],
+                "name": tenants[m["tenant_id"]]["name"],
+                "slug": tenants[m["tenant_id"]]["slug"],
+                "logo_url": tenants[m["tenant_id"]]["logo_url"],
+                "country": tenants[m["tenant_id"]]["country"],
+                "membership_id": key,
+                "roles": granted["members"][str(key)]["roles"],
+                "permissions": granted["members"][str(key)]["permissions"],
+                "subscription": granted["plans"][str(m["tenant_id"])],
+            }
+            for key, m in sorted(rows[s.memberships].items(), key=lambda item: item[1]["tenant_id"])
+        ],
+    }
+
+
+def external_context(engine, issuer, subject, tenant_id, issued_at):
+    """The context of one selected tenant, as both APIs consume it."""
+    session = external_session(engine, issuer, subject, issued_at, tenant_id)
+    (tenant,) = session["tenants"]
+    return {
+        "actor_id": session["actor_id"],
+        **{key: tenant[key] for key in ("tenant_id", "membership_id", "roles", "permissions", "subscription")},
     }

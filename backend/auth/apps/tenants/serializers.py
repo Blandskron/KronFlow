@@ -209,7 +209,12 @@ class InviteSerializer(serializers.Serializer):
         )
         invitation.plain_token = token
         invitation.invite_url = invitation_url(token)
-        invitation.email_sent = send_invitation_email(invitation, token)
+        from .admin_facade import access_context
+        if access_context.get() is not None:
+            invitation.email_sent = False
+            transaction.on_commit(lambda: send_invitation_email(invitation, token), robust=True)
+        else:
+            invitation.email_sent = send_invitation_email(invitation, token)
         return invitation
 
 
@@ -310,6 +315,8 @@ class MemberUpdateSerializer(serializers.Serializer):
                 membership.joined_at = timezone.now()
             if membership.status in {TenantMembership.Status.REVOKED, TenantMembership.Status.SUSPENDED}:
                 membership.revoked_at = timezone.now()
+            elif membership.status == TenantMembership.Status.ACTIVE:
+                membership.revoked_at = None
             membership.save(update_fields=["status", "joined_at", "revoked_at", "updated_at"])
         if "role_codes" in self.validated_data:
             MembershipRole.objects.filter(membership=membership).delete()

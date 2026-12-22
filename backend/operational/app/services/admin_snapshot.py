@@ -224,7 +224,7 @@ def parse_snapshot(raw):
             if (
                 target is memberships
                 and item["revoked_at"]
-                and item["status"] != "revoked"
+                and item["status"] not in {"revoked", "suspended"}
             ):
                 raise SnapshotError("inconsistent revocation")
             if item["id"] in rows[target]:

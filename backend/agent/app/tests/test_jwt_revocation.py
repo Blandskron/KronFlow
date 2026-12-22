@@ -15,6 +15,14 @@ class _FakeRedis:
         return [self.store.get(k) for k in keys]
 
 
+def test_pilot_denies_unverifiable_revocation():
+    settings = Settings(_env_file=None, redis_url="", jwt_revocation_required=True)
+    claims = {"user_id": "12", "iat": 2000}
+    assert is_jwt_revoked(claims, settings)
+    assert is_jwt_revoked(claims, settings, redis_client=_FakeRedis(fail=True))
+    assert not is_jwt_revoked(claims, settings, redis_client=_FakeRedis())
+
+
 def test_agent_core_jwt_revocation_checks_jti_session_user_tenant_and_fallback():
     settings = Settings(_env_file=None, redis_url="")
     claims = {"jti": "ag-jti-1", "session_id": "88", "user_id": "12", "tenant_id": "5", "iat": 2000}

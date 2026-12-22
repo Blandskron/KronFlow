@@ -19,6 +19,14 @@ El [importador](scripts/import_admin_v1.py) trabaja fuera de la aplicación. Sus
 
 Prueba focalizada desde backend/operational con `python -m unittest discover -s tests -p test_admin_snapshot.py -v`. Configurar KRONFLOW_TEST_POSTGRES_BIN como en CI para incluir el ensayo PostgreSQL descartable.
 
+## Escritor administrativo aislado
+
+Para la tarea 12, iniciar desde backend/operational `python -m uvicorn app.admin_pilot:app --host 127.0.0.1 --port 18091` en una red de laboratorio, con la base exclusiva ya importada mediante ADMIN_STAGING_DATABASE_URL y un ADMIN_PILOT_INTERNAL_TOKEN dedicado distinto de los demás secretos. No publicar el puerto. Este proceso se ejecuta separado de la API del CRM. No carga claves de firma ni abre conexión a la base de Auth.
+
+Los POST privados `/internal/admin/v1/{action}` exigen X-Internal-Token. `status` devuelve revisión, estado, huella y decisiones por membresía y tenant. El [escritor](app/services/admin_writer.py) bloquea el manifiesto, verifica la revisión y usa la tabla admin_writer para coordinar freeze, sync, activate, rollback y cancel. La función de permisos intersecta los permisos de los roles con los derechos de suscripción. Un actor inactivo o una membresía inactiva no reciben permisos. Se comprueban referencias, propietario activo, aislamiento y estados terminales de invitaciones.
+
+En product, `prepare` valida la propuesta de la fachada y aplica las diferencias por ID en una transacción. El siguiente acceso serializado ejecuta `settle` si hay una respuesta pendiente. Si la copia de Django coincide con el estado aceptado, confirma la revisión. Si coincide con la huella previa, compensa el cambio interrumpido. Cualquier tercer estado bloquea el avance. No hay atomicidad distribuida con correo, Redis ni provisión de runtime. Ver [secuencia de corte y regreso](../auth/README.md#piloto-administrativo-de-la-tarea-12).
+
 ## Capacidades reales
 
 - Provisiona schemas `tenant_<slug>` con aislamiento estricto y registra su runtime en tablas públicas.

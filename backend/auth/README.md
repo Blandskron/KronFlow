@@ -2,6 +2,24 @@
 
 Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Gestiona usuarios humanos, registro y verificación por correo, Google Identity Services, tenants y membresías, RBAC, sesiones, JWT RS256, MFA TOTP, service accounts, API keys y auditoría. También coordina el aprovisionamiento del runtime de cada tenant con `operational`.
 
+## Piloto administrativo de la tarea 12
+
+Sin `ADMIN_PILOT_URL` se conserva el flujo normal. Auth siempre autentica, aplica MFA, comprueba los tokens de invitación y firma JWT. La [fachada temporal](apps/tenants/admin_facade.py) mantiene las URLs, permisos de entrada, serializers y respuestas DRF. En el modo product consume los permisos y planes calculados por [Operational](../operational/README.md#escritor-administrativo-aislado). El ORM de Django prepara la modificación dentro de una transacción y conserva una proyección de compatibilidad. La decisión de aceptar la escritura pertenece a Operational. Las invitaciones se envían tras confirmar la transacción. En ese modo `email_sent=false` no confirma entrega.
+
+**Solo para un laboratorio pequeño, una instalación por base.** Configurar todas las réplicas igual y detener jobs externos de administración durante el ensayo. El piloto serializa solicitudes con un bloqueo transaccional PostgreSQL. Lee el conjunto administrativo completo y transfiere la propuesta completa al cambiar datos. No habilitar con datos reales ni en despliegues mixtos. Fijar `ADMIN_PILOT_URL` al servicio aislado mediante HTTPS (HTTP solo en loopback) y suministrar `ADMIN_PILOT_INTERNAL_TOKEN` por un canal privado. Redis de revocación debe estar disponible y compartido con los dos verificadores. Activar `JWT_REVOCATION_REQUIRED=true` en Operational y Agent antes de ingresar al piloto. En ese modo ambos deniegan tokens si no pueden verificar la revocación. No compartir credenciales de bases de datos.
+
+Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py admin_writer ACCIÓN` siguiendo este orden.
+
+| Acción | Resultado requerido |
+| --- | --- |
+| status, arm | Comparar la copia inicial. Instalar las siete barreras PostgreSQL de escritura mediante un rol autorizado en la copia de Auth. Las escrituras ORM externas se rechazan incluso en sombra. |
+| freeze, sync | Congelar cambios, drenar la operación previa y reconciliar el delta hacia Operational. Se espera `mode=frozen_auth` y `parity=True`. |
+| activate, status | Permitir product únicamente si coinciden las filas, roles, permisos efectivos y planes. Una caída o discrepancia bloquea el acceso administrativo. La salida de sesión permanece disponible. |
+| freeze, rollback, status | Congelar product. La proyección inversa se mantiene en cada operación. Resolver la última propuesta y exigir igualdad completa antes de devolver escritura a Auth. Si diverge, mantener la pausa e investigar. No restaurar una copia anterior. |
+| disarm | Solo en auth, retirar las barreras de la copia. Después quitar la configuración del piloto en todas las réplicas. |
+
+Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escritor previo. Nunca deshabilitar la fachada como mecanismo de conmutación. La barrera evita escrituras accidentales de otros procesos, pero no sustituye los permisos de PostgreSQL. El ensayo reproducible se describe en [despliegue](../../deploy/README.md#ensayo-de-corte-administrativo).
+
 ## Capacidades implementadas
 
 - Creación manual de usuarios, verificación de correo, activación de cuenta, login, refresh, logout y recuperación de contraseña.

@@ -92,9 +92,6 @@ def exercise(auth):
                 for f in model._meta.local_fields
             }
     contract = {
-        "openapi_sha256": digest(
-            json.dumps(schema, sort_keys=True, default=str).encode()
-        ),
         "access_payload_fields_before_signing": sorted(refresh.access_token.payload),
         "roles": BASE_ROLES,
         "commands": sorted(
@@ -147,14 +144,23 @@ def exercise(auth):
     finally:
         restored.close()
     baseline = Path(__file__).with_suffix(".json")
+    # drf-spectacular infers a different operationId prefix on Windows and POSIX.
+    # Keep the complete schema fingerprint for each platform, including tags.
+    platform = "windows" if os.name == "nt" else "posix"
+    fingerprint = digest(json.dumps(schema, sort_keys=True, default=str).encode())
+    reference = (
+        json.loads(baseline.read_text(encoding="utf8")) if baseline.exists() else {}
+    )
+    hashes = reference.pop("schema_sha256", {})
     if sys.argv[1:] == ["--record"]:
+        hashes[platform] = fingerprint
+        contract["schema_sha256"] = hashes
         baseline.write_text(
             json.dumps(contract, indent=2, sort_keys=True) + "\n", encoding="utf8"
         )
     else:
-        assert contract == json.loads(baseline.read_text(encoding="utf8")), (
-            "contract drift"
-        )
+        assert fingerprint == hashes[platform], "OpenAPI drift"
+        assert contract == reference, "contract drift"
 
 
 if __name__ == "__main__":

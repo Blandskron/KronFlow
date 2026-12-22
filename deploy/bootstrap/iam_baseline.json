@@ -15,6 +15,7 @@
     "user_id"
   ],
   "commands": [
+    "admin_writer",
     "bootstrap_local_workspace",
     "ensure_superuser",
     "provision_open_workspaces",
@@ -262,7 +263,6 @@
       "user_id": "auth_user"
     }
   },
-  "openapi_sha256": "79886afa715ec9b6a5530246b6ea5b2614c4ad81b798744e918d957e0877a05e",
   "roles": {
     "AGENT_OPERATOR": [
       "agents.create",
@@ -768,5 +768,9 @@
       "crm",
       "TenantViewSet"
     ]
+  },
+  "schema_sha256": {
+    "posix": "a69dca32383e4e02eb89d0a643a5c7e3b7ee1eaf8542a4aa1de9177e2a040460",
+    "windows": "79886afa715ec9b6a5530246b6ea5b2614c4ad81b798744e918d957e0877a05e"
   }
 }

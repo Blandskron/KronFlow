@@ -25,6 +25,12 @@ foreach ($probe in "live","ready") {
 
 Usar una contraseña sintética interactiva. Seguir la [guía de copia y restauración de dev1](https://github.com/Blandskron/KronIAM/blob/f597ed6/docs/guias/copia.md) con el servicio anterior, contraseña de copia independiente, volumen destino nuevo y la misma imagen por digest. Detener el origen antes de iniciar el destino. Comparar ID de instancia, disponibilidad y rechazo de segunda inicialización. Para revertir, detener el destino y ejecutar `docker compose @lab down`. Se conserva el volumen original para recuperación. No vincular este servicio con usuarios ni clientes reales.
 
+## Ensayo de corte administrativo
+
+Ejecutar [admin_cutover_smoke.py](bootstrap/admin_cutover_smoke.py) desde una exportación limpia de Git en un contenedor descartable sin acceso a red externa. La imagen local de pruebas debe incluir Python 3.12, las dependencias de Auth y Operational, redis-server y los binarios PostgreSQL en PATH. Ejecutar con un usuario sin privilegios, `--init --rm --network none --tmpfs /tmp:rw,mode=1777` y la exportación montada en solo lectura en /repo. Desde /repo ejecutar `python -B deploy/bootstrap/admin_cutover_smoke.py` con aserciones activas. No montar configuración, datos ni claves reales.
+
+El script crea dos clústeres PostgreSQL independientes, un Redis local, claves temporales y un proceso privado de Operational. Comprueba el flujo DRF, la pérdida de una respuesta después de preparar la escritura, el delta inverso y la retirada de las barreras. Simula el envío de la invitación y la provisión de runtime al activar un plan. No cambia los stacks estándar ni demo. [Secuencia del piloto](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12).
+
 ## Módulos Compose
 
 - `compose/bootstrap.yml`: servicio `init` que genera y preserva credenciales por volumen (`/bootstrap/*`).

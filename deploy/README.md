@@ -55,7 +55,7 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 - **Actualizar:** hacer una copia y ejecutar `docker compose up --build --wait --remove-orphans`. El primer arranque traspasa la propiedad de las tablas existentes; espera hasta 60 s si alguna está en uso y, si no lo consigue, no cambia nada y falla. Los schemas ajenos a KronFlow no se tocan.
 - **`.env` privado:** `DATABASE_URL` y `OPERATIONAL_DATABASE_URL` tienen prioridad. Si apuntan al superusuario, vaciarlas para usar los roles.
 - **Base propia:** ejecutar el mismo SQL con `psql` como superusuario, dando las seis variables que indica su cabecera, y escribir después las dos URL.
-- **Restaurar:** cargar la copia como operador con `--no-owner --no-privileges` y repetir `docker compose up --wait postgres-roles`, que asigna los propietarios.
+- **Restaurar:** cargar la copia como operador con `--no-owner --no-privileges` y ejecutar `docker compose run --rm postgres-roles`, que asigna los propietarios, antes de iniciar los servicios.
 - **Rotar una contraseña:** borrar `auth_password` u `operational_password` del volumen `kronflow-postgres-config` y ejecutar `docker compose up --wait --force-recreate`.
 - **Volver atrás:** desplegar la versión anterior. Usa el superusuario, que conserva el acceso a todo.
 

@@ -561,7 +561,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 - **Diseño:** Un paso repetible, previo a los servicios, crea los dos roles y traspasa schemas, tablas, vistas, secuencias, funciones y tipos. Reconoce los tenants por el prefijo `tenant_`, que Operational impone, sin leer ninguna tabla. En `public` solo mueve lo que era del operador. [Permisos, actualización y base propia](deploy/README.md#roles-de-postgresql).
 - **Riesgos y mitigación:** Una tabla en uso puede bloquear el traspaso: todo va en una transacción con 60 s de espera, así que se completa o no cambia nada.
 - **Aceptación:** Cumplida. Auth no lee `operational`, `public` ni los tenants, y Operational no lee `auth_`. Aprovisionar, actualizar y purgar funcionan sin superusuario.
-- **Pruebas:** [test_database_roles.py](backend/operational/tests/test_database_roles.py): matriz de permisos, tenants `v3–v22` del superusuario y de otro propietario, purga, vuelta al superusuario y base nueva. @@STACK@@
+- **Pruebas:** [test_database_roles.py](backend/operational/tests/test_database_roles.py): matriz de permisos, tenants `v3–v22` del superusuario y de otro propietario, purga, vuelta al superusuario y base nueva. En Compose, con datos sintéticos: arranque estándar y demo desde cero, actualización de un volumen *Flowkron* con 235 objetos, vuelta a la versión anterior, rotación de ambas contraseñas y restauración de una copia. El smoke comprueba ahora los permisos en cada ejecución de la CI.
 - **Reversión:** Desplegar la versión anterior, que usa el superusuario. Lo que cree entretanto se traspasa al volver a actualizar.
 - **Límites:**
   - Un `.env` privado con `DATABASE_URL` u `OPERATIONAL_DATABASE_URL` conserva su credencial.

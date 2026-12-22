@@ -2,6 +2,8 @@
 
 Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Gestiona usuarios humanos, registro y verificación por correo, Google Identity Services, tenants y membresías, RBAC, sesiones, JWT RS256, MFA TOTP, service accounts, API keys y auditoría. También coordina el aprovisionamiento del runtime de cada tenant con `operational`.
 
+> **Retirada planificada.** Este servicio se sustituirá por KronIAM 1.0.0 y por módulos propios de Operational. Hasta completar la fase 9 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas) sigue siendo la única autoridad de identidad. El destino de cada ruta está en el [inventario](../../ARCHITECTURE.md#inventario-y-destino).
+
 ## Piloto administrativo de la tarea 12
 
 Sin `ADMIN_PILOT_URL` se conserva el flujo normal. Auth siempre autentica, aplica MFA, comprueba los tokens de invitación y firma JWT. La [fachada temporal](apps/tenants/admin_facade.py) mantiene las URLs, permisos de entrada, serializers y respuestas DRF. En el modo product consume los permisos y planes calculados por [Operational](../operational/README.md#escritor-administrativo-aislado). El ORM de Django prepara la modificación dentro de una transacción y conserva una proyección de compatibilidad. La decisión de aceptar la escritura pertenece a Operational. Las invitaciones se envían tras confirmar la transacción. En ese modo `email_sent=false` no confirma entrega.

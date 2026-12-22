@@ -4,6 +4,8 @@ El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. 
 
 ## Ensayo de fase 0 de KronIAM
 
+> Los laboratorios de este documento usan `blandskron/kroniam:0.5.0.dev2` y son evidencia histórica de las tareas 03 y 21 a 23. La versión objetivo es la 1.0.0. El cambio de imagen, la topología de servicio y la repetición de los ensayos son las tareas F2-01 a F2-04 del [roadmap](../ARCHITECTURE.md#fases-y-tareas), sin empezar.
+
 Usar una exportación limpia de Git y un proyecto Docker nuevo para cada ensayo. No copiar archivos locales privados. [Inventario y criterios](../ARCHITECTURE.md#roadmap-de-migración-a-kroniam).
 
 Desde la raíz de esa exportación, con Python 3.12 y las dependencias de Auth, ejecutar `python deploy/bootstrap/iam_baseline.py`. El ensayo compara [la referencia](bootstrap/iam_baseline.json) con las rutas DRF, el hash del esquema y los modelos cargados. Usa SQLite en memoria y claves de prueba temporales. Solo usar `--record` para una actualización deliberada tras revisar cambios de contrato y versiones de dependencias. Ejecutar además `python -m unittest discover -s tests -p test_operational_restore.py -v` en backend/operational con las dependencias de desarrollo y KRONFLOW_TEST_POSTGRES_BIN apuntando al directorio de binarios de PostgreSQL, como usuario sin privilegios.

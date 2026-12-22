@@ -143,7 +143,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | Documento | Contenido |
 | --- | --- |
 | [Protocolo Agents-First](AGENTS.md) | Mapa operativo del monorepo, invariantes, comandos de validación y skills (`.agents/skills/`) |
-| [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo y fronteras de contratos HTTP/eventos |
+| [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo, fronteras de contratos HTTP/eventos y [roadmap de migración a KronIAM](ARCHITECTURE.md#roadmap-de-migración-a-kroniam) |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
 | [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
 | Auditorías backend | Un informe por servicio (hallazgos, endpoints, integraciones, pruebas y pendientes): [auth](backend/auth/AUDIT.md) · [operational](backend/operational/AUDIT.md) · [agent](backend/agent/AUDIT.md) · [mail](backend/mail/AUDIT.md) · [baileys](backend/baileys/AUDIT.md) |

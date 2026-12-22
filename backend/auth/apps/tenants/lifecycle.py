@@ -5,12 +5,12 @@ from uuid import uuid4
 import requests
 from django.conf import settings
 
-from apps.shared.middleware import current_request
+from apps.shared.middleware import current_request, trace_headers
 
 
 def command(tenant_id, operation, *, key=None, **fields):
     url = f"{settings.OPERATIONAL_SERVICE_URL.rstrip('/')}/internal/tenants/{tenant_id}/lifecycle"
-    headers = {"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN}
+    headers = {**trace_headers(), "X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN}
     if operation == "session":
         response = requests.get(
             f"{url}/session", headers=headers, timeout=12, allow_redirects=False

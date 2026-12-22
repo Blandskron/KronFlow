@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { WAMessage } from "baileys";
+import { logger, messageCorrelationId, traceError } from "./logger.js";
 import type { ProviderReceipt } from "./receipts.js";
-import { advanceTurn, processTurn, type SendText, type TurnSnapshot } from "./turn-pipeline.js";
+import { advanceTurn, processTurn, type SendText, type TurnRequest, type TurnSnapshot } from "./turn-pipeline.js";
 
 /** A non-2xx answer from Operational or agent; `status` is logged, the body never is. */
 export class PipelineHttpError extends Error {
@@ -47,8 +48,10 @@ export function operationalIngest(env: NodeJS.ProcessEnv) {
   if (!base || !code || !key) throw new Error("Operational ingestion configuration is incomplete");
 
   const url = new URL("/api/v1/ingest/whatsapp/", base);
-  const headers = { "X-Tenant-Code": code, "X-Ingest-Key": key };
+  const credentials = { "X-Tenant-Code": code, "X-Ingest-Key": key };
   return async (message: NonNullable<ReturnType<typeof normalizeInbound>>) => {
+    const correlation = messageCorrelationId(code, message.external_message_id);
+    const headers = { ...credentials, "X-Request-ID": correlation, "X-Correlation-ID": correlation };
     const consentUrl = new URL("consent", url);
     consentUrl.searchParams.set("phone", message.phone);
     const consent = await fetch(consentUrl, {
@@ -94,11 +97,14 @@ export function tenantIngest(
   const prompted = new Map<string, number>();
   const timeout = 70000;
 
-  async function request(url: URL, payload?: object, requestTimeout = timeout) {
+  const tracedRequest = (correlation: string) => (url: URL, payload?: object, requestTimeout = timeout) =>
+    request(correlation, url, payload, requestTimeout);
+
+  async function request(correlation: string, url: URL, payload?: object, requestTimeout = timeout) {
     const result = await fetch(url, {
       method: payload ? "POST" : "GET",
-      // One id per hop lets Operational's request logs and audit events be matched to this call.
-      headers: { ...headers, "X-Request-ID": randomUUID() },
+      // One request id per hop; the correlation id is the whole operation's.
+      headers: { ...headers, "X-Request-ID": randomUUID(), "X-Correlation-ID": correlation },
       body: payload ? JSON.stringify(payload) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(requestTimeout)
@@ -109,6 +115,18 @@ export function tenantIngest(
   }
 
   const ingest: InboundHandler = async (message, reply, canReply = () => true, dispatch) => {
+    const correlation = messageCorrelationId(tenant, message.external_message_id);
+    try {
+      await handle(message, reply, canReply, dispatch, tracedRequest(correlation), correlation);
+    } catch (error) {
+      throw traceError(error, correlation);
+    }
+  };
+
+  async function handle(
+    message: Inbound, reply: SendText, canReply: () => boolean, dispatch: Dispatch | undefined,
+    request: ReturnType<typeof tracedRequest>, correlation: string
+  ) {
     const consentUrl = new URL("consent", base);
     const command = message.body.trim().toUpperCase();
     if (command === "ACEPTO" || command === "BAJA") {
@@ -160,27 +178,32 @@ export function tenantIngest(
         ...message, account_key: dispatch.accountKey, recipient_jid: dispatch.recipientJid
       }, 5000);
       if (admitted.disposition === "accepted" || admitted.disposition === "duplicate") {
+        logger.info({ tenant_id: tenant, correlation_id: correlation }, `WhatsApp message ${admitted.disposition}`);
         dispatch.admitted();
         return;
       }
       if (admitted.disposition !== "legacy_untracked") throw new Error("Invalid WhatsApp turn admission");
     }
-    await processTurn(message, reply, base, agentUrl, tenant, request, canReply);
-  };
+    await processTurn(message, reply, base, agentUrl, tenant, request as TurnRequest, canReply);
+  }
   ingest.recoverNext = async (accountKey, resume) => {
-    const { job }: { job: (TurnSnapshot & { recipient_jid: string }) | null } = await request(
-      new URL("turns/next", base), { account_key: accountKey }, 5000
+    type Job = TurnSnapshot & { recipient_jid: string; external_message_id?: string | null };
+    const { job }: { job: Job | null } = await request(
+      randomUUID(), new URL("turns/next", base), { account_key: accountKey }, 5000
     );
     if (!job) return false;
     if (!job.claimed || !job.phone || !job.claim_token || !job.turn_id) throw new Error("Invalid claimed WhatsApp job");
+    const correlation = messageCorrelationId(tenant, job.external_message_id);
+    const turnRequest = tracedRequest(correlation) as TurnRequest;
     await resume(job.phone, job.recipient_jid, async (reply, canReply, providerMessageId) => {
-      const failure = await advanceTurn(job, reply, base, agentUrl, tenant, request, canReply, providerMessageId);
-      if (failure) throw failure.error;
+      const failure = await advanceTurn(job, reply, base, agentUrl, tenant, turnRequest, canReply, providerMessageId);
+      if (failure) throw traceError(failure.error, correlation);
+      logger.info({ tenant_id: tenant, correlation_id: correlation }, "WhatsApp turn finished");
     });
     return true;
   };
   ingest.recordReceipts = async (receipts) => {
-    await request(new URL("receipts", base), { receipts }, 5000);
+    await request(randomUUID(), new URL("receipts", base), { receipts }, 5000);
   };
   return ingest;
 }

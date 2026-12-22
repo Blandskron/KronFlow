@@ -20,6 +20,8 @@ import time
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from app.core.json_logs import trace_headers
+
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 _LOCAL_NAMES = ("localhost", "localdomain", "local", "internal")
 # IPv6 ranges that carry an IPv4 destination inside: NAT64, IPv4-compatible.
@@ -148,7 +150,7 @@ def request_internal(
         connection = http.client.HTTPSConnection(host, port, context=ssl.create_default_context())
     else:
         connection = http.client.HTTPConnection(host, port)
-    return _exchange(connection, [host], method, _target(parts), headers, payload, timeout, max_bytes)
+    return _exchange(connection, [host], method, _target(parts), {**trace_headers(), **(headers or {})}, payload, timeout, max_bytes)
 
 
 def _target(parts) -> str:

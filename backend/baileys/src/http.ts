@@ -2,20 +2,20 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import QRCode from "qrcode";
 import {
+  CONNECTION_STATUSES,
   ConsentWithdrawnError,
   InactiveWorkspaceError,
   SessionNotConnectedError,
   type WhatsAppConnection,
 } from "./connection.js";
 import { IdempotencyCache, IdempotencyConflictError } from "./idempotency.js";
-import { errorFields, logger } from "./logger.js";
+import { errorFields, logger, safeTraceId } from "./logger.js";
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 const MAX_TEXT_LENGTH = 4096;
 /** E.164 subscriber number without "+": same rule the inbound normalizer applies. */
 const RECIPIENT_PHONE = /^[1-9]\d{6,14}$/;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,200}$/;
-const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const TENANT_ROUTE = /^\/internal\/baileys\/tenants\/([1-9][0-9]{0,14})\/(session|messages)$/;
 
 function json(response: ServerResponse, status: number, payload: object, headers: Record<string, string> = {}) {
@@ -88,13 +88,14 @@ function definitelyNotSent(error: unknown) {
 export function createHttpServer(
   connection: LegacyConnection,
   token: string,
-  resolveTenant?: TenantResolver
+  resolveTenant?: TenantResolver,
+  sessionStatuses?: () => string[]
 ) {
   if (token.trim().length < 32) throw new Error("Set a private BAILEYS_INTERNAL_TOKEN of at least 32 characters");
   const expected = Buffer.from(`Bearer ${token}`);
   const replies = new IdempotencyCache<HumanReply>(definitelyNotSent);
 
-  async function humanReply(req: IncomingMessage, res: ServerResponse, tenant: string, requestId: string) {
+  async function humanReply(req: IncomingMessage, res: ServerResponse, tenant: string, trace: { request_id: string; correlation_id: string }) {
     let body: Record<string, unknown>;
     try {
       body = await readJsonBody(req);
@@ -117,6 +118,7 @@ export function createHttpServer(
       const result = typeof key === "string"
         ? await replies.run(`${tenant}:${key}`, `${digits}\n${text}`, send)
         : await send();
+      logger.info({ tenant_id: tenant, ...trace }, "WhatsApp human reply sent");
       return json(res, 200, { status: "sent", provider_message_id: result.provider_message_id ?? null });
     } catch (error) {
       if (error instanceof SessionNotConnectedError) {
@@ -128,15 +130,16 @@ export function createHttpServer(
       if (error instanceof IdempotencyConflictError) {
         return json(res, 409, { error: "idempotency_key_reused", sent: false, retryable: false });
       }
-      logger.warn({ tenant, request_id: requestId, ...errorFields(error) }, "WhatsApp human reply failed");
+      logger.warn({ tenant_id: tenant, ...errorFields(error), ...trace }, "WhatsApp human reply failed");
       return json(res, 502, { error: "whatsapp_send_failed", sent: null, retryable: true });
     }
   }
 
   return createServer(async (req, res) => {
-    const supplied = req.headers["x-request-id"];
-    const requestId = typeof supplied === "string" && SAFE_REQUEST_ID.test(supplied) ? supplied : randomUUID();
-    res.setHeader("X-Request-ID", requestId);
+    const requestId = safeTraceId(req.headers["x-request-id"]) ?? randomUUID();
+    const trace = { request_id: requestId, correlation_id: safeTraceId(req.headers["x-correlation-id"]) ?? requestId };
+    res.setHeader("X-Request-ID", trace.request_id);
+    res.setHeader("X-Correlation-ID", trace.correlation_id);
     let path: string;
     try {
       path = new URL(req.url ?? "/", "http://connector.invalid").pathname;
@@ -168,7 +171,16 @@ export function createHttpServer(
       }
       if (tenant && tenant[2] === "messages") {
         if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }, { Allow: "POST" });
-        return await humanReply(req, res, tenant[1], requestId);
+        return await humanReply(req, res, tenant[1], trace);
+      }
+      if (path === "/internal/baileys/metrics" && sessionStatuses) {
+        if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" }, { Allow: "GET" });
+        const statuses = sessionStatuses();
+        const lines = CONNECTION_STATUSES.map(status =>
+          `kronflow_whatsapp_sessions{status="${status}"} ${statuses.filter(item => item === status).length}`);
+        res.writeHead(200, { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" });
+        res.end(["# TYPE kronflow_whatsapp_sessions gauge", ...lines, ""].join("\n"));
+        return;
       }
       if (path === "/internal/baileys/session/start") {
         if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" }, { Allow: "POST" });
@@ -183,7 +195,7 @@ export function createHttpServer(
       return json(res, 404, { error: "not_found" });
     } catch (error) {
       if (error instanceof InactiveWorkspaceError) return json(res, 409, { error: "workspace_inactive" });
-      logger.warn({ tenant: tenant?.[1], request_id: requestId, ...errorFields(error) }, "WhatsApp session request failed");
+      logger.warn({ tenant_id: tenant?.[1], ...errorFields(error), ...trace }, "WhatsApp session request failed");
       return json(res, 503, { error: "whatsapp_session_unavailable" });
     }
   });

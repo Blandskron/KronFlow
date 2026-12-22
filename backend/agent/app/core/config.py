@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     )
     baileys_internal_token: str = ""
     internal_token: str = ""
+    metrics_enabled: bool = True
     jwt_public_key: str = ""
     jwt_public_key_path: str = ""
     jwt_algorithm: str = "RS256"

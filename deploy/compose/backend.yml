@@ -102,6 +102,7 @@ services:
       CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
       TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
       TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
       BAILEYS_SERVICE_URL: ${BAILEYS_SERVICE_URL:-http://baileys:3001}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
@@ -152,8 +153,13 @@ services:
       dockerfile: Dockerfile
     command: ["python", "-m", "app.worker"]
     healthcheck:
-      # No HTTP server in the worker; the image healthcheck only fits the API.
-      disable: true
+      # The worker touches this file before every job (app/services/worker_heartbeat.py). A hung
+      # process turns unhealthy in 40 s plus one interval; one job never waits longer than 15 s.
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.stat('/tmp/kronflow-worker.heartbeat').st_mtime > 40)"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+      start_period: 30s
     environment:
       CONTACT_MODE: ${CONTACT_MODE:-auth}
       CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
@@ -191,6 +197,7 @@ services:
       context: ../../backend/agent
       dockerfile: Dockerfile
     environment:
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
       PERSISTENCE_MODE: ${AGENT_CORE_PERSISTENCE_MODE:-operational}
       # agent only uses Redis to read auth's JWT revocation markers (PRV-007).
       REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-${REDIS_URL:-redis://redis:6379/0}}

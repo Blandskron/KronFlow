@@ -6,6 +6,7 @@ import requests
 
 from apps.rbac.models import MembershipRole, TenantRole
 from apps.rbac.services import seed_roles_for_tenant
+from apps.shared.middleware import trace_headers
 
 from .lifecycle import command
 from .models import Tenant, TenantMembership, TenantOperationalRuntime
@@ -83,7 +84,7 @@ def _provision_operational_runtime(tenant):
             response = requests.post(
                 url,
                 json=payload,
-                headers={"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
+                headers={**trace_headers(), "X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
                 timeout=15,
             )
             response.raise_for_status()
@@ -117,7 +118,7 @@ def sync_operational_runtime_status(tenant, action):
     else:
         response = requests.post(
             url,
-            headers={"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
+            headers={**trace_headers(), "X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
             timeout=15,
         )
         if action == "suspend" and response.status_code == 404 and not runtime:
@@ -138,7 +139,7 @@ def disconnect_whatsapp(tenant):
         return
     result = requests.delete(
         f"{settings.BAILEYS_SERVICE_URL.rstrip('/')}/internal/baileys/tenants/{tenant.id}/session",
-        headers={"Authorization": f"Bearer {settings.BAILEYS_INTERNAL_TOKEN}"},
+        headers={**trace_headers(), "Authorization": f"Bearer {settings.BAILEYS_INTERNAL_TOKEN}"},
         timeout=15,
     )
     result.raise_for_status()
@@ -157,7 +158,7 @@ def rotate_operational_ingest_key(tenant):
     url = f"{settings.OPERATIONAL_SERVICE_URL.rstrip('/')}/internal/tenants/{tenant.id}/rotate-ingest-key"
     response = requests.post(
         url,
-        headers={"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
+        headers={**trace_headers(), "X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
         timeout=15,
     )
     response.raise_for_status()

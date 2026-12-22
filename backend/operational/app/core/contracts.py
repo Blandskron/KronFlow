@@ -2,6 +2,8 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
@@ -12,11 +14,10 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
+from app.core.json_logs import correlation_id_var, route_template, safe_trace_id, trace_scope
 
 
 SKIP_CONTRACT_PATHS = {"/openapi.json", "/docs", "/redoc", "/api/v1/mcp"}
-# Caller-supplied IDs are echoed in headers and logs: keep them short and inert.
-SAFE_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 logger = logging.getLogger("app.request")
 audit_correlation = ContextVar[str | None]("operational_audit_correlation", default=None)
 
@@ -111,21 +112,36 @@ def default_error_title(status_code: int) -> str:
     }.get(status_code, "Server Error" if status_code >= 500 else "Request Error")
 
 
-def _safe_request_id(value: str | None) -> str | None:
-    return value if value and SAFE_REQUEST_ID_RE.fullmatch(value) else None
+def job_correlation_id() -> str | None:
+    """Id to store with durable work; the job columns hold 64 characters."""
+    current = audit_correlation.get() or correlation_id_var.get()
+    return current if current and len(current) <= 64 else None
+
+
+@contextmanager
+def job_scope(correlation_id: str | None, tenant_id: object) -> Iterator[None]:
+    """Run background work under the id of the request that asked for it."""
+    correlation = safe_trace_id(correlation_id) or str(uuid.uuid4())
+    token = audit_correlation.set(correlation_uuid(correlation))
+    try:
+        with trace_scope(request_id=str(uuid.uuid4()), correlation_id=correlation, tenant_id=tenant_id):
+            yield
+    finally:
+        audit_correlation.reset(token)
 
 
 async def api_contract_middleware(request: Request, call_next):
-    request.state.request_id = _safe_request_id(request.headers.get("X-Request-ID")) or str(uuid.uuid4())
+    request.state.request_id = safe_trace_id(request.headers.get("X-Request-ID")) or getattr(request.state, "request_id", "") or str(uuid.uuid4())
     raw_correlation = request.headers.get("X-Correlation-ID")
-    request.state.correlation_id = _safe_request_id(raw_correlation) or request.state.request_id
+    request.state.correlation_id = safe_trace_id(raw_correlation) or request.state.request_id
 
     # A supplied but unusable correlation ID must not silently become the request ID in
     # audit events: they fall back to their own event_id, as before validation existed.
     audit_value = raw_correlation if raw_correlation is not None else request.state.correlation_id
     correlation = audit_correlation.set(correlation_uuid(audit_value))
     try:
-        response = await call_next(request)
+        with trace_scope(request_id=request.state.request_id, correlation_id=request.state.correlation_id):
+            response = await call_next(request)
     finally:
         audit_correlation.reset(correlation)
     response.headers["X-Request-ID"] = request.state.request_id
@@ -211,11 +227,14 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     if not getattr(request.state, "correlation_id", ""):
         request.state.correlation_id = request_id
     logger.error(
-        "unhandled_exception request_id=%s method=%s path=%s error=%s",
-        request_id,
-        request.method,
-        request.url.path,
+        "unhandled_exception error=%s",
         type(exc).__name__,
+        extra={
+            "request_id": request_id,
+            "correlation_id": request.state.correlation_id,
+            "method": request.method,
+            "route": route_template(request.scope),
+        },
     )
     return JSONResponse(
         content=error_envelope(

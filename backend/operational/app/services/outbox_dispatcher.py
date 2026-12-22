@@ -6,12 +6,13 @@ import hashlib
 import json
 import logging
 import re
-from typing import Protocol
+from typing import Callable, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.contracts import job_scope
 from app.core.outbound import (
     OutboundBlocked,
     OutboundError,
@@ -833,6 +834,7 @@ def dispatch_tenant_outbox_batch(
     limit: int = 20,
     lease_seconds: int = 120,
     now: datetime | None = None,
+    on_progress: Callable[[], None] = lambda: None,
 ) -> dict:
     """Promote scheduled campaigns and process one batch of outbox jobs for a tenant."""
     current = _utc_now(now)
@@ -856,21 +858,28 @@ def dispatch_tenant_outbox_batch(
         "unknown": 0,
     }
     for job in claimed:
-        if job.action_type == "campaign.delivery.send":
-            outcome = _dispatch_campaign_delivery(db, tenant, job, settings=settings, transport=transport, now=current)
-        elif job.action_type == "conversation.email.send":
-            outcome = _dispatch_conversation_email(db, tenant, job, settings=settings, transport=transport, now=current)
-        elif job.action_type == "conversation.human_reply.send":
-            outcome = _dispatch_human_reply(db, tenant, job, transport=transport, now=current)
-        elif job.action_type == "webhook.deliver":
-            outcome = _dispatch_webhook_delivery(db, tenant, job, transport=transport, now=current)
-        elif job.action_type == "notification.external.send":
-            outcome = _dispatch_external_notification(db, tenant, job, settings=settings, transport=transport, now=current)
-        else:
-            fail_outbox_action(db, tenant, job.id, job.claim_token, error="unsupported_action_type", retryable=False, now=current)
-            outcome = "failed"
+        on_progress()
+        job_id, action_type = job.id, job.action_type
+        with job_scope(job.correlation_id, tenant.auth_tenant_id):
+            outcome = _dispatch_job(db, tenant, job, settings=settings, transport=transport, now=current)
+            logger.info("outbox_job id=%s action=%s outcome=%s", job_id, action_type, outcome)
         counts[outcome] = counts.get(outcome, 0) + 1
     return counts
+
+
+def _dispatch_job(db: Session, tenant: TenantContext, job: ActionOutboxJob, *, settings: Settings, transport: OutboxTransport, now: datetime) -> str:
+    if job.action_type == "campaign.delivery.send":
+        return _dispatch_campaign_delivery(db, tenant, job, settings=settings, transport=transport, now=now)
+    if job.action_type == "conversation.email.send":
+        return _dispatch_conversation_email(db, tenant, job, settings=settings, transport=transport, now=now)
+    if job.action_type == "conversation.human_reply.send":
+        return _dispatch_human_reply(db, tenant, job, transport=transport, now=now)
+    if job.action_type == "webhook.deliver":
+        return _dispatch_webhook_delivery(db, tenant, job, transport=transport, now=now)
+    if job.action_type == "notification.external.send":
+        return _dispatch_external_notification(db, tenant, job, settings=settings, transport=transport, now=now)
+    fail_outbox_action(db, tenant, job.id, job.claim_token, error="unsupported_action_type", retryable=False, now=now)
+    return "failed"
 
 
 def run_worker_cycle(
@@ -879,6 +888,7 @@ def run_worker_cycle(
     settings: Settings,
     transport: OutboxTransport | None = None,
     now: datetime | None = None,
+    on_progress: Callable[[], None] = lambda: None,
 ) -> dict:
     """Iterate active tenant runtimes fairly, isolating transactions and errors per tenant."""
     current = _utc_now(now)
@@ -920,6 +930,7 @@ def run_worker_cycle(
 
     for tenant in tenants:
         summary["tenants_checked"] += 1
+        on_progress()
         try:
             with session_factory() as tenant_db:
                 wf_res = process_tenant_workflows(tenant_db, tenant, now=current)
@@ -935,6 +946,7 @@ def run_worker_cycle(
                     limit=settings.worker_batch_size,
                     lease_seconds=settings.worker_lease_seconds,
                     now=current,
+                    on_progress=on_progress,
                 )
                 for key in ("promoted_campaigns", "claimed", "completed", "suppressed", "retried", "skipped", "failed", "unknown"):
                     summary[key] += res[key]

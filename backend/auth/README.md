@@ -53,7 +53,7 @@ En una instalación muy pequeña los totales pueden señalar a una persona concr
 - MFA TOTP, JWKS y rotación de claves de firma.
 - Credenciales de máquina y API keys administrativas por tenant.
 - Aprovisionamiento y rotación de ingest key en el servicio operacional.
-- OpenAPI/Swagger, healthcheck y logs JSON con IDs de correlación.
+- OpenAPI/Swagger, healthcheck y logs JSON en el [formato común](../operational/README.md#registros-latido-y-métricas), con una línea por petición. Los IDs de correlación se envían a Operational, Mail y Baileys.
 
 Límites importantes: este servicio no autentica requests mediante `Authorization: ApiKey`; solo administra esas claves. Tampoco contiene los datos operacionales schema-per-tenant: estos viven en el servicio operacional.
 

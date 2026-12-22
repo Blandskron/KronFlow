@@ -39,6 +39,8 @@ type ConnectionAction = "connect" | "scan" | "wait" | "retry" | "relink" | "none
 type DisconnectCause = "signed_out" | "invalid_session" | "replaced_session" | "provider_denied" |
   "device_mismatch" | "temporary" | "startup_failed" | "workspace_unavailable" | "manual";
 type Socket = Awaited<ReturnType<typeof openSocket>>["socket"];
+export const CONNECTION_STATUSES: ConnectionStatus[] =
+  ["disconnected", "connecting", "qr_pending", "connected", "pairing_required"];
 export class InactiveWorkspaceError extends Error {}
 export class SessionNotConnectedError extends Error {}
 export class ConsentWithdrawnError extends Error {}
@@ -98,7 +100,7 @@ export class WhatsAppConnection {
     private readonly durableTurns = false,
     label = "legacy"
   ) {
-    this.log = rootLogger.child({ tenant: label });
+    this.log = rootLogger.child({ tenant_id: label });
   }
 
   snapshot() {

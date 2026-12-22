@@ -19,6 +19,7 @@ from django.http import JsonResponse
 from rest_framework.exceptions import APIException
 
 from apps.sessions.revocation import revoke_user_tokens
+from apps.shared.middleware import trace_headers
 
 from . import admin_fence
 from .admin_export import snapshot
@@ -73,7 +74,7 @@ def remote(action, **body):
         result = requests.post(
             f"{url}/internal/admin/v1/{action}",
             json=body,
-            headers={"X-Internal-Token": token},
+            headers={**trace_headers(), "X-Internal-Token": token},
             # Operator actions compare the whole dataset. Requests never do.
             timeout=(2, 10 if action in REQUEST_ACTIONS else 300),
             allow_redirects=False,

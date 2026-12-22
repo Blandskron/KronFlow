@@ -94,7 +94,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | H10 | Baileys llama a Agent, guarda la respuesta en Operational y decide textos de consentimiento | [ingest.ts](backend/baileys/src/ingest.ts), [turn-pipeline.ts](backend/baileys/src/turn-pipeline.ts) | Lógica de negocio en el adaptador, y otra copia si llega otro canal | A-12 |
 | H11 | El webchat espera a Agent 8 s en la misma petición. Agent espera al modelo hasta 60 s | [webchat_service.py](backend/operational/app/services/webchat_service.py), [config.py](backend/agent/app/core/config.py) | Respuesta de reserva para el visitante mientras el modelo sigue trabajando y consumiendo | A-11 |
 | H12 | Mail registra rebotes y quejas, pero no los comunica | [webhooks.py](backend/mail/app/webhooks.py), MAIL-20 | Se puede seguir escribiendo a direcciones que fallan. Tampoco hay ruta publicada para el webhook | A-10 |
-| H13 | Baileys genera un `X-Request-ID` nuevo por salto. El webchat y el worker no envían ninguno. No hay métricas y el worker no tiene sonda | [ingest.ts](backend/baileys/src/ingest.ts), [outbox_dispatcher.py](backend/operational/app/services/outbox_dispatcher.py) | Un mensaje no se puede seguir de punta a punta y un worker parado no se nota | A-02 |
+| H13 | Baileys generaba un `X-Request-ID` nuevo por salto. El webchat y el worker no enviaban ninguno. No había métricas y el worker no tenía sonda. **Resuelto** | [json_logs.py](backend/operational/app/core/json_logs.py), [metrics_service.py](backend/operational/app/services/metrics_service.py) | Un mensaje no se podía seguir de punta a punta y un worker parado no se notaba | A-02 |
 | H14 | Cada integración saliente tenía su propio cliente HTTP y sus comprobaciones. **Resuelto** | [outbound.py](backend/operational/app/core/outbound.py) | Políticas de destino, tiempo y tamaño desiguales | A-01 |
 | H15 | Celery está configurado en Auth sin ninguna tarea | [celery.py](backend/auth/config/celery.py) | Dependencia sin uso. Se va con Auth | F9-04 |
 
@@ -399,8 +399,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 1. Cimientos seguros
 
 - **Objetivo y alcance:** Reducir lo que un fallo puede alcanzar y poder medir, sin cambiar el comportamiento del producto.
-- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha) · A-02 M · A-03 A · A-04 B · F7-02 M · F1-02 B · F1-03 B · F2-03 M
-- **Orden:** A-02 primero. A-03, A-04 y F7-02 después, de una en una. F1-02, F1-03 y F2-03 en paralelo.
+- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha) · A-03 A · A-04 B · F7-02 M · F1-02 B · F1-03 B · F2-03 M
+- **Orden:** A-03, A-04 y F7-02, de una en una. F1-02, F1-03 y F2-03 en paralelo.
 - **Prioridad:** P0
 - **Riesgos:** Perder el acceso a la base al cambiar de rol, o cortar un servicio al rotar. Se ensaya sobre una copia y con doble credencial.
 - **Validación funcional:** El CRM, WhatsApp simulado, campañas y correo dan el mismo resultado que antes.
@@ -517,15 +517,40 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 ##### A-02 · Trazabilidad y señales
 
-- **Prioridad y estado:** P1 · `Lista`
+- **Prioridad y estado:** P1 · `Hecha` el 22 de diciembre de 2026
 - **Objetivo y alcance:** Seguir una operación entre servicios y detectar un proceso parado o una cola atrasada (H13).
-- **Subtareas:** Propagar `X-Request-ID` y `X-Correlation-ID` en Baileys, webchat y worker, y guardarlos con el trabajo. Registros JSON con los mismos campos en todos. Latido del worker. Métricas mínimas en un extremo interno. Guardar la línea base.
 - **Dependencias:** Ninguna.
-- **Componentes:** Todos los servicios.
-- **Riesgos y mitigación:** Datos personales en registros o etiquetas: lista cerrada de campos y prueba que busca correos, teléfonos y tokens.
-- **Aceptación:** Un mensaje de WhatsApp sintético se reconstruye con un solo identificador. Parar el worker se detecta en menos de un minuto.
-- **Pruebas:** Recorrido por canal, worker detenido, trabajo `unknown` visible e identificadores malformados.
-- **Reversión:** Desactivar las métricas. Las cabeceras son compatibles.
+- **Componentes:** Auth, Operational (API y worker), Agent, Mail, Baileys y el healthcheck del worker en Compose.
+- **Cómo funciona:**
+  - `X-Correlation-ID` identifica la operación y `X-Request-ID` cada salto. Viajan solo entre servicios propios, nunca a terceros.
+  - Baileys deriva el identificador de la clave aleatoria del mensaje, sin el teléfono. Por eso se conserva tras un reinicio o una reentrega, sin migración de tenants.
+  - Los trabajos del outbox guardan el identificador de la petición que los creó, y el worker lo recupera al ejecutarlos.
+  - Registros JSON con una lista cerrada de campos: [json_logs.py](backend/operational/app/core/json_logs.py). El registro de accesos anterior desaparece porque escribía la URL completa, que puede llevar un teléfono.
+  - El worker deja un latido antes de cada trabajo: [worker_heartbeat.py](backend/operational/app/services/worker_heartbeat.py).
+  - Métricas en `GET /internal/metrics` de Operational y Agent, y en `GET /internal/baileys/metrics`, siempre con credencial interna.
+- **Riesgos y mitigación:** Datos personales en registros o etiquetas: las etiquetas salen de listas cerradas y de la plantilla de la ruta. Un identificador formado solo por 7 a 15 dígitos se sustituye, porque puede ser un teléfono.
+- **Aceptación:** Cumplida en una pila Compose aparte. Un mensaje de WhatsApp sintético se reconstruyó con un solo identificador: 13 líneas de Baileys, Operational y Agent. Con el worker colgado, el contenedor pasó a `unhealthy` a los 42 s y la métrica a 0 a los 40 s. Con el worker parado, la métrica cambió a los 41 s.
+- **Pruebas:** [test_trace_and_signals.py](backend/operational/tests/test_trace_and_signals.py), [trace.test.mjs](backend/baileys/test/trace.test.mjs) y una por cada uno de los demás servicios: recorrido por WhatsApp, webchat y worker, trabajo `unknown` y atrasado visibles, identificadores malformados y búsqueda de correos, teléfonos y tokens. Smoke de demo correcto. Ningún dato personal en las 302 líneas JSON que produjo.
+- **Línea base:** 19 mensajes seguidos en un portátil compartido con otras cargas, con el modelo local y sin errores. Sirve para comparar, no como objetivo.
+
+| Paso | Mediana | Máximo |
+| --- | --- | --- |
+| Turno completo en Agent | 65 ms | 206 ms |
+| Admitir el mensaje (`turns/enqueue`) | 49 ms | 141 ms |
+| Reclamar el turno (`turns/next`) | 36 ms | 112 ms |
+| Autorizar el envío (`begin-send`) | 34 ms | 94 ms |
+| Guardar la respuesta (`prepare`) | 28 ms | 53 ms |
+| Consultar consentimiento | 13 ms | 39 ms |
+
+- **Reversión:** `METRICS_ENABLED=false`. Las cabeceras y la tabla `worker_heartbeats` son compatibles con la versión anterior.
+- **Límites:**
+  - Son señales, no avisos: nada las recoge ni alerta todavía. Compose marca el worker como `unhealthy`, pero no lo reinicia.
+  - Sin conexión real a WhatsApp, a un modelo externo ni a Resend.
+  - Los acuses de entrega de WhatsApp no llevan el identificador del mensaje original.
+  - Faltan como métricas la espera de introspección, las renovaciones, las sesiones y el consumo del modelo. Auth y Mail solo tienen registros.
+  - Los contadores HTTP son de cada proceso y se pierden al reiniciar. Con varias réplicas del worker, el latido compartido solo falla cuando paran todas; el healthcheck sí es de cada una.
+  - Un barrido de retención de más de 40 s en un solo tenant puede marcar el worker como `unhealthy` sin estarlo.
+  - El arranque de gunicorn, las migraciones, nginx, PostgreSQL, Redis y KronIAM no usan este formato.
 
 ##### A-03 · Roles por servicio en PostgreSQL
 

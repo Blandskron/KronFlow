@@ -582,6 +582,13 @@ services:
           [id, tenant_id, operation, key_digest, request_digest, state, attempts,
            available_at, created_at, completed_at]
 
+      worker_heartbeats:
+        owner_role: processor
+        contains_pii: false
+        retention_policy: "one_row_per_worker_overwritten"
+        pii_columns: {}
+        non_pii_columns: [name, beat_at, cycle_at]
+
       tenant_runtime:
         owner_role: processor
         contains_pii: false

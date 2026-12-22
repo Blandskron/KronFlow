@@ -14,7 +14,7 @@ Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). 
 
 ## API
 
-Rutas públicas con `Authorization: Bearer <JWT RS256>` emitido por `auth` (nunca refresh tokens; revocación compartida en Redis). Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}`), si no se generan, y se propagan a Operational. Inventario completo, permisos y consumidores en [AUDIT.md](AUDIT.md#4-endpoints).
+Rutas públicas con `Authorization: Bearer <JWT RS256>` emitido por `auth` (nunca refresh tokens; revocación compartida en Redis). Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}` y no solo 7 a 15 dígitos), si no se generan, y se propagan a Operational. Los registros usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas), y `GET /internal/metrics` (con `X-Internal-Token`) devuelve respuestas y latencia por ruta; `METRICS_ENABLED=false` lo desactiva. Inventario completo, permisos y consumidores en [AUDIT.md](AUDIT.md#4-endpoints).
 
 | Grupo | Rutas | Consumidor |
 | --- | --- | --- |

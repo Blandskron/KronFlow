@@ -1,6 +1,7 @@
 import logging
 import re
 
+from app.core.json_logs import configure_json_logs
 from app.infrastructure.llm.pii_scrubber import is_valid_chilean_rut
 
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
@@ -9,9 +10,6 @@ BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE)
 # WhatsApp conversation ids are the customer's phone digits; they reach logs through URLs.
 # Not adjacent to word characters, dots or dashes, so UUID groups and decimals are left alone.
 PHONE_RE = re.compile(r"(?<![\w.-])\+?\d{9,15}(?![\w.-])")
-# Every request URL these clients log can carry a conversation id (a phone number on WhatsApp).
-QUIET_LOGGERS = ("httpx", "httpcore")
-SERVER_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
 
 def sanitize_log_text(text: str) -> str:
@@ -39,15 +37,10 @@ def _install(target) -> None:
 
 
 def configure_logging() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_json_logs("agent", sanitize_log_text)
     root = logging.getLogger()
     # Logger filters only see records created on that logger; records from module loggers
     # propagate straight to the handlers. Redaction therefore lives on every handler.
     _install(root)
     for handler in root.handlers:
         _install(handler)
-    for name in SERVER_LOGGERS:
-        for handler in logging.getLogger(name).handlers:
-            _install(handler)
-    for name in QUIET_LOGGERS:
-        logging.getLogger(name).setLevel(logging.WARNING)

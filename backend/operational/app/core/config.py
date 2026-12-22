@@ -26,6 +26,7 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:4200", "http://localhost:8080"]
     )
 
+    metrics_enabled: bool = True
     baileys_internal_token: str = ""
     internal_token: str = ""
     jwt_public_key: str = ""

@@ -5,22 +5,11 @@ import requests
 from django.conf import settings
 from django.core.mail.backends.base import BaseEmailBackend
 
+from apps.shared.middleware import trace_headers
+
 
 class EmailGatewayError(RuntimeError):
     """The transactional gateway did not accept the message."""
-
-
-def _trace_headers():
-    """Forward the in-flight request's ids so mail logs join auth logs."""
-    from apps.shared.middleware import current_request
-
-    request = current_request()
-    headers = {}
-    for header, attribute in (("X-Request-ID", "request_id"), ("X-Correlation-ID", "correlation_id")):
-        value = getattr(request, attribute, "") if request is not None else ""
-        if value:
-            headers[header] = value
-    return headers
 
 
 class EmailGatewayBackend(BaseEmailBackend):
@@ -71,7 +60,7 @@ class EmailGatewayBackend(BaseEmailBackend):
             payload["reply_to"] = getaddresses(message.reply_to)[0][1]
 
         headers = {"Authorization": f"Bearer {settings.MAIL_INTERNAL_API_KEY}"}
-        headers.update(_trace_headers())
+        headers.update(trace_headers())
         try:
             response = requests.post(
                 f"{settings.MAIL_GATEWAY_URL.rstrip('/')}/api/v1/emails/send",

@@ -19,6 +19,7 @@ from apps.accounts.tokens import issue_tokens
 from apps.rbac.models import TenantRole
 from apps.rbac.services import assert_delegable, permissions_for_membership, roles_for_membership
 from apps.sessions.revocation import revoke_tenant_tokens, revoke_user_tokens
+from apps.shared.middleware import trace_headers
 from apps.shared.permissions import HasTenantPermission, IsPlatformAdminWithMfa
 from apps.shared.responses import api_error, ok
 from apps.shared.image_uploads import absolute_media_url, save_uploaded_image
@@ -165,7 +166,7 @@ class TenantViewSet(viewsets.ModelViewSet):
                 result = requests.request(
                     request.method,
                     endpoint,
-                    headers={"Authorization": f"Bearer {settings.BAILEYS_INTERNAL_TOKEN}"},
+                    headers={**trace_headers(), "Authorization": f"Bearer {settings.BAILEYS_INTERNAL_TOKEN}"},
                     timeout=12,
                     allow_redirects=False,
                 )

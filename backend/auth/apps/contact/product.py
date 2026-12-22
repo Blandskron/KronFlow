@@ -6,6 +6,8 @@ import requests
 from django.conf import settings
 from rest_framework.exceptions import APIException, ValidationError
 
+from apps.shared.middleware import trace_headers
+
 
 class Unavailable(APIException):
     status_code = 503
@@ -21,6 +23,7 @@ def remote(action, **data):
             f"{url}/internal/landing/{action}",
             json=data,
             headers={
+                **trace_headers(),
                 "X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN,
                 "X-Contact-Token": settings.CONTACT_INTERNAL_TOKEN,
             },

@@ -45,6 +45,7 @@ class TurnOut(BaseModel):
     requires_human: bool = False
     outbound_message_id: int | None = None
     last_error: str | None = None
+    external_message_id: str | None = None
 
 
 AccountKey = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]

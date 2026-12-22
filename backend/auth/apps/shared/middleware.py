@@ -1,5 +1,7 @@
 import json
+import logging
 import re
+import time
 import uuid
 from contextvars import ContextVar
 
@@ -90,13 +92,24 @@ def _default_error_title(status_code):
 
 
 _TRACE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_PHONE_LIKE_ID_RE = re.compile(r"\d{7,15}")
+_QUIET_PATHS = {"/health/", "/healthz/", "/readyz/"}
+logger = logging.getLogger("app.request")
 
 
 def _safe_trace_id(value):
     """Accept caller trace ids only when they cannot inject headers or forge log fields."""
-    if value and _TRACE_ID_RE.fullmatch(value):
+    # Digits alone may be a phone number.
+    if value and _TRACE_ID_RE.fullmatch(value) and not _PHONE_LIKE_ID_RE.fullmatch(value):
         return value
     return None
+
+
+def trace_headers():
+    """Trace ids of the in-flight request, for calls to another KronFlow service only."""
+    request = current_request()
+    pairs = (("X-Request-ID", "request_id"), ("X-Correlation-ID", "correlation_id"))
+    return {name: value for name, attribute in pairs if (value := getattr(request, attribute, ""))}
 
 
 class CorrelationIdMiddleware:
@@ -109,13 +122,32 @@ class CorrelationIdMiddleware:
         correlation_id = _safe_trace_id(request.headers.get("X-Correlation-ID")) or request_id
         request.request_id = request_id
         request.correlation_id = correlation_id
+        started = time.perf_counter()
         try:
             response = self.get_response(request)
             response["X-Request-ID"] = request_id
             response["X-Correlation-ID"] = correlation_id
+            self._log(request, response.status_code, started)
             return response
         finally:
             _current_request.reset(token)
+
+    @staticmethod
+    def _log(request, status, started):
+        """One line per request with the route pattern: the URL itself can carry a token."""
+        if status < 400 and (request.path in _QUIET_PATHS or request.method == "OPTIONS"):
+            return
+        match = getattr(request, "resolver_match", None)
+        logger.log(
+            logging.ERROR if status >= 500 else logging.INFO,
+            "request_completed",
+            extra={
+                "method": request.method,
+                "route": f"/{match.route}" if match else "unmatched",
+                "status": status,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            },
+        )
 
 
 class ApiContractMiddleware:

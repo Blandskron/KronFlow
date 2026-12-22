@@ -106,7 +106,7 @@ La imagen corre como usuario sin privilegios, con `uvicorn` como PID 1 (apagado 
 
 ## Observabilidad
 
-Cada respuesta incluye `X-Request-ID` y `X-Correlation-ID` (se aceptan del llamador si cumplen `[A-Za-z0-9._:-]{1,128}`; auth los propaga). Los logs `kronflow.mail.audit` registran cliente, remitente, número de destinatarios, `message_id`, duplicado, código de error y duración; nunca direcciones, asuntos, contenidos ni claves.
+Cada respuesta incluye `X-Request-ID` y `X-Correlation-ID` (se aceptan del llamador si cumplen `[A-Za-z0-9._:-]{1,128}` y no son solo 7 a 15 dígitos; auth y el worker de operational los propagan). Los logs usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas). Los logs `kronflow.mail.audit` registran cliente, remitente, número de destinatarios, `message_id`, duplicado, código de error y duración; nunca direcciones, asuntos, contenidos ni claves.
 
 ## Pendiente
 

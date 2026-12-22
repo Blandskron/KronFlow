@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import json
 import logging
 
@@ -16,18 +17,22 @@ class RequestContextFilter(logging.Filter):
         return True
 
 
+# Same closed list as `json_logs.py` in the FastAPI services.
+FIELDS = ("request_id", "correlation_id", "tenant_id", "method", "route", "status", "duration_ms")
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record):
         payload = {
+            "time": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "level": record.levelname,
-            "logger": record.name,
             "service": "auth",
+            "logger": record.name,
             "message": record.getMessage(),
-            "time": self.formatTime(record, self.datefmt),
         }
-        for field in ("request_id", "correlation_id"):
-            value = getattr(record, field, "")
-            if value:
+        for field in FIELDS:
+            value = getattr(record, field, None)
+            if value is not None and value != "":
                 payload[field] = value
         if record.exc_info:
             payload["exception"] = sanitize_log_text(self.formatException(record.exc_info))

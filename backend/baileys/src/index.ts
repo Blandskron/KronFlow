@@ -50,7 +50,11 @@ async function canConnect(id: string) {
 }
 
 // Read-only calls (GET session, human replies) never allocate state for a tenant that is not linked here.
-const server = createHttpServer(legacy, token, (id, create) => create ? tenantSession(id) : sessions.get(id));
+const metricsEnabled = (process.env.METRICS_ENABLED || "true").toLowerCase() !== "false";
+const server = createHttpServer(
+  legacy, token, (id, create) => create ? tenantSession(id) : sessions.get(id),
+  metricsEnabled ? () => [...sessions.values()].map(session => session.snapshot().status) : undefined
+);
 // Bounded request lifetimes: internal callers time out at 12–15 s, so idle sockets must not pile up.
 server.headersTimeout = 15_000;
 server.requestTimeout = 90_000;
@@ -70,10 +74,10 @@ async function restoreSessions() {
     } catch (error) {
       // A pairing that never completed leaves a directory without credentials: nothing to restore.
       if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-        logger.debug({ tenant: tenant[1] }, "Skipping a WhatsApp session that was never linked");
+        logger.debug({ tenant_id: tenant[1] }, "Skipping a WhatsApp session that was never linked");
         continue;
       }
-      logger.warn({ tenant: tenant[1], ...errorFields(error) }, "Could not restore a WhatsApp session");
+      logger.warn({ tenant_id: tenant[1], ...errorFields(error) }, "Could not restore a WhatsApp session");
     }
   }
 }

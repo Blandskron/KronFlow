@@ -77,7 +77,29 @@ docker compose --env-file .env.local up --build
 - Liveness: `GET http://localhost:8001/healthz`
 - Readiness DB: `GET http://localhost:8001/readyz`
 
-`/readyz` ejecuta `SELECT 1` y responde `503` con el sobre de error estándar si PostgreSQL no está disponible. La imagen Docker y Compose usan `/readyz` como healthcheck; el worker comparte imagen y tiene el healthcheck deshabilitado (no expone HTTP).
+`/readyz` ejecuta `SELECT 1` y responde `503` con el sobre de error estándar si PostgreSQL no está disponible. La imagen Docker y Compose usan `/readyz` como healthcheck; el worker comparte imagen, no expone HTTP y Compose comprueba su latido.
+
+### Registros, latido y métricas
+
+Los registros son JSON por salida estándar, con los mismos campos en todos los servicios: `time`, `level`, `service`, `logger`, `message`, `request_id`, `correlation_id`, `tenant_id`, `method`, `route`, `status`, `duration_ms` y `exception` (clase y líneas de código, sin el texto del error). Para seguir una operación entera:
+
+```sh
+docker compose logs --no-log-prefix | grep <correlation_id>
+```
+
+El worker actualiza `/tmp/kronflow-worker.heartbeat` antes de cada trabajo y la tabla `worker_heartbeats` cada 5 s. Sin latido durante 40 s, Compose lo marca `unhealthy`, pero no lo reinicia.
+
+`GET /internal/metrics` (con `X-Internal-Token`, formato Prometheus) devuelve:
+
+| Métrica | Qué indica |
+| --- | --- |
+| `kronflow_worker_up`, `kronflow_worker_heartbeat_age_seconds`, `kronflow_worker_last_cycle_age_seconds` | `up` vale 0 tras 45 s sin latido |
+| `kronflow_jobs{kind,state}` | Trabajos sin terminar del outbox, turnos de WhatsApp y ciclo de vida, incluidos `unknown` y `failed` |
+| `kronflow_jobs_oldest_due_seconds{kind}` | Antigüedad del trabajo pendiente más atrasado; los programados para más tarde no cuentan |
+| `kronflow_queue_read_failures` | Tenants cuya cola no se pudo leer |
+| `kronflow_http_requests_total`, `kronflow_http_request_duration_seconds` | Respuestas por ruta y código (incluye `429`) y latencia, desde el arranque del proceso |
+
+No identifica tenants ni personas. No publiques esta ruta en un proxy.
 
 En Compose el servicio se llama `operational` (alias de red `kronflow-operational`). Hasta el 2027-01-31 también resuelven los nombres previos al renombrado (`operational-service`, `kronflow-operational-service`, `flowkron-operational-service`) para que los `.env` privados sigan funcionando.
 
@@ -87,6 +109,7 @@ En Compose el servicio se llama `operational` (alias de red `kronflow-operationa
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL compartido con la capa IAM |
 | `INTERNAL_TOKEN` | Credencial de endpoints `/internal/*` |
+| `METRICS_ENABLED` | `false` desactiva `/internal/metrics` (por defecto `true`) |
 | `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | Clave publica de los JWT humanos de auth |
 | `CORS_ALLOWED_ORIGINS` | Origenes web permitidos |
 | `OPERATIONAL_PORT` | Puerto host de Compose; no lo lee FastAPI |
@@ -99,7 +122,7 @@ Settings adicionales disponibles en `.env.example` y `app/core/config.py`: `APP_
 ## Contrato HTTP y límites
 
 - Todas las respuestas JSON usan el sobre estándar (`success`/`data`/`meta` o `type`/`title`/`status`/`detail`/`error_code`/`errors`/`meta`). Los errores con detalle estructurado (p. ej. validación de workflows) devuelven `detail` legible y los hallazgos en `errors[]`; un error no controlado responde `500 OPERATIONAL_500_INTERNAL_ERROR` con `meta.request_id`, sin texto interno.
-- `X-Request-ID` / `X-Correlation-ID` se aceptan si cumplen `[A-Za-z0-9._:-]{1,128}`; en otro caso se genera un UUID.
+- `X-Request-ID` / `X-Correlation-ID` se aceptan si cumplen `[A-Za-z0-9._:-]{1,128}` y no son solo 7 a 15 dígitos (podrían ser un teléfono); en otro caso se genera un UUID. Se guardan con los trabajos del outbox y se envían a Agent, Mail y Baileys, nunca a terceros.
 - Rutas no autenticadas (`/api/v1/public/*`, `/api/v1/forms/*`, `/api/v1/integrations/leads`, `/api/v1/mcp`) aceptan cuerpos de hasta 1 MiB (`413` si se excede); la ingesta WhatsApp mantiene su propio límite de 1 MiB y los adjuntos autenticados 10 MB.
 - Los webhooks firmados (Meta, Shopify, Mercado Pago, Twilio) responden `400` ante JSON inválido o que no sea objeto.
 - El webchat público (`/api/v1/public/webchat/*`) tiene CORS propio sin credenciales para funcionar embebido en sitios de clientes; la autorización real es la lista `allowed_origins` de cada widget. El resto de la API conserva `CORS_ALLOWED_ORIGINS`.

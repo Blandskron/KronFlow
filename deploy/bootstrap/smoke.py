@@ -54,6 +54,12 @@ def main(project, standard=False):
     assert fetch(operational + "/readyz")["status"] == "ready"
     assert fetch(agent + "/ready")["status"] == "ready"
 
+    issuer = endpoint("KRONIAM_PORT", "8090")
+    for probe in ("live", "ready"):
+        fetch(f"{issuer}/health/{probe}")
+    discovery = fetch(issuer + "/.well-known/openid-configuration")
+    assert discovery["issuer"] == issuer and discovery["code_challenge_methods_supported"] == ["S256"]
+
     if standard:
         compose = ["docker", "compose", "-p", project]
         check = "from django.contrib.auth import get_user_model; assert not get_user_model().objects.filter(is_superuser=True).exists()"

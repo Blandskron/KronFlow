@@ -3,12 +3,10 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
-import ipaddress
 import json
 from pathlib import Path
 import secrets
 from typing import Sequence
-from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -16,6 +14,7 @@ from sqlalchemy import delete, inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.outbound import OutboundBlocked, check_external_url
 from app.core.tenant_resolver import TenantContext
 from app.services.action_outbox_service import enqueue_outbox_action
 from app.services.tenant_data import bind_tenant_session
@@ -51,19 +50,16 @@ def _require_table(db: Session, tenant: TenantContext, table_name: str) -> None:
 # --- FK-11: Reliable webhooks with SSRF guard, HMAC signing, dedup, bounded attempts & diagnostics ---
 
 def _validate_webhook_url(url: str) -> str:
+    """Reject at registration what the outbound client would refuse later. DNS is checked on each call."""
     clean = url.strip()
-    parsed = urlparse(clean)
-    if parsed.scheme != "https" or not parsed.hostname:
-        raise HTTPException(status_code=422, detail="Webhook target_url must use https:// with a valid host")
-    host = parsed.hostname.lower()
-    if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
-        raise HTTPException(status_code=422, detail="Webhook target_url cannot target local or internal hosts")
     try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise HTTPException(status_code=422, detail="Webhook target_url cannot target private or loopback IPs")
-    except ValueError:
-        pass
+        check_external_url(clean)
+    except OutboundBlocked as exc:
+        if exc.code == "outbound_invalid_url":
+            detail = "Webhook target_url must use https:// with a valid host"
+        else:
+            detail = "Webhook target_url cannot target local, private or internal hosts"
+        raise HTTPException(status_code=422, detail=detail) from None
     return clean
 
 

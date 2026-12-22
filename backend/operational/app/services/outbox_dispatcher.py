@@ -3,21 +3,23 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
-import ipaddress
 import json
 import logging
 import re
-import socket
 from typing import Protocol
-import urllib.error
-import urllib.request
-from urllib.parse import urlparse
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.outbound import (
+    OutboundBlocked,
+    OutboundError,
+    check_external_url,
+    request_external,
+    request_internal,
+    resolve_public,
+)
 from app.core.tenant_resolver import TenantContext
 from app.public_models.tenant_runtime import TenantRuntime
 from app.services.action_outbox_service import (
@@ -36,7 +38,7 @@ from app.services.campaign_service import (
     render_template_preview,
 )
 from app.services.consent_authorization_service import authorize_outbox_delivery
-from app.services.post_v1_service import _validate_webhook_url, record_webhook_attempt
+from app.services.post_v1_service import record_webhook_attempt
 from app.services.tenant_data import bind_tenant_session
 from app.services.workflow_service import process_tenant_workflows
 from app.tenant_models.action_outbox import ActionOutboxJob
@@ -127,40 +129,17 @@ class OutboxTransport(Protocol):
         ...
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def validate_webhook_target_with_dns(url: str) -> str:
-    """Validate HTTPS webhook URL and verify DNS does not resolve to private/loopback/reserved IPs."""
-    clean = _validate_webhook_url(url)
-    parsed = urlparse(clean)
-    hostname = parsed.hostname
-    port = parsed.port or 443
-    try:
-        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise HTTPException(status_code=422, detail=f"Webhook DNS resolution failed: {exc}") from exc
-    if not addr_infos:
-        raise HTTPException(status_code=422, detail="Webhook DNS resolution returned no addresses")
-    for info in addr_infos:
-        ip_str = info[4][0]
-        try:
-            ip = ipaddress.ip_address(ip_str)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail="Webhook resolved to invalid IP") from exc
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
-            raise HTTPException(status_code=422, detail="Webhook target_url resolves to disallowed IP")
-    return clean
+def validate_webhook_target_with_dns(url: str) -> None:
+    """Refuse a destination before the job is marked as executing; the client checks it again."""
+    host, port, _ = check_external_url(url)
+    resolve_public(host, port)
 
 
 class StdlibOutboxTransport:
-    """Synchronous stdlib HTTP transport for the mail gateway, Baileys, and signed webhooks."""
+    """Synchronous HTTP transport for the mail gateway, Baileys, and signed webhooks."""
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        self._no_redirect_opener = urllib.request.build_opener(_NoRedirectHandler())
 
     def can_send_email(self) -> bool:
         return bool(self.settings.mail_gateway_url.strip() and self.settings.mail_internal_api_key.strip())
@@ -168,47 +147,19 @@ class StdlibOutboxTransport:
     def can_send_whatsapp(self) -> bool:
         return bool(self.settings.baileys_service_url.strip() and self.settings.baileys_internal_token.strip())
 
-    def _post_json(
-        self,
-        url: str,
-        payload: dict,
-        headers: dict[str, str],
-        *,
-        allow_redirects: bool = False,
-    ) -> TransportResult:
-        data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Content-Type": "application/json", **headers},
-            method="POST",
-        )
-        opener = urllib.request.build_opener() if allow_redirects else self._no_redirect_opener
+    def _post_json(self, url: str, payload: dict, headers: dict[str, str], *, external: bool = False) -> TransportResult:
+        send = request_external if external else request_internal
         try:
-            with opener.open(req, timeout=self.settings.worker_http_timeout_seconds) as resp:
-                raw = resp.read().decode("utf-8", errors="replace").strip()
-                parsed = json.loads(raw) if raw else None
-                if not isinstance(parsed, dict):
-                    parsed = None
-                return TransportResult(status_code=int(resp.status), body=parsed)
-        except urllib.error.HTTPError as exc:
-            raw = exc.read().decode("utf-8", errors="replace").strip() if exc.fp else ""
-            parsed = None
-            if raw:
-                try:
-                    loaded = json.loads(raw)
-                    if isinstance(loaded, dict):
-                        parsed = loaded
-                except json.JSONDecodeError:
-                    parsed = None
-            return TransportResult(
-                status_code=int(exc.code),
-                body=parsed,
-                error=f"http_{exc.code}",
-                definitely_not_sent=(300 <= int(exc.code) < 400),
-            )
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            return TransportResult(status_code=None, error=str(exc)[:120] or "network_error", definitely_not_sent=False)
+            res = send("POST", url, headers=headers, payload=payload, timeout=self.settings.worker_http_timeout_seconds)
+        except OutboundError as exc:
+            return TransportResult(None, error=exc.code, definitely_not_sent=isinstance(exc, OutboundBlocked))
+        body = res.json()
+        return TransportResult(
+            status_code=res.status,
+            body=body if isinstance(body, dict) else None,
+            error=None if res.ok else f"http_{res.status}",
+            definitely_not_sent=300 <= res.status < 400,
+        )
 
     def send_email(
         self,
@@ -239,7 +190,6 @@ class StdlibOutboxTransport:
             url,
             body,
             {"Authorization": f"Bearer {self.settings.mail_internal_api_key.strip()}"},
-            allow_redirects=False,
         )
 
     def send_whatsapp_human_reply(
@@ -257,7 +207,6 @@ class StdlibOutboxTransport:
             url,
             {"phone": phone, "text": text, "idempotency_key": idempotency_key},
             {"Authorization": f"Bearer {self.settings.baileys_internal_token.strip()}"},
-            allow_redirects=False,
         )
         if res.status_code == 409 and isinstance(res.body, dict) and res.body.get("sent") is False:
             return TransportResult(
@@ -277,12 +226,8 @@ class StdlibOutboxTransport:
         signature: str,
         payload: dict,
     ) -> TransportResult:
-        try:
-            validated_url = validate_webhook_target_with_dns(target_url)
-        except HTTPException as exc:
-            return TransportResult(None, error=str(exc.detail)[:120] or "ssrf_blocked", definitely_not_sent=True)
         return self._post_json(
-            validated_url,
+            target_url,
             {"event_id": event_id, "event_type": event_type, "payload": payload},
             {
                 "X-KronFlow-Signature": signature,
@@ -293,7 +238,7 @@ class StdlibOutboxTransport:
                 "X-Flowkron-Event-Id": event_id,
                 "X-Flowkron-Event-Type": event_type,
             },
-            allow_redirects=False,
+            external=True,
         )
 
 
@@ -762,8 +707,8 @@ def _dispatch_webhook_delivery(
 
     try:
         validate_webhook_target_with_dns(sub.target_url)
-    except HTTPException as exc:
-        err = str(exc.detail)[:120] or "ssrf_blocked"
+    except OutboundBlocked as exc:
+        err = exc.code
         fail_outbox_action(db, tenant, job.id, job.claim_token, error=err, retryable=False, now=now)
         record_webhook_attempt(db, tenant, delivery.id, http_status=None, error=err, now=now)
         return "failed"

@@ -105,6 +105,10 @@ Settings adicionales disponibles en `.env.example` y `app/core/config.py`: `APP_
 - El webchat público (`/api/v1/public/webchat/*`) tiene CORS propio sin credenciales para funcionar embebido en sitios de clientes; la autorización real es la lista `allowed_origins` de cada widget. El resto de la API conserva `CORS_ALLOWED_ORIGINS`.
 - El WebSocket `/api/v1/voice/media-stream/{call_id}` acepta la credencial en `X-KronFlow-Key` o `?api_key=`; los logs de uvicorn la redactan (`api_key=[REDACTED]`).
 
+### Llamadas salientes
+
+Toda llamada HTTP nueva usa [`app/core/outbound.py`](app/core/outbound.py): `request_external` si un tenant o un tercero influye en la dirección, `request_internal` si viene de la configuración. Una prueba falla si otro módulo abre conexiones por su cuenta.
+
 ## Operaciones
 
 ```powershell

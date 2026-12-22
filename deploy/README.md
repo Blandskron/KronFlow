@@ -1,32 +1,27 @@
 # KronFlow Deployment (`deploy/`)
 
-El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail` y `baileys`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
+El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys` y `kroniam`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
 
-## Ensayo de fase 0 de KronIAM
+## KronIAM
 
-> Los laboratorios de este documento usan `blandskron/kroniam:0.5.0.dev2` y son evidencia histórica de las tareas 03 y 21 a 23. La versión objetivo es la 1.0.0. El cambio de imagen, la topología de servicio y la repetición de los ensayos son las tareas F2-01 a F2-04 del [roadmap](../ARCHITECTURE.md#fases-y-tareas), sin empezar.
+[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo. Usa solo `blandskron/kroniam:1.0.0`, fijada por digest, y no requiere pasos previos. **Auth sigue siendo la única autoridad:** ningún servicio usa KronIAM todavía y su cuenta no sirve para entrar al CRM. El cambio sigue el [roadmap](../ARCHITECTURE.md#fases-y-tareas).
+
+El primer arranque crea al propietario `admin@example.com`, o el de `KRONIAM_OWNER_EMAIL`, sin contraseña conocida. Para elegirla, pedir un enlace de un solo uso, válido 15 minutos, y abrirlo. En la demo, añadir `-f compose.demo.yaml` después de `docker compose`.
+
+```sh
+docker compose exec kroniam kroniam recover owner --email admin@example.com
+```
+
+- La consola está en `http://localhost:8090`. `KRONIAM_PORT` cambia el puerto, que forma parte del issuer: elegirlo antes del primer arranque.
+- Los datos están en el volumen `kroniam-data`. El puerto solo escucha en 127.0.0.1 y su red no alcanza PostgreSQL, Redis ni las rutas internas.
+- Es una configuración de desarrollo, con HTTP y SQLite. No registrar personas reales.
+- Para copiar y restaurar, seguir la [guía de KronIAM](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/copia.md) con un volumen nuevo como destino. Una versión posterior migra la base al arrancar: hacer antes una copia.
+
+## Referencia de Auth y restauración
 
 Usar una exportación limpia de Git y un proyecto Docker nuevo para cada ensayo. No copiar archivos locales privados. [Inventario y criterios](../ARCHITECTURE.md#roadmap-de-migración-a-kroniam).
 
 Desde la raíz de esa exportación, con Python 3.12 y las dependencias de Auth, ejecutar `python deploy/bootstrap/iam_baseline.py`. El ensayo compara [la referencia](bootstrap/iam_baseline.json) con las rutas DRF, el hash del esquema y los modelos cargados. Usa SQLite en memoria y claves de prueba temporales. Solo usar `--record` para una actualización deliberada tras revisar cambios de contrato y versiones de dependencias. Ejecutar además `python -m unittest discover -s tests -p test_operational_restore.py -v` en backend/operational con las dependencias de desarrollo y KRONFLOW_TEST_POSTGRES_BIN apuntando al directorio de binarios de PostgreSQL, como usuario sin privilegios.
-
-El perfil [kroniam-lab](compose/kroniam-lab.yml) es independiente del stack. En PowerShell, con el puerto 8090 libre y desde una exportación sin configuración privada, ejecutar
-
-```powershell
-docker pull blandskron/kroniam:0.5.0.dev2
-$project = "kfiam-" + [guid]::NewGuid().ToString("N")
-$lab = @("-f", "deploy/compose/kroniam-lab.yml", "--profile", "kroniam-lab", "-p", $project)
-docker compose @lab config --quiet
-docker compose @lab up --wait
-docker compose @lab exec kroniam kroniam create_owner --email owner@example.com
-docker compose @lab restart kroniam
-docker compose @lab up --wait
-foreach ($probe in "live","ready") {
-    (Invoke-WebRequest "http://127.0.0.1:8090/health/$probe").StatusCode
-}
-```
-
-Usar una contraseña sintética interactiva. Seguir la [guía de copia y restauración de dev2](https://github.com/Blandskron/KronIAM/blob/809e197b176a1c383aded2004f37e571d493ba46/docs/guias/copia.md) con el servicio anterior, contraseña de copia independiente, volumen destino nuevo y la misma imagen por digest. Detener el origen antes de iniciar el destino. Comparar ID de instancia, disponibilidad y rechazo de segunda inicialización. Para revertir, detener el destino y ejecutar `docker compose @lab down`. Se conserva el volumen original para recuperación. No vincular este servicio con usuarios ni clientes reales.
 
 ## Ensayo de corte administrativo
 
@@ -78,21 +73,21 @@ En una exportación limpia y el entorno aislado del ensayo administrativo, ejecu
 3. En Auth ejecutar `python manage.py privacy_cutover product`. Verificar conteo, huellas y paridad. Ante errores mantener la pausa y conciliar. Solo tras verificar, reiniciar en product. Probar exportación propia, permisos de equipo, avatar y auditoría cruzada. La copia local se mantiene para compatibilidad durante la transición.
 4. Para restaurar, aislar primero el destino. Recuperar las bajas de Auth y el diario product_erasures desde una fuente posterior a la copia. Conservar identificadores y volver a aplicar las revocaciones de Auth antes de reabrir. Para revertir las lecturas ejecutar en paused `python manage.py privacy_cutover auth`, comprobar los archivos reconstruidos y las bajas, y solo entonces volver a auth. Si se perdió el diario o aparecen usuarios activos con bajas no levantar el servicio.
 
-El laboratorio de KronIAM usa su propio volumen iam-dev2-data. No reutilizar volúmenes de dev1. La imagen de desarrollo es independiente de PRODUCT_PRIVACY_MODE. Para comprobar el contrato tras la inicialización consultar `http://localhost:8090/.well-known/openid-configuration` y el jwks_uri anunciado. No configurar este issuer en las APIs del CRM.
+KronIAM es independiente de PRODUCT_PRIVACY_MODE. No configurar su issuer en las APIs del CRM.
 
 ## Laboratorio OIDC de la tarea 21
 
-El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial fijada por digest en el [perfil de referencia](compose/kroniam-lab.yml). Desde la raíz del repositorio, con Docker activo y sin levantar el stack de KronFlow, ejecutar lo siguiente.
+El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial fijada por digest en [kroniam.yml](compose/kroniam.yml). Usa una instancia desechable, no la del stack. Desde la raíz del repositorio, con Docker activo, ejecutar lo siguiente.
 
 ```sh
-docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run.py
 ```
 
 Con `local` se ejecuta solo la prueba de loopback. Con `tls` se ejecutan el escenario HTTPS y una segunda conexión de cliente independiente. Los dos manifiestos [KronFlow](bootstrap/oidc-lab/kronflow.toml) y [Agent](bootstrap/oidc-lab/agent.toml) declaran recursos distintos, un cliente web confidencial y dos clientes de introspección. Cada registro se repite en una instancia nueva. La CLI genera secretos separados en tmpfs. Solo el proceso servidor del cliente los recibe por entrada estándar. El navegador usa un formulario de acceso de laboratorio y el callback de loopback escucha únicamente en 127.0.0.1.
 
 - Local usa `http://localhost:8000` en una red compartida exclusivamente por los contenedores del ensayo. El puerto no se publica en el host.
-- TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia manual de 8090.
+- TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia de 8090.
 - Solo el ejecutor de las instancias efímeras ordena rotaciones. Primero comprueba el solapamiento. Para verificar un cambio de firma en la misma ejecución usa el procedimiento de reemplazo inmediato en esa misma instancia desechable y vuelve a descubrir las claves. No ejecutar el procedimiento de emergencia en una instancia compartida.
 
 ### Consumidor remoto independiente
@@ -103,10 +98,10 @@ Para revertir, detener el ensayo. En una terminación normal el ejecutor retira 
 
 ## Laboratorio de APIs de la tarea 22
 
-[run_apis.py](bootstrap/oidc-lab/run_apis.py) comprueba tokens reales de KronIAM dev2 contra Auth, Operational y Agent. Requiere Docker, Git y Python 3.11 o posterior. Desde la raíz del repositorio, ejecutar lo siguiente.
+[run_apis.py](bootstrap/oidc-lab/run_apis.py) comprueba tokens reales de KronIAM contra Auth, Operational y Agent. Requiere Docker, Git y Python 3.11 o posterior. Desde la raíz del repositorio, ejecutar lo siguiente.
 
 ```sh
-docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_apis.py
 ```
 
@@ -118,7 +113,7 @@ La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo
 | `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL`, `EXTERNAL_IDENTITY_CONTEXT_URL` | HTTPS, o HTTP solo en loopback. |
 | `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |
 | `EXTERNAL_IDENTITY_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`, distinto de `INTERNAL_TOKEN`. |
-| `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en dev2. Una vida mayor se rechaza. |
+| `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en KronIAM 1.0.0. Una vida mayor se rechaza. |
 
 En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose no propaga estas variables.
 
@@ -126,10 +121,10 @@ Para revertir antes de un piloto, desactivar el perfil en ambas API y después e
 
 ## Sesión del navegador de la tarea 23
 
-[run_bff.py](bootstrap/oidc-lab/run_bff.py) recorre en Chromium la entrada, la renovación y la salida con KronIAM dev2, la build de Angular y los servicios reales. Requiere lo mismo que el laboratorio anterior. La primera ejecución construye la imagen de Angular y puede tardar varios minutos.
+[run_bff.py](bootstrap/oidc-lab/run_bff.py) recorre en Chromium la entrada, la renovación y la salida con KronIAM, la build de Angular y los servicios reales. Requiere lo mismo que el laboratorio anterior. La primera ejecución construye la imagen de Angular y puede tardar varios minutos.
 
 ```sh
-docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_bff.py
 ```
 

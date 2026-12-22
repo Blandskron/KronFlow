@@ -7,3 +7,4 @@ include:
   - ./compose/frontend.yml
   - ./compose/email.yml
   - ./compose/whatsapp.yml
+  - ./compose/kroniam.yml

@@ -1,4 +1,4 @@
-"""Disposable dev2 integration. Uses only the published image CLI and public protocols."""
+"""Disposable KronIAM integration. Uses only the published image CLI and public protocols."""
 
 import base64
 import json
@@ -11,10 +11,10 @@ from contextlib import ExitStack
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CLIENT = "kf-oidc-client:dev2"
-COMPOSE = HERE.parents[1] / "compose/kroniam-lab.yml"
+CLIENT = "kf-oidc-client:lab"
+COMPOSE = HERE.parents[1] / "compose/kroniam.yml"
 IMAGE = re.search(
-    r"image: (blandskron/kroniam:0\.5\.0\.dev2@sha256:[a-f0-9]{64})",
+    r"image: (blandskron/kroniam:1\.0\.0@sha256:[a-f0-9]{64})",
     COMPOSE.read_text(),
 ).group(1)
 
@@ -46,7 +46,7 @@ def register(provider):
             assert client["name"] in {"agent", "browser", "operational"}
             assert client["secret_file"] == client["name"] + ".secret"
         docker("exec", "-i", provider, "sh", "-c", "cat > /tmp/app.toml", data=manifest)
-        command = ("exec", provider, "kroniam", "register_application", "/tmp/app.toml")
+        command = ("exec", provider, "kroniam", "register-application", "/tmp/app.toml")
         docker(*command)
         output = docker(*command)
         for spec in config["clients"]:
@@ -143,7 +143,7 @@ def exercise(tls):
             "exec",
             name,
             "kroniam",
-            "create_owner",
+            "create-owner",
             "--email",
             email,
             "--password-file",

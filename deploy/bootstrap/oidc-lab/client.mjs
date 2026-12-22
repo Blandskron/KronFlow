@@ -140,7 +140,7 @@ async function run() {
     const after = await keys();
     assert(after.some(k => !before.includes(k)) && before.every(k => after.includes(k)));
     console.log('OK JWKS overlap');
-    // Planned activation is delayed by two hours in dev2. Exercise the
+    // Planned activation is delayed by two hours by KronIAM. Exercise the
     // separate immediate-replacement policy only on this disposable issuer.
     console.log('REPLACE');
     assert.equal((await lines.next()).value,'rotated');

@@ -1,17 +1,15 @@
 """Outbound reference connectors: WhatsApp Cloud API, Google Calendar OAuth sync, and HubSpot CRM sync."""
 
 from datetime import datetime, timezone
-import json
 from typing import Any, Callable
-import urllib.error
 from urllib.parse import urlencode
-import urllib.request
 
 from fastapi import HTTPException
 from sqlalchemy import inspect, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.outbound import OutboundError, request_external
 from app.core.tenant_resolver import TenantContext
 from app.schemas.connectors import (
     GoogleCalendarPushIn,
@@ -19,7 +17,6 @@ from app.schemas.connectors import (
     HubSpotSyncIn,
     WhatsAppCloudSendIn,
 )
-from app.services.post_v1_service import _validate_webhook_url
 from app.services.tenant_data import bind_tenant_session
 from app.services.tenant_provisioning_service import create_system_event
 from app.tenant_models.consent_ledger import ContactSuppression
@@ -49,26 +46,14 @@ def _default_http_transport(
     headers: dict[str, str],
     body: dict[str, Any] | None,
 ) -> tuple[int, dict[str, str], dict[str, Any]]:
-    _validate_webhook_url(url)
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    req_headers = {"Accept": "application/json", **headers}
-    if data is not None:
-        req_headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=req_headers, method=method.upper())
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            raw = resp.read().decode("utf-8") or "{}"
-            parsed = json.loads(raw)
-            return int(resp.status), dict(resp.headers.items()), parsed if isinstance(parsed, dict) else {"raw": parsed}
-    except urllib.error.HTTPError as exc:
-        raw_err = exc.read().decode("utf-8", errors="ignore") if exc.fp else "{}"
-        try:
-            parsed_err = json.loads(raw_err)
-        except json.JSONDecodeError:
-            parsed_err = {"error": raw_err}
-        return int(exc.code), dict(exc.headers.items()), parsed_err if isinstance(parsed_err, dict) else {}
-    except (urllib.error.URLError, json.JSONDecodeError, OSError) as exc:
-        raise HTTPException(status_code=502, detail=f"Connector HTTP transport failed: {exc}") from None
+        res = request_external(method, url, headers={"Accept": "application/json", **headers}, payload=body)
+    except OutboundError as exc:
+        raise HTTPException(status_code=502, detail=f"Connector HTTP transport failed: {exc.code}") from None
+    parsed = res.json()
+    if parsed is None and res.ok and res.body.strip():
+        raise HTTPException(status_code=502, detail="Connector HTTP transport failed: outbound_invalid_response")
+    return res.status, res.headers, parsed if isinstance(parsed, dict) else {} if parsed is None else {"raw": parsed}
 
 
 def _upsert_cursor_in_tx(

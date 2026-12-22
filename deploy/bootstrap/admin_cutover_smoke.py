@@ -326,6 +326,10 @@ def main():
             cleanup.callback(runtime.wait)
             cleanup.callback(runtime.terminate)
             exercise(work, env)
+            if "--contact" in sys.argv:
+                from contact_cutover_smoke import exercise_contact
+
+                exercise_contact(OP, env["INTERNAL_TOKEN"])
 
 
 if __name__ == "__main__":

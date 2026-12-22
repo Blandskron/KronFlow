@@ -143,3 +143,9 @@ El piloto de la tarea 13 se habilita junto con Operational mediante `TENANT_LIFE
 Los clientes que reintentan una mutación deben conservar la misma `Idempotency-Key` opaca. Si falta, la fachada genera un UUID por solicitud. Dos peticiones sin clave se consideran distintas. La repetición de una rotación devuelve 409 durante el piloto. Nunca se vuelve a entregar la clave anterior. En la retención se utiliza el vencimiento como identificador estable. El proceso vuelve a comprobar el expediente bajo bloqueo y conserva el registro ante un fallo, una desconexión pendiente o un recibo inválido. Si la administración está congelada, pospone el expediente.
 
 La confirmación en Operational puede preceder a la confirmación de la proyección de Auth. Tras una interrupción, bloquear cambios, consultar el runtime y conciliar antes de repetir con la misma clave. No activar sobre una instalación con expedientes ambiguos ni usar datos reales en los ensayos.
+
+## Piloto de contacto y DSAR
+
+La fachada conserva GET `/api/v1/contact/csrf/`, POST `/api/v1/contact/messages/` y GET/DELETE `/api/v1/contact/messages/dsar/?email=...` con acceso de personal autorizado. No registrar parámetros de consulta de DSAR en el proxy. Se mantienen CSRF, consentimiento, validación y el límite de cinco envíos por minuto. Configurar las direcciones de proxy según [el procedimiento de despliegue](../../deploy/README.md#traslado-de-contacto).
+
+`CONTACT_MODE=auth` conserva la escritura anterior. Con `paused` se bloquean mutaciones y consultas de contacto, incluido el acceso desde Django Admin. Con `product`, la fachada delega en Operational por HTTP privado, sin reintentar contra la base local si el producto falla. La retención usa el mismo destino. El piloto cubre recepción, acceso y borrado, sin pantalla de gestión de estados en el producto. Mantener el modo anterior si se usa la edición desde Django Admin.

@@ -17,6 +17,7 @@
   "commands": [
     "admin_writer",
     "bootstrap_local_workspace",
+    "contact_cutover",
     "ensure_superuser",
     "provision_open_workspaces",
     "run_iam_retention",

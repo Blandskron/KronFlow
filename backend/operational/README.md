@@ -29,6 +29,8 @@ En product, `prepare` valida la propuesta de la fachada y aplica las diferencias
 
 **Identidad externa (tarea 22).** El mismo proceso expone `POST /internal/identity/v1/auth` y `/context` con su credencial exclusiva. La tabla `identity_links` existe solo en la base `kf_admin_stage_*`. Los cambios de autoridad se hacen con `transition` en [identity_authority.py](app/services/identity_authority.py), sin ruta HTTP. La API pública acepta tokens externos solo con `EXTERNAL_IDENTITY_ENABLED=true`. [Configuración](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
 
+**Sesión del navegador (tarea 23).** [identity_bff.py](app/identity_bff.py) es otro proceso, desactivado por defecto, que se publica en `/bff/` del origen del CRM. Guarda los tokens de KronIAM cifrados en Redis y entrega una cookie opaca. No comparte rutas con la API pública y consulta la autoridad en `POST /internal/identity/v1/session`. [Configuración y reversión](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+
 ## Capacidades reales
 
 - Provisiona schemas `tenant_<slug>` con aislamiento estricto y registra su runtime en tablas públicas.

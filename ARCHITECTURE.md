@@ -111,7 +111,7 @@ P0 protege datos y contratos, P1 habilita adopción, P2 retira infraestructura. 
 | **2 · Integración condicionada a publicación** | | | |
 | 21 P0 · Plataforma y seguridad (03) · [Validada en laboratorio](#tarea-21-oidc-con-kroniam-dev2) | Elegir nueva imagen apta para el uso previsto. Configurar externamente issuer, clientes, recursos, redirecciones y secretos separados. Probar también proveedor remoto sin contenedor local. | E3 publicado y probado con biblioteca estándar, discovery, JWKS, PKCE, rotación, introspección, revocación y salida. Mismo issuer alcanzable por navegador y servicios. TLS remoto. | Retirar clientes de prueba y volver al laboratorio aislado. |
 | 22 P0 · APIs (12,21) · [Validada en laboratorio](#tarea-22-validación-por-perfil-y-autoridad-única) | Implementar validación por perfil y resolución común de contexto en ambas APIs. Aplicar control de autoridad también a Auth. | Casos 401/403 para token incorrecto, audiencia cruzada, firma inválida, suspensión, Redis o introspección caídos y tenant ajeno. Probar rotación y compatibilidad legacy. | Desactivar perfil nuevo antes del piloto. Después aplicar R. |
-| 23 P1 · BFF y Angular (22) | Añadir entrada, callback, sesión, renovación serializada, logout y cambio de tenant detrás de selector de cohorte. Mantener HttpClient y restringir cabeceras por origen. | E2E de varias pestañas, expiración, CSRF, replay, offline, salida global y retorno malicioso. Sin tokens externos en almacenamiento web ni logs. | Cerrar sesiones BFF y desactivar ruta nueva según R. |
+| 23 P1 · BFF y Angular (22) · [Validada en laboratorio](#tarea-23-sesión-del-navegador-con-bff) | Añadir entrada, callback, sesión, renovación serializada, logout y cambio de tenant detrás de selector de cohorte. Mantener HttpClient y restringir cabeceras por origen. | E2E de varias pestañas, expiración, CSRF, replay, offline, salida global y retorno malicioso. Sin tokens externos en almacenamiento web ni logs. | Cerrar sesiones BFF y desactivar ruta nueva según R. |
 | 24 P0 · Identidad y soporte (15,23) | Probar alta, enlace, recuperación, correo, Google, MFA y privacidad contra versión publicada. Exigir reinscripción de factores antes del corte y tratamiento de cuentas sin acceso. | Probar correo coincidente hostil, factor perdido, usuario suspendido, cuenta multi-tenant y borrado parcial. Sin degradar garantías ni duplicar actores. | Cancelar vínculos pendientes y revocar autorizaciones de prueba. |
 | 25 P1 · Integraciones (22) | Registrar máquinas con E6 publicado, mapear permisos y entregar credenciales nuevas por canal seguro. Cambiar un cliente por vez. | Probar client_credentials, expiración, revocación, scopes y audiencia. Cero acceso fuera del tenant. Canales y servicios internos pasan pruebas sin cambios de confianza. | Revocar credencial nueva y reprovisionar una única anterior con secreto nuevo. |
 | **3 · Corte gradual** | | | |
@@ -250,7 +250,37 @@ La validación habilita el trabajo de integración posterior. No se habilitó co
 
 **Corrección en la tarea 12.** Cada cambio administrativo quedaba pendiente hasta la siguiente petición a Auth, lo que habría bloqueado a quien ya no lo usa. La [fachada](backend/auth/apps/tenants/admin_facade.py) confirma ahora tras el commit.
 
-**Límites.** Laboratorio en un único motor Docker, por HTTP en loopback. Falta medir la latencia de introspección con carga. No cubre la vinculación con reautenticación (24), el BFF (23) ni máquinas (25). `auth/verify` solo comprueba firma y vigencia, igual que antes. No activar con datos reales antes de la tarea 31.
+**Límites.** Laboratorio en un único motor Docker, por HTTP en loopback. Falta medir la latencia de introspección con carga. No cubre la vinculación con reautenticación (24) ni máquinas (25). El BFF se validó en la tarea 23. `auth/verify` solo comprueba firma y vigencia, igual que antes. No activar con datos reales antes de la tarea 31.
+
+#### Tarea 23. Sesión del navegador con BFF
+
+**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:0.5.0.dev2`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Compose no incluye el proceso, la build normal de Angular no muestra la opción y una prueba comprueba ambas cosas. Solo se usaron datos sintéticos. [Instrucciones y reversión](deploy/README.md#sesión-del-navegador-de-la-tarea-23) · [Ejecutor](deploy/bootstrap/oidc-lab/run_bff.py) · [Recorrido](deploy/bootstrap/oidc-lab/bff.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
+
+| Pieza | Decisión |
+| --- | --- |
+| [Proceso BFF](backend/operational/app/identity_bff.py) | Se publica en `/bff/` del origen del CRM. Code con PKCE S256, state de un solo uso ligado al navegador, nonce y [validación completa del ID token](backend/operational/app/services/bff_oidc.py). Dev2 asigna un recurso por aplicación, así que encadena dos autorizaciones y exige el mismo sujeto. Cada API recibe solo su token. |
+| [Sesión](backend/operational/app/services/bff_store.py) | Cookie opaca `HttpOnly`, `SameSite=Strict` y, con HTTPS, `Secure` con prefijo `__Host-`. Tokens cifrados en Redis. Una hora de inactividad y ocho como máximo. |
+| Renovación | Un bloqueo por sesión y API la comparte entre pestañas y procesos. Se consulta la autoridad antes y después. Una salida simultánea no revive la sesión. |
+| CSRF y proxy | Token por sesión en todas las llamadas, incluidas las lecturas, y control de origen. Listas cerradas de cabeceras, solo rutas `/api/v1` y ninguna redirección. |
+| Cohorte | La build ofrece la entrada y el servidor decide: solo obtiene sesión quien tiene autoridad `external`. |
+| [Angular](frontend/app/src/app/core/interceptors/auth.interceptor.ts) | Mantiene HttpClient. No guarda tokens ni tenant de KronIAM. Cada pestaña conserva su tenant y cambiarlo recarga la aplicación. Bearer, tenant y correlación ya no se envían a otros orígenes. |
+
+| Prueba en Chromium con dev2, Angular y servicios reales | Resultado observado |
+| --- | --- |
+| Fuera de la cohorte | Entrada válida en KronIAM sin sesión en el CRM. |
+| Retorno malicioso y replay | Un retorno externo termina en `/app/home`. Los dos callbacks repetidos no abrieron nada, ni en el mismo navegador ni en otro. |
+| CSRF | 403 sin token. Una petición y un formulario desde otro sitio no cerraron la sesión. |
+| Varias pestañas | Cuatro pestañas con los tokens vencidos, contra dos procesos: todos los tokens renovados, ningún 401 y una sola sesión. |
+| Tenant | La pestaña que cambia usa el nuevo y las demás mantienen el suyo. |
+| Offline y expiración | Sin red la sesión se conserva. Al expirar pide entrar y vuelve a la misma página. |
+| Corte de autoridad | La sesión anterior al corte se cerró y solo sirvió una entrada nueva. |
+| Salida global | Se cerraron la sesión del CRM, la otra pestaña y la de KronIAM. La cookie antigua recibió 401 y volver a entrar exigió contraseña. |
+| Caída de KronIAM | 503 sin datos y sin cerrar la sesión. |
+| Fugas | Ningún token en almacenamiento web, cookies, páginas ni respuestas. Ni tokens, códigos, correo o sujeto en Redis ni en los logs del BFF y Nginx. |
+
+**Regresión.** Operational ejecutó 260 pruebas, 27 de ellas nuevas, con una de volumen opcional omitida. Una prueba de concurrencia agotó sus 15 segundos con el equipo saturado y pasó al repetir su módulo completo sin esa carga. Auth pasó 113, Agent 98 y Angular 68. Se conservan 207 rutas en Operational y la referencia de Auth, sin migraciones nuevas. Se repitieron los ensayos de las tareas 12 a 15, 21 y 22.
+
+**Límites.** Un único motor Docker y HTTP en loopback: las cookies `Secure` con `__Host-` solo tienen prueba unitaria. Las funciones que sirve Auth, como perfil, MFA, equipo, empresa y WhatsApp, no están disponibles en una sesión de KronIAM. Falta un límite de peticiones en `/bff/login`, medir la latencia con carga y probar con varios usuarios. Tras un corte, las API deniegan al instante, pero la sesión antigua se cierra al recargar o renovar, en 10 minutos como máximo. No activar con datos reales antes de la tarea 31.
 
 ### Mini-prompts independientes para KronIAM
 

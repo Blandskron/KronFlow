@@ -75,3 +75,9 @@
   text-underline-offset: 3px; font-weight: var(--kf-font-weight-medium); }
 .google-button:not(:empty), .google-mfa, .google-button ~ .form-error { margin-top: 16px; }
 .google-button { display: flex; }
+
+.identity {
+  display: grid;
+  gap: var(--kf-space-3);
+  margin-top: var(--kf-space-4);
+}

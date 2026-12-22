@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, AfterViewInit, Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, AfterViewInit, Component, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideEye, LucideEyeOff } from '@lucide/angular';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -8,6 +8,14 @@ import { loadGoogleIdentity } from '@domains/auth/data-access/google-identity';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { environment } from '@env/environment';
 import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component';
+
+const IDENTITY_MESSAGES: Readonly<Record<string, string>> = {
+  expired: 'Tu sesión terminó o el ingreso caducó. Vuelve a ingresar.',
+  cancelled: 'Cancelaste el ingreso con KronIAM.',
+  denied: 'Tu cuenta de KronIAM aún no tiene acceso a KronFlow. Ingresa con tu contraseña o contacta a tu administrador.',
+  unavailable: 'KronIAM no está disponible en este momento. Intenta nuevamente en unos minutos.',
+  failed: 'No pudimos validar el ingreso con KronIAM. Intenta nuevamente.'
+};
 
 @Component({
   selector: 'kronflow-login',
@@ -27,6 +35,14 @@ export class LoginComponent implements AfterViewInit {
   readonly googleMfa = signal(false);
   readonly googleError = signal('');
   readonly googleCode = this.fb.nonNullable.control('', [Validators.required, Validators.pattern(/^\s*[A-Za-z0-9-]{6,16}\s*$/)]);
+
+  /** Outcome of the KronIAM sign-in. Only known values are shown. */
+  readonly identity = input<string>();
+  readonly return_to = input<string>();
+  readonly identityMessage = computed(() => {
+    const outcome = this.identity() ?? '';
+    return Object.hasOwn(IDENTITY_MESSAGES, outcome) ? IDENTITY_MESSAGES[outcome] : '';
+  });
 
   readonly landingUrl = environment.landingUrl;
   showPassword = false;

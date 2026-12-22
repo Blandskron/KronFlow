@@ -17,6 +17,8 @@ SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con
 
 El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent`; para CRM, pipeline, campañas y analítica consume `operational`; para identidad y sesión consume `auth`.
 
+**Sesión de KronIAM (opcional).** Con el argumento de build `BFF_PUBLIC_PATH=/bff` aparece «Continuar con KronIAM». En esa sesión el navegador solo tiene una cookie `HttpOnly`: el interceptor envía Operational y Agent a `/bff/api/*`, sin bearer, y no guarda tokens ni tenant en `localStorage`. Las funciones que sirve Auth (perfil, MFA, equipo, empresa y WhatsApp) responden sin permiso. Sin el argumento, la opción no existe y no se hace ninguna petición adicional. [Laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+
 ## Interfaz
 
 - **Estructura por capas:** `core/` (config, guards UX, interceptor, servicios transversales), `layouts/` (`app-shell`, `auth-layout`), `shared/ui/` (organismos) y `domains/<x>/{domain,application,data-access,features,ui}`. Detalle en [frontend/audit/FRONTEND_ARCHITECTURE.md](../audit/FRONTEND_ARCHITECTURE.md).

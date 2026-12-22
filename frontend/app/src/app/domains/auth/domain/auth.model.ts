@@ -177,6 +177,13 @@ export interface MeResponse {
   } | null;
 }
 
+/** Session kept by the server. The browser never sees its tokens. */
+export interface ExternalSession extends MeResponse {
+  csrf_token: string;
+  expires_at: number;
+  tenants: { id: number; name: string }[];
+}
+
 export interface AuthError {
   code: string;
   message: string;

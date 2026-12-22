@@ -1,0 +1,194 @@
+import { DOCUMENT } from '@angular/core';
+import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { vi } from 'vitest';
+import {
+  AGENT_CORE_API_BASE_URL,
+  API_BASE_URL,
+  BFF_BASE_URL,
+  OPERATIONAL_API_BASE_URL,
+  isWithin
+} from '@core/config/api.config';
+import { authInterceptor } from '@core/interceptors/auth.interceptor';
+import { AuthService } from './auth-api.service';
+
+const TENANT = { id: 3, slug: 'uno', name: 'Uno', status: 'active', plan: 'pro', subscription_status: 'active' };
+const SESSION = {
+  csrf_token: 'csrf-1',
+  expires_at: 1,
+  user: { id: 7, email: 'person@example.test', is_active: true, profile: { display_name: 'Persona', email_verified_at: null, mfa_enabled: false, mfa_confirmed_at: null } },
+  tenant: TENANT,
+  tenants: [{ id: 3, name: 'Uno' }, { id: 4, name: 'Dos' }],
+  membership: null,
+  roles: ['TENANT_OWNER'],
+  permissions: ['crm.read'],
+  subscription: null,
+  onboarding_required: false,
+  session: null
+};
+
+describe('KronIAM session', () => {
+  let http: HttpClient;
+  let mock: HttpTestingController;
+  let auth: AuthService;
+  const location = { assign: vi.fn(), reload: vi.fn() };
+  const router = { navigate: vi.fn(() => Promise.resolve(true)), url: '/app/leads?q=private#x' };
+
+  function setup(bff: string | null): void {
+    // Only `location` is replaced: jsdom cannot navigate.
+    const page = new Proxy(document, {
+      get: (target, key) => {
+        if (key === 'location') return location;
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        { provide: BFF_BASE_URL, useValue: bff },
+        { provide: Router, useValue: router },
+        { provide: DOCUMENT, useValue: page }
+      ]
+    });
+    http = TestBed.inject(HttpClient);
+    mock = TestBed.inject(HttpTestingController);
+    auth = TestBed.inject(AuthService);
+  }
+
+  function start(): void {
+    auth.restoreExternalSession().subscribe();
+    mock.expectOne('/bff/session').flush({ data: SESSION });
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    mock.verify();
+    localStorage.clear();
+  });
+
+  it('does nothing in a build without the option', () => {
+    localStorage.setItem('kronflow.access_token', 'legacy');
+    setup(null);
+    let done = false;
+    auth.restoreExternalSession().subscribe(() => (done = true));
+    expect(done).toBe(true);
+    expect(auth.externalLoginEnabled).toBe(false);
+    expect(auth.isAuthenticated()).toBe(true);
+  });
+
+  it('keeps the Auth session when there is no KronIAM session or no answer', () => {
+    localStorage.setItem('kronflow.access_token', 'legacy');
+    localStorage.setItem('kronflow.tenant_id', '9');
+    setup('/bff');
+    auth.restoreExternalSession().subscribe();
+    mock.expectOne('/bff/session').flush(null, { status: 204, statusText: 'No Content' });
+    auth.restoreExternalSession().subscribe();
+    mock.expectOne('/bff/session').error(new ProgressEvent('error'));
+    http.get(`${OPERATIONAL_API_BASE_URL}/leads`).subscribe();
+    const request = mock.expectOne(`${OPERATIONAL_API_BASE_URL}/leads`).request;
+    expect(request.headers.get('Authorization')).toBe('Bearer legacy');
+    expect(request.headers.get('X-Tenant-ID')).toBe('9');
+  });
+
+  it('routes both APIs through the session backend and stores nothing', () => {
+    localStorage.setItem('kronflow.access_token', 'legacy');
+    localStorage.setItem('kronflow.refresh_token', 'legacy');
+    setup('/bff');
+    start();
+    http.get(`${OPERATIONAL_API_BASE_URL}/leads`, { params: { limit: 5 } }).subscribe();
+    http.post(`${AGENT_CORE_API_BASE_URL}/context`, {}).subscribe();
+    for (const [url, method] of [['/bff/api/operational/leads?limit=5', 'GET'], ['/bff/api/agent/context', 'POST']]) {
+      const { request } = mock.expectOne({ url, method });
+      expect(request.headers.get('X-KronFlow-CSRF')).toBe('csrf-1');
+      expect(request.headers.get('X-Tenant-ID')).toBe('3');
+      expect(request.headers.has('Authorization')).toBe(false);
+    }
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('never calls Auth on behalf of a KronIAM account', () => {
+    setup('/bff');
+    start();
+    let failure: HttpErrorResponse | undefined;
+    http.get(`${API_BASE_URL}/tenants/3/members/`).subscribe({ error: (error) => (failure = error) });
+    expect(failure?.status).toBe(403);
+  });
+
+  it('sends no credentials or identifiers to other origins', () => {
+    localStorage.setItem('kronflow.access_token', 'legacy');
+    setup('/bff');
+    for (const url of ['https://other.example/x', `${API_BASE_URL}0/x`, '/bffx/session']) {
+      http.get(url).subscribe();
+      expect(mock.expectOne(url).request.headers.keys()).toEqual([]);
+    }
+    expect(isWithin('http://localhost:80001/x', 'http://localhost:8000')).toBe(false);
+    expect(isWithin('http://localhost:8000?x', 'http://localhost:8000')).toBe(true);
+  });
+
+  it('returns to sign-in once when the session ends', () => {
+    setup('/bff');
+    start();
+    for (const path of ['a', 'b']) {
+      http.get(`${OPERATIONAL_API_BASE_URL}/${path}`).subscribe({ error: () => undefined });
+    }
+    for (const path of ['a', 'b']) {
+      mock.expectOne(`/bff/api/operational/${path}`).flush({ code: 'SESSION_ENDED' }, { status: 401, statusText: '' });
+    }
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(router.navigate).toHaveBeenCalledTimes(1);
+    expect(router.navigate).toHaveBeenCalledWith(['/login'], { queryParams: { identity: 'expired', return_to: '/app/leads' } });
+  });
+
+  it('keeps the session when offline or unavailable and reloads when the cookie changed', () => {
+    setup('/bff');
+    start();
+    const url = `${OPERATIONAL_API_BASE_URL}/a`;
+    http.get(url).subscribe({ error: () => undefined });
+    mock.expectOne('/bff/api/operational/a').error(new ProgressEvent('error'));
+    http.get(url).subscribe({ error: () => undefined });
+    mock.expectOne('/bff/api/operational/a').flush({}, { status: 503, statusText: '' });
+    http.get(url).subscribe({ error: () => undefined });
+    mock.expectOne('/bff/api/operational/a').flush({ code: 'ROLE' }, { status: 403, statusText: '' });
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(location.reload).not.toHaveBeenCalled();
+    http.get(url).subscribe({ error: () => undefined });
+    mock.expectOne('/bff/api/operational/a').flush({ code: 'CSRF_FAILED' }, { status: 403, statusText: '' });
+    expect(location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs out on the server before leaving, and says so when it could not', () => {
+    setup('/bff');
+    start();
+    let failed = false;
+    auth.logout().subscribe({ error: () => (failed = true) });
+    mock.expectOne('/bff/logout').error(new ProgressEvent('error'));
+    expect(failed).toBe(true);
+    expect(auth.isAuthenticated()).toBe(true);
+    auth.logout().subscribe();
+    mock.expectOne('/bff/logout').flush({ data: { end_session_url: 'https://id.example.test/end' } });
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(location.assign).toHaveBeenCalledWith('https://id.example.test/end');
+  });
+
+  it('starts sign-in and changes tenant with a full navigation', () => {
+    setup('/bff');
+    auth.startExternalLogin('/app/leads');
+    expect(location.assign).toHaveBeenCalledWith('/bff/login?return_to=%2Fapp%2Fleads');
+    start();
+    auth.selectTenant(4).subscribe();
+    const change = mock.expectOne('/bff/tenant');
+    expect(change.request.body).toEqual({ tenant_id: 4 });
+    change.flush({ data: SESSION });
+    expect(location.assign).toHaveBeenLastCalledWith('/app/home');
+  });
+});

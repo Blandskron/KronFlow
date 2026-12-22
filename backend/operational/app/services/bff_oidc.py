@@ -1,0 +1,180 @@
+"""OpenID Connect relying party for the browser session. No token leaves the server."""
+
+import base64
+import hashlib
+import json
+import secrets
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from urllib.parse import quote_plus, urlencode, urlsplit
+
+import jwt
+
+from app.core.external_identity import _TRANSPORT_ERRORS, MAX_RESPONSE_BYTES, _opener, is_opaque
+
+ALGORITHMS = {"RS256", "PS256", "ES256", "EdDSA"}
+ENDPOINTS = (
+    "authorization_endpoint", "token_endpoint", "jwks_uri", "revocation_endpoint", "end_session_endpoint"
+)
+CACHE_SECONDS = 3600
+
+
+class Rejected(Exception):
+    """The provider, or the validation of its answer, refused the operation."""
+
+
+class Unavailable(Exception):
+    """There is no reliable answer. The caller must not decide anything from it."""
+
+
+@dataclass(frozen=True)
+class Client:
+    id: str
+    secret: str = field(repr=False)
+    resource: str
+
+
+def digest(value: str) -> str:
+    return base64.urlsafe_b64encode(hashlib.sha256(value.encode()).digest()).rstrip(b"=").decode()
+
+
+def request(url, data=None, headers=None):
+    """Return (status, JSON or None). Redirects and proxies are disabled in the opener."""
+    call = urllib.request.Request(url, data=data, headers={"Accept": "application/json", **(headers or {})})
+    try:
+        with _opener.open(call, timeout=5) as response:
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise Unavailable
+            return response.status, json.loads(raw) if raw.strip() else None
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return exc.code, None
+    except _TRANSPORT_ERRORS:
+        raise Unavailable from None
+
+
+class Provider:
+    def __init__(self, issuer: str, clients: dict[str, Client], callback: str, send=request):
+        self.issuer, self.clients, self.callback, self.send = issuer, clients, callback, send
+        self._metadata = self._keys = None
+        self._metadata_until = 0.0
+
+    def metadata(self):
+        if self._metadata is None or time.monotonic() > self._metadata_until:
+            status, data = self.send(self.issuer + "/.well-known/openid-configuration")
+            if status != 200 or not isinstance(data, dict) or data.get("issuer") != self.issuer:
+                raise Unavailable
+            origin = urlsplit(self.issuer)[:2]
+            if any(urlsplit(str(data.get(name)))[:2] != origin for name in ENDPOINTS):
+                raise Unavailable
+            if "S256" not in (data.get("code_challenge_methods_supported") or ()):
+                raise Unavailable
+            self._metadata, self._metadata_until = data, time.monotonic() + CACHE_SECONDS
+        return self._metadata
+
+    def authorization_url(self, api, state, nonce, verifier):
+        client = self.clients[api]
+        return self.metadata()["authorization_endpoint"] + "?" + urlencode({
+            "response_type": "code", "client_id": client.id, "redirect_uri": self.callback,
+            "scope": "openid profile email", "resource": client.resource, "state": state, "nonce": nonce,
+            "code_challenge": digest(verifier), "code_challenge_method": "S256",
+        })
+
+    def _post(self, api, endpoint, **data):
+        client = self.clients[api]
+        pair = f"{quote_plus(client.id)}:{quote_plus(client.secret)}"
+        status, body = self.send(
+            self.metadata()[endpoint], urlencode(data).encode(),
+            {
+                "Authorization": "Basic " + base64.b64encode(pair.encode()).decode(),
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+        )
+        if status == 429 or status >= 500:
+            raise Unavailable
+        if status != 200:
+            raise Rejected
+        return body
+
+    @staticmethod
+    def _tokens(body):
+        if not isinstance(body, dict) or str(body.get("token_type")).lower() != "bearer":
+            raise Rejected
+        access, refresh, seconds = body.get("access_token"), body.get("refresh_token"), body.get("expires_in")
+        if not (isinstance(access, str) and access and is_opaque(access) and isinstance(refresh, str) and refresh):
+            raise Rejected
+        if type(seconds) is not int or not 0 < seconds <= 3600:
+            raise Rejected
+        return {"access": access, "refresh": refresh, "exp": time.time() + seconds}
+
+    def exchange(self, api, code, verifier, nonce):
+        body = self._post(
+            api, "token_endpoint", grant_type="authorization_code", code=code, code_verifier=verifier,
+            redirect_uri=self.callback, resource=self.clients[api].resource,
+        )
+        tokens = self._tokens(body)
+        return tokens, self.verify(api, body.get("id_token"), nonce, tokens["access"])
+
+    def refresh(self, api, token):
+        return self._tokens(self._post(
+            api, "token_endpoint", grant_type="refresh_token", refresh_token=token,
+            resource=self.clients[api].resource,
+        ))
+
+    def revoke(self, api, tokens):
+        """Best effort: the local session is already closed when this runs."""
+        done = True
+        for kind in ("refresh", "access"):
+            try:
+                self._post(api, "revocation_endpoint", token=tokens[kind], token_type_hint=kind + "_token")
+            except (Rejected, Unavailable):
+                done = False
+        return done
+
+    def end_session_url(self, return_url):
+        return self.metadata()["end_session_endpoint"] + "?" + urlencode(
+            {"client_id": self.clients["operational"].id, "post_logout_redirect_uri": return_url}
+        )
+
+    def _key(self, kid):
+        for fresh in (False, True):
+            if self._keys is None or fresh:
+                status, data = self.send(self.metadata()["jwks_uri"])
+                if status != 200 or not isinstance(data, dict):
+                    raise Unavailable
+                self._keys = [key for key in data.get("keys", ()) if isinstance(key, dict)]
+            for key in self._keys:
+                if key.get("kid") == kid and key.get("use", "sig") == "sig" and key.get("kty") != "oct":
+                    return jwt.PyJWK(key)
+        raise Rejected
+
+    def verify(self, api, token, nonce, access):
+        client = self.clients[api]
+        try:
+            header = jwt.get_unverified_header(token)
+            if header.get("alg") not in ALGORITHMS or not header.get("kid"):
+                raise Rejected
+            key = self._key(header["kid"])
+            if key.algorithm_name != header["alg"]:
+                raise Rejected
+            claims = jwt.decode(
+                token, key, algorithms=[header["alg"]], audience=client.id, issuer=self.issuer, leeway=30,
+                options={"require": ["iss", "aud", "sub", "exp", "iat", "nonce"]},
+            )
+        except jwt.PyJWTError:
+            raise Rejected from None
+        audience = claims["aud"]
+        if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != client.id:
+            raise Rejected
+        if claims.get("azp", client.id) != client.id or not 0 < len(claims["sub"]) <= 255:
+            raise Rejected
+        if not secrets.compare_digest(str(claims["nonce"]).encode(), nonce.encode()):
+            raise Rejected
+        if "at_hash" in claims and header["alg"].endswith("256"):
+            half = hashlib.sha256(access.encode()).digest()[:16]
+            if claims["at_hash"] != base64.urlsafe_b64encode(half).rstrip(b"=").decode():
+                raise Rejected
+        return claims

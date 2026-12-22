@@ -121,3 +121,30 @@ La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo
 En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose no propaga estas variables.
 
 Para revertir antes de un piloto, desactivar el perfil en ambas API y después el control en Auth. Si ya hubo personas con autoridad externa, aplicar antes la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia): bloquear, comprobar bajas y MFA, volver a `legacy` y exigir una entrada nueva. Ante una interrupción, retirar solo los recursos con prefijo kf22.
+
+## Sesión del navegador de la tarea 23
+
+[run_bff.py](bootstrap/oidc-lab/run_bff.py) recorre en Chromium la entrada, la renovación y la salida con KronIAM dev2, la build de Angular y los servicios reales. Requiere lo mismo que el laboratorio anterior. La primera ejecución construye la imagen de Angular y puede tardar varios minutos.
+
+```sh
+docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+python deploy/bootstrap/oidc-lab/run_bff.py
+```
+
+El CRM usa `127.0.0.1` y el proveedor `localhost`, que son sitios distintos para el navegador, por lo que las cookies `SameSite` se prueban en condiciones reales. No se publica ningún puerto.
+
+El backend de sesión se inicia desde `backend/operational` con `uvicorn --factory app.identity_bff:create_app --no-access-log`. No arranca si falta un valor. Compose no lo incluye.
+
+| Variable | Uso |
+| --- | --- |
+| `BFF_PUBLIC_ORIGIN` | Origen del CRM, sin ruta. Registrar en KronIAM `<origen>/bff/callback` y `<origen>/login` como retorno de salida. |
+| `BFF_ISSUER`, `BFF_CONTEXT_URL`, `BFF_OPERATIONAL_URL`, `BFF_AGENT_URL` | HTTPS, o HTTP solo en loopback. Sin barra final. |
+| `BFF_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`. |
+| `BFF_OPERATIONAL_*`, `BFF_AGENT_*` | `RESOURCE`, `CLIENT_ID` y `CLIENT_SECRET` del cliente web de cada aplicación. Son distintos entre sí y de los clientes de introspección. |
+| `BFF_REDIS_URL` | Redis 6.2 o posterior. Usar una base propia. |
+| `BFF_SESSION_KEYS` | Claves Fernet separadas por comas. La primera cifra y las demás solo descifran, para rotar sin cerrar sesiones. |
+| `BFF_IDLE_SECONDS`, `BFF_SESSION_SECONDS` | Inactividad, 3600 por defecto. Duración máxima, 28800. |
+
+Publicar `/bff/` en el mismo origen que Angular con [bff.nginx.conf](bootstrap/oidc-lab/bff.nginx.conf), montado en `/etc/nginx/kronflow.d/`. Las URL de retorno llevan códigos, por lo que ningún proxy debe registrarlas. Antes de exponerlo, añadir un límite de peticiones a `/bff/login`.
+
+Para revertir, publicar Angular sin `BFF_PUBLIC_PATH`, retirar la ubicación de Nginx y detener el proceso. Eliminar después las claves `kronflow:bff:*` de su base de Redis y revocar las sesiones en KronIAM. Aplicar la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia) a cada persona con autoridad externa. Las sesiones de Auth no cambian. Ante una interrupción, retirar solo los recursos con prefijo kf23.

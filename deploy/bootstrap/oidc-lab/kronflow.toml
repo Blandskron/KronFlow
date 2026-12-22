@@ -1,0 +1,15 @@
+code = "kf-lab"
+name = "KronFlow Lab"
+resource = "https://operational.example.test"
+
+[[clients]]
+name = "browser"
+kind = "web"
+redirect_uris = ["http://localhost:8801/callback"]
+post_logout_redirect_uris = ["http://localhost:8801/signed-out"]
+secret_file = "browser.secret"
+
+[[clients]]
+name = "operational"
+kind = "api"
+secret_file = "operational.secret"

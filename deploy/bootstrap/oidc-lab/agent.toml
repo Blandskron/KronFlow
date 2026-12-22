@@ -1,0 +1,8 @@
+code = "agent-lab"
+name = "Agent Lab"
+resource = "https://agent.example.test"
+
+[[clients]]
+name = "agent"
+kind = "api"
+secret_file = "agent.secret"

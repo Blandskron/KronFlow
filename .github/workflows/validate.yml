@@ -119,6 +119,25 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose --env-file .env.example config --quiet
       - run: docker compose -f compose.demo.yaml --env-file .env.example config --quiet
+      - run: docker compose --env-file .env.example -f deploy/compose/kroniam-lab.yml --profile kroniam-lab config --quiet
+
+  oidc-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: deploy/bootstrap/oidc-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm audit --audit-level=high
+      - run: docker build -t kf-oidc-client:dev2 .
+      - run: python run.py
 
   compose-startup:
     runs-on: ubuntu-latest

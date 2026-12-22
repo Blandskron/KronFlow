@@ -1,3 +1,4 @@
+from app.public_models.product_privacy import ProductProfile, ProductAudit, ProductErasure
 from app.public_models.landing_message import LandingMessage
 from app.public_models.billing_reference import BillingReference
 from app.public_models.capture_access import PublicCaptureForm, ScopedIntegrationCredential
@@ -13,6 +14,9 @@ from app.public_models.webchat import PublicWebchatWidget
 
 __all__ = [
     "BillingReference",
+    "ProductProfile",
+    "ProductAudit",
+    "ProductErasure",
     "LandingMessage",
     "LifecycleJob",
     "MigrationRegistry",

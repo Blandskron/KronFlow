@@ -34,6 +34,10 @@ def execute_iam_retention(
     else:
         deleted_contacts = 0
 
+    if settings.PRODUCT_PRIVACY_MODE == "product":
+        from apps.accounts import product_privacy as privacy
+        privacy.remote("retain")
+        privacy.expired(AuditLog.objects.all()).delete()
     redacted_audit_emails = 0
     for log in AuditLog.objects.filter(event=AuditLog.Event.LOGIN_FAILED, created_at__lt=audit_cutoff):
         meta = dict(log.metadata or {})

@@ -305,6 +305,7 @@ def main():
             cleanup.callback(server.wait)
             cleanup.callback(server.terminate)
             env["INTERNAL_TOKEN"] = secrets.token_urlsafe()
+            privacy_token = secrets.token_urlsafe()
             runtime = subprocess.Popen(
                 [
                     sys.executable,
@@ -320,12 +321,17 @@ def main():
                     os.environ,
                     TENANT_LIFECYCLE_ENABLED="true",
                     INTERNAL_TOKEN=env["INTERNAL_TOKEN"],
+                    PRODUCT_PRIVACY_TOKEN=privacy_token,
                     DATABASE_URL="postgresql+psycopg://pilot@127.0.0.1:55433/runtime",
                 ),
             )
             cleanup.callback(runtime.wait)
             cleanup.callback(runtime.terminate)
             exercise(work, env)
+            if "--privacy" in sys.argv:
+                from privacy_cutover_smoke import exercise_privacy
+
+                exercise_privacy(work, privacy_token)
             if "--contact" in sys.argv:
                 from contact_cutover_smoke import exercise_contact
 

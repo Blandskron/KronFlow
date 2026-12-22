@@ -17,7 +17,7 @@ MAX_IMAGE_BYTES = 3 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 
 
-def save_uploaded_image(uploaded_file, *, folder: str, max_size: tuple[int, int]) -> str:
+def encode_uploaded_image(uploaded_file, *, max_size: tuple[int, int]) -> bytes:
     if uploaded_file.size > MAX_IMAGE_BYTES:
         raise serializers.ValidationError("La imagen no puede superar 3 MB.", code="IMAGE_TOO_LARGE")
 
@@ -43,6 +43,11 @@ def save_uploaded_image(uploaded_file, *, folder: str, max_size: tuple[int, int]
     except (pyvips.Error, ValueError, OverflowError):
         raise serializers.ValidationError("El archivo no es una imagen valida.", code="IMAGE_INVALID") from None
 
+    return output
+
+
+def save_uploaded_image(uploaded_file, *, folder: str, max_size: tuple[int, int]) -> str:
+    output = encode_uploaded_image(uploaded_file, max_size=max_size)
     safe_folder = str(PurePosixPath(folder))
     path = f"{safe_folder}/{uuid4().hex}.webp"
     return default_storage.save(path, ContentFile(output))

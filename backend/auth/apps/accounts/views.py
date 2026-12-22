@@ -21,11 +21,12 @@ from apps.sessions.revocation import revoke_jti, revoke_session, revoke_user_tok
 from apps.sessions.services import mark_refresh_reuse
 from apps.shared.legacy import LEGACY_REFRESH_COOKIE_NAME
 from apps.shared.responses import ok
-from apps.shared.image_uploads import absolute_media_url, save_uploaded_image
+from apps.shared.image_uploads import absolute_media_url, encode_uploaded_image, save_uploaded_image
 from apps.tenants.entitlements import subscription_summary
 from apps.tenants.models import TenantMembership
 from apps.tenants.serializers import TenantMembershipSerializer, TenantSerializer
 
+from . import product_privacy as privacy
 from .serializers import LoginSerializer, PasswordChangeSerializer, UserProfileUpdateSerializer, UserSerializer
 from .tokens import KronFlowRefreshToken, issue_tokens
 
@@ -140,11 +141,11 @@ class MeExportView(views.APIView):
             .order_by("-created_at")
             .values("id", "tenant_id", "status", "ip_address", "user_agent", "created_at", "expires_at", "revoked_at")
         )
-        audit_events = list(
-            AuditLog.objects.filter(user=user)
-            .order_by("-created_at")[:200]
-            .values("id", "event", "tenant_id", "created_at")
-        )
+        history = AuditLog.objects.filter(user=user)
+        if privacy.enabled():
+            audit_events = privacy.export_events(user.pk, privacy.retained(history))
+        else:
+            audit_events = list(history.order_by("-created_at")[:200].values("id", "event", "tenant_id", "created_at"))
         return ok(
             {
                 "exported_at": timezone.now().isoformat(),
@@ -200,6 +201,10 @@ class MeEraseView(views.APIView):
                 )
 
         now = timezone.now()
+        if privacy.enabled():
+            privacy.remote("erase", user_id=user.pk)
+            if getattr(user, "profile", None):
+                privacy.scrub(user.profile)
         user.email = f"anon-{user.id}@erased.invalid"
         user.username = f"anon-{user.id}"
         user.first_name = ""
@@ -241,8 +246,18 @@ class MeEraseView(views.APIView):
 class ProfileView(views.APIView):
     @extend_schema(tags=["Auth - Users"], request=UserProfileUpdateSerializer, responses=UserSerializer)
     def patch(self, request):
-        serializer = UserProfileUpdateSerializer(request.user.profile, data=request.data, partial=True)
+        payload = request.data.copy()
+        product = privacy.enabled()
+        if product:
+            # Only the validated multipart endpoint can replace the avatar.
+            payload.pop("avatar_url", None)
+        serializer = UserProfileUpdateSerializer(request.user.profile, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
+        if product:
+            item = privacy.read(request.user.profile)
+            fields = {k: v for k, v in serializer.validated_data.items() if k in privacy.FIELDS}
+            if fields:
+                privacy.write(request.user.pk, item["revision"], fields)
         serializer.save()
         return ok(UserSerializer(request.user).data)
 
@@ -258,6 +273,11 @@ class ProfileAvatarView(views.APIView):
                 {"success": False, "code": "IMAGE_REQUIRED", "message": "Debes enviar una imagen.", "details": {}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if privacy.enabled():
+            raw = encode_uploaded_image(image, max_size=(512, 512))
+            item = privacy.read(request.user.profile)
+            privacy.write(request.user.pk, item["revision"], {}, raw)
+            return ok(UserSerializer(request.user).data)
         stored_path = save_uploaded_image(image, folder=f"profiles/{request.user.id}", max_size=(512, 512))
         request.user.profile.avatar_url = absolute_media_url(request, stored_path)
         request.user.profile.save(update_fields=["avatar_url", "updated_at"])

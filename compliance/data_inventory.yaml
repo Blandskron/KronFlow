@@ -468,6 +468,55 @@ services:
             erase_action: retain_proof
         non_pii_columns: [id, auth_tenant_id, schema_name, event_type, created_at]
 
+      product_profiles:
+        owner_role: controller
+        contains_pii: true
+        retention_policy: "account_lifetime"
+        pii_columns:
+          display_name:
+            category: identifier
+            sensitivity: medium
+            legal_basis: contract
+            retention: account_lifetime
+            export_action: include
+            erase_action: anonymize
+          phone:
+            category: contact
+            sensitivity: medium
+            legal_basis: contract
+            retention: account_lifetime
+            export_action: include
+            erase_action: anonymize
+          avatar:
+            category: identifier
+            sensitivity: low
+            legal_basis: contract
+            retention: account_lifetime
+            export_action: include
+            erase_action: anonymize
+        non_pii_columns: [user_id, timezone, locale, avatar_digest, revision]
+
+      product_audit:
+        owner_role: controller
+        contains_pii: true
+        retention_policy: "365d"
+        pii_columns:
+          details:
+            category: behavioral
+            sensitivity: medium
+            legal_basis: legitimate_interest
+            retention: 365d
+            export_action: summary_only
+            erase_action: redact
+        non_pii_columns: [id, tenant_id, user_id, event, created_at]
+
+      product_erasures:
+        owner_role: controller
+        contains_pii: false
+        retention_policy: "restore_replay_guard"
+        pii_columns: {}
+        non_pii_columns: [user_id, erased_at]
+
       landing_messages:
         owner_role: controller
         contains_pii: true

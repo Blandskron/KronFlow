@@ -4,9 +4,10 @@ All notable changes to KronFlow. Versions follow [SemVer 2.0.0](https://semver.o
 
 ## Unreleased
 
-- **KronIAM 1.0.0 starts with the stack** (`blandskron/kroniam:1.0.0`, console on port 8090, `KRONIAM_PORT` and `KRONIAM_OWNER_EMAIL`), in both the standard and the demo Compose. It does not handle sign-in yet: `backend/auth` remains the only identity authority.
+- **KronIAM starts with the stack** (`blandskron/kroniam:latest`, console on port 8090, `KRONIAM_PORT` and `KRONIAM_OWNER_EMAIL`), in both the standard and the demo Compose. It does not handle sign-in yet: `backend/auth` remains the only identity authority.
 - **Security: one outbound HTTP client in Operational.** Webhooks, connectors and remote MCP servers now share the same rules: HTTPS to public addresses only, connecting to the address that was checked, no redirects, and a limit on total time and response size. Destinations that relied on a redirect or on a private address are refused. `HTTP_PROXY`/`HTTPS_PROXY` are not used for these calls.
 - **Fix:** a webhook receiver that answered `200` with a non-JSON body interrupted the tenant's worker cycle. The delivery is now recorded as completed.
+- **Security: one PostgreSQL role per service.** Auth reaches only `auth_`, and Operational only `operational`, `public` and the tenant schemas. Neither uses the superuser any more. The first start hands existing tables over: back up first. A private `.env` that sets `DATABASE_URL` or `OPERATIONAL_DATABASE_URL` keeps its own credentials ([guide](deploy/README.md#roles-de-postgresql)).
 - **One id per operation.** `X-Correlation-ID` now follows a message through Baileys, Operational, Agent, the worker and Mail, and is stored with outbox jobs. It is never sent to third parties. An id made only of 7 to 15 digits is replaced, because it may be a phone number.
 - **JSON logs with the same fields in every backend service.** They replace the plain-text logs and the access logs, which wrote full URLs. Update any log parser that read the old format; in Baileys, `tenant` is now `tenant_id`, `msg` is `message` and `level` is a name.
 - **Worker heartbeat and internal metrics.** Compose marks a hung worker as `unhealthy` in under a minute. `GET /internal/metrics` (Operational, Agent) and `GET /internal/baileys/metrics` need the internal credential; `METRICS_ENABLED=false` turns them off.

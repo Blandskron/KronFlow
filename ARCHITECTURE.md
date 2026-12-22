@@ -18,7 +18,7 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | Agent | [backend/agent](backend/agent/README.md) | FastAPI: channel-agnostic conversational runtime, business context extraction/RAG, simulation and optional Groq LLM calls |
 | Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis and delivery through Resend |
 | WhatsApp lab | [backend/baileys](backend/baileys/README.md) | Node/TypeScript: optional private QR pairing per tenant, consent-gated text ingestion with durable turn handoff, and idempotent human replies for the outbox worker |
-| Identity provider (in transition) | [KronIAM 1.0.0](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:1.0.0`, started with the stack on its own network and volume. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
+| Identity provider (in transition) | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack on its own network and volume. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
 | Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`), credential init and smoke verification |
 
 ```mermaid
@@ -84,7 +84,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | --- | --- | --- | --- | --- |
 | H1 | No hay entrada única. PostgreSQL, Redis y tres API publican puerto, aunque solo en loopback por defecto | [backend.yml](deploy/compose/backend.yml), [infrastructure.yml](deploy/compose/infrastructure.yml) | Sin sitio común para TLS, límites ni bloqueo de `/internal`, que comparte puerto con la API pública | A-05, A-07 |
 | H2 | Una sola red para todos menos KronIAM | `kronflow-network` | Un compromiso de Mail o Baileys alcanza la base y Redis | A-07 |
-| H3 | Auth y Operational entran a PostgreSQL con el mismo usuario, que es el superusuario creado por la imagen | [initialize.py](deploy/bootstrap/initialize.py) | La propiedad de los datos es una convención, no un permiso | A-03 |
+| H3 | Auth y Operational entraban a PostgreSQL con el mismo usuario, que era el superusuario creado por la imagen. **Resuelto** | [database_roles.sql](deploy/bootstrap/database_roles.sql) | La propiedad de los datos era una convención, no un permiso | A-03 |
 | H4 | Redis sin contraseña, con todos los servicios en bases numeradas | `REDIS_URL` en Compose | Cualquier servicio puede borrar marcas de revocación o sesiones | A-04 |
 | H5 | Un `X-Internal-Token` común para Auth, Operational y Agent, y un token de Baileys conocido por cuatro servicios. Con él, Baileys elige el tenant en una cabecera | [initialize.py](deploy/bootstrap/initialize.py), [tenant_resolver.py](backend/operational/app/core/tenant_resolver.py) | No se sabe quién llama ni se puede limitar a cada uno | F7-02 |
 | H6 | Operational cuenta la ingesta por IP de conexión y en memoria: 600 por minuto y origen, 3.000 en total | [admission.py](backend/operational/app/core/admission.py) | **Tras un proxy, todos los clientes parecerían uno.** Hay que resolverlo antes de mover tráfico | A-06 |
@@ -399,8 +399,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 1. Cimientos seguros
 
 - **Objetivo y alcance:** Reducir lo que un fallo puede alcanzar y poder medir, sin cambiar el comportamiento del producto.
-- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha) · A-03 A · A-04 B · F7-02 M · F1-02 B · F1-03 B · F2-03 M
-- **Orden:** A-03, A-04 y F7-02, de una en una. F1-02, F1-03 y F2-03 en paralelo.
+- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha) · A-04 B · F7-02 M · F1-02 B · F1-03 B · F2-03 M
+- **Orden:** A-04 y F7-02, de una en una. F1-02, F1-03 y F2-03 en paralelo.
 - **Prioridad:** P0
 - **Riesgos:** Perder el acceso a la base al cambiar de rol, o cortar un servicio al rotar. Se ensaya sobre una copia y con doble credencial.
 - **Validación funcional:** El CRM, WhatsApp simulado, campañas y correo dan el mismo resultado que antes.
@@ -554,15 +554,19 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 ##### A-03 · Roles por servicio en PostgreSQL
 
-- **Prioridad y estado:** P0 · `Lista`
+- **Prioridad y estado:** P0 · `Hecha` el 22 de diciembre de 2026
 - **Objetivo y alcance:** Que cada servicio entre con su rol y solo alcance sus schemas (H3).
-- **Subtareas:** Inventariar propietarios y permisos, incluidas secuencias y funciones. Crear roles repetibles en el arranque. Traspasar la propiedad por schema. Cambiar primero Auth y después Operational. Reservar el superusuario para el operador.
 - **Dependencias:** Ninguna.
-- **Componentes:** `deploy/bootstrap/initialize.py`, `deploy/compose`, aprovisionamiento de tenants.
-- **Riesgos y mitigación:** Un tenant antiguo con otro propietario fallaría al migrar: ensayar con volúmenes de versiones anteriores, incluidos los *Flowkron*. Las instalaciones con base propia necesitan una guía.
-- **Aceptación:** Auth no lee schemas de tenant y Operational no lee `auth_`. Aprovisionar, actualizar y purgar funcionan sin superusuario.
-- **Pruebas:** Matriz rol por schema, matriz `v3–v22`, arranque limpio, actualización y restauración.
-- **Reversión:** Volver a la credencial anterior. La propiedad traspasada no impide su uso.
+- **Componentes:** [database_roles.sql](deploy/bootstrap/database_roles.sql), [initialize.py](deploy/bootstrap/initialize.py), `postgres-roles` en [infrastructure.yml](deploy/compose/infrastructure.yml) y el arranque de Auth.
+- **Diseño:** Un paso repetible, previo a los servicios, crea los dos roles y traspasa schemas, tablas, vistas, secuencias, funciones y tipos. Reconoce los tenants por el prefijo `tenant_`, que Operational impone, sin leer ninguna tabla. En `public` solo mueve lo que era del operador. [Permisos, actualización y base propia](deploy/README.md#roles-de-postgresql).
+- **Riesgos y mitigación:** Una tabla en uso puede bloquear el traspaso: todo va en una transacción con 60 s de espera, así que se completa o no cambia nada.
+- **Aceptación:** Cumplida. Auth no lee `operational`, `public` ni los tenants, y Operational no lee `auth_`. Aprovisionar, actualizar y purgar funcionan sin superusuario.
+- **Pruebas:** [test_database_roles.py](backend/operational/tests/test_database_roles.py): matriz de permisos, tenants `v3–v22` del superusuario y de otro propietario, purga, vuelta al superusuario y base nueva. @@STACK@@
+- **Reversión:** Desplegar la versión anterior, que usa el superusuario. Lo que cree entretanto se traspasa al volver a actualizar.
+- **Límites:**
+  - Un `.env` privado con `DATABASE_URL` u `OPERATIONAL_DATABASE_URL` conserva su credencial.
+  - API y worker comparten rol, y ese rol alcanza todos los tenants: el aislamiento entre ellos sigue siendo de la aplicación.
+  - Falta probarlo en un PostgreSQL gestionado, donde el operador no es superusuario.
 
 ##### A-04 · Redis por servicio
 
@@ -698,7 +702,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 ## Roadmap de migración a KronIAM
 
-**Objetivo.** Adoptar KronIAM 1.0.0 (`blandskron/kroniam:1.0.0`) como proveedor de identidad y retirar `backend/auth` por completo, sin perder capacidades de KronFlow y usando solo interfaces públicas y documentadas de KronIAM.
+**Objetivo.** Adoptar KronIAM (`blandskron/kroniam:latest`, hoy 1.0.0) como proveedor de identidad y retirar `backend/auth` por completo, sin perder capacidades de KronFlow y usando solo interfaces públicas y documentadas de KronIAM.
 
 **Diagnóstico del 22 de diciembre de 2026, KronFlow `e8b9212`.** Sustituye al del 21 de diciembre (`658c839`), hecho sobre versiones de desarrollo. **El cambio de autoridad sigue bloqueado** y Auth es el único emisor operativo. No se ha encontrado una carencia documentada de KronIAM 1.0.0 que impida retirar Auth. KronIAM 1.0.0 arranca con el resto de KronFlow y es la única versión del proyecto, pero ningún servicio lo usa todavía. De las tareas F2 a F9 están hechas F2-01 y F4-04. F1-02 y F2-03 están en curso.
 
@@ -707,6 +711,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 ### KronIAM 1.0.0: capacidades y brechas
 
 Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/KronIAM/tree/v1.0.0), commit `7d62434`. Índice de la imagen en Docker Hub: `sha256:ed891092c202f29339f5c445661fee2bd3cf5195a5e9b549771a83d5cca75c7e`, para `amd64` y `arm64`. **Descargada y ejecutada en KronFlow el 22 de diciembre de 2026** en `amd64`, con ese digest, ese commit en su etiqueta OCI y SBOM adjunto. No lleva procedencia (B10).
+
+**Imagen en uso.** Por decisión del propietario, desde el 22 de diciembre de 2026 el proyecto usa `blandskron/kroniam:latest`, que sigue la rama principal de KronIAM. Ese día era el commit `58c456b`, con logotipos y documentación nuevos sobre 1.0.0, y pasó completo el laboratorio de las tareas 21 a 23. Un cambio de KronIAM llega sin un cambio aquí: lo detecta la CI. KronIAM recomienda fijar una versión estable en producción, y F2-02 debe decidirlo.
 
 - **Documentado:** lo afirma KronIAM en 1.0.0.
 - **Verificado:** KronFlow lo probó con la imagen 1.0.0 y datos sintéticos ([tareas 21 a 23](#historial-tareas-01-a-23) y F2-01).
@@ -913,7 +919,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 ##### F2-01 · KronIAM 1.0.0 en el stack
 
 - **Prioridad y estado:** P0 · `Hecha`
-- **Objetivo y alcance:** `blandskron/kroniam:1.0.0`, por etiqueta y digest, es la única versión del proyecto y arranca con `docker compose up --build --wait`, en el stack normal y en la demo. Por decisión del propietario deja de ser un perfil opcional.
+- **Objetivo y alcance:** Una sola imagen de KronIAM en el proyecto, indicada en `kroniam.yml` (entonces `1.0.0` por digest, ahora `latest`), que arranca con `docker compose up --build --wait`, en el stack normal y en la demo. Por decisión del propietario deja de ser un perfil opcional.
 - **Dependencias:** F1-01.
 - **Componentes:** [kroniam.yml](deploy/compose/kroniam.yml), [smoke.py](deploy/bootstrap/smoke.py), [oidc-lab](deploy/bootstrap/oidc-lab/run.py) y [validate.yml](.github/workflows/validate.yml).
 - **Diseño:** `kroniam-init` crea la instancia y su propietario sin red, con una contraseña al azar que nadie ve. Después arranca `kroniam`, así que nunca se publica una instancia sin inicializar. Puerto solo en loopback, volumen y red propios, sistema de solo lectura y sin capacidades. Ningún servicio de KronFlow depende de él.
@@ -1435,7 +1441,7 @@ Las dos [pruebas FK-15](backend/operational/tests/test_operational_restore.py) p
 
 #### Tarea 21. OIDC con KronIAM
 
-Ensayo del 2026-12-22 con `blandskron/kroniam:1.0.0` fijada por [digest](deploy/compose/kroniam.yml). [Instrucciones y reversión](deploy/README.md#laboratorio-oidc-de-la-tarea-21) · [Ejecutor](deploy/bootstrap/oidc-lab/run.py) · [Cliente](deploy/bootstrap/oidc-lab/client.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
+Ensayo del 2026-12-22 con `blandskron/kroniam:1.0.0` y repetido ese día con [`latest`](deploy/compose/kroniam.yml). [Instrucciones y reversión](deploy/README.md#laboratorio-oidc-de-la-tarea-21) · [Ejecutor](deploy/bootstrap/oidc-lab/run.py) · [Cliente](deploy/bootstrap/oidc-lab/client.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
 
 | Prueba | Resultado observado |
 | --- | --- |

@@ -17,6 +17,27 @@ def endpoint(variable, default):
     return f"http://localhost:{os.getenv(variable, default)}"
 
 
+def check_database_roles(project, standard):
+    """Each service connects with its own role and is refused in the other one's schemas."""
+    compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project, "exec", "-T", "postgres"]
+
+    def psql(role, statement):
+        # The image trusts connections from inside its own container.
+        login = 'psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -At -d "$(cat /run/kronflow/database)" -U "$1" -c "$2"'
+        return subprocess.run(compose + ["sh", "-c", login, "sh", role, statement], capture_output=True, text=True, encoding="utf-8")
+
+    auth, operational = "kronflow_auth_service", "kronflow_operational_service"
+    sessions = psql(auth, "SELECT DISTINCT usename FROM pg_stat_activity WHERE client_addr IS NOT NULL AND client_addr <> '127.0.0.1'")
+    assert set(sessions.stdout.split()) <= {auth, operational}, "A service still connects as another role"
+    for role, allowed, refused in (
+        (auth, "auth_.django_migrations", "operational.tenant_runtime"),
+        (operational, "operational.tenant_runtime", "auth_.django_migrations"),
+    ):
+        assert psql(role, f"SELECT count(*) FROM {allowed}").returncode == 0, (role, allowed)
+        denied = psql(role, f"SELECT count(*) FROM {refused}")
+        assert denied.returncode and "permission denied" in denied.stderr, (role, refused)
+
+
 def main(project, standard=False):
     opener = build_opener(HTTPCookieProcessor(CookieJar()))
     auth = endpoint("AUTH_PORT", "8000")
@@ -59,6 +80,8 @@ def main(project, standard=False):
         fetch(f"{issuer}/health/{probe}")
     discovery = fetch(issuer + "/.well-known/openid-configuration")
     assert discovery["issuer"] == issuer and discovery["code_challenge_methods_supported"] == ["S256"]
+
+    check_database_roles(project, standard)
 
     if standard:
         compose = ["docker", "compose", "-p", project]

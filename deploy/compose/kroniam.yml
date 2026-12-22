@@ -1,7 +1,7 @@
 # KronIAM, the identity provider KronFlow is migrating to. Auth remains the only authority:
 # no service depends on this one yet. SQLite over HTTP, for this machine only.
 x-kroniam: &kroniam
-  image: blandskron/kroniam:1.0.0@sha256:ed891092c202f29339f5c445661fee2bd3cf5195a5e9b549771a83d5cca75c7e
+  image: blandskron/kroniam:latest
   volumes:
     - kroniam-data:/data
   read_only: true

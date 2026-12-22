@@ -107,7 +107,7 @@ En Compose el servicio se llama `operational` (alias de red `kronflow-operationa
 
 | Variable | Proposito |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL compartido con la capa IAM |
+| `DATABASE_URL` | PostgreSQL compartido con la capa IAM. En Compose usa un [rol propio](../../deploy/README.md#roles-de-postgresql), sin acceso a `auth_` |
 | `INTERNAL_TOKEN` | Credencial de endpoints `/internal/*` |
 | `METRICS_ENABLED` | `false` desactiva `/internal/metrics` (por defecto `true`) |
 | `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | Clave publica de los JWT humanos de auth |

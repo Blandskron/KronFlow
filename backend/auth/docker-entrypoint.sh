@@ -61,7 +61,10 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", schema):
 
 if connection.vendor == "postgresql":
     with connection.cursor() as cursor:
-        cursor.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+        # Compose creates it beforehand, and Auth's role cannot create schemas.
+        cursor.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", [schema])
+        if cursor.fetchone() is None:
+            cursor.execute(f'CREATE SCHEMA "{schema}"')
 PY
 fi
 

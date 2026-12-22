@@ -2,6 +2,7 @@
 !package.json
 !package-lock.json
 !client.mjs
+!fetch.mjs
 !tls.mjs
 !tokens.mjs
 !bff.mjs

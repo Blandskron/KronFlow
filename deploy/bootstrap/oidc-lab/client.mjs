@@ -1,4 +1,5 @@
 // Independent relying party. No KronFlow database, JWT keys or provider SDK.
+import './fetch.mjs';
 import * as oidc from 'openid-client';
 import { chromium } from 'playwright';
 import {createServer} from 'node:http';
@@ -177,6 +178,6 @@ async function run() {
 try { await run(); }
 catch (err) {
   // Never print request URLs, token responses, browser traces or credentials.
-  console.error('FAILED',step,err.name,err.code || '');
+  console.error('FAILED',step,err.name,err.code || '',err.cause?.code || '');
   process.exitCode = 1;
 } finally { receiver?.close(); await browser?.close(); input.close(); process.stdin.destroy(); }

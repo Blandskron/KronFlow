@@ -4,7 +4,7 @@ El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. 
 
 ## KronIAM
 
-[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo. Usa solo `blandskron/kroniam:1.0.0`, fijada por digest, y no requiere pasos previos. **Auth sigue siendo la única autoridad:** ningún servicio usa KronIAM todavía y su cuenta no sirve para entrar al CRM. El cambio sigue el [roadmap](../ARCHITECTURE.md#fases-y-tareas).
+[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo. Usa `blandskron/kroniam:latest`, indicada solo en ese archivo, y no requiere pasos previos. **Auth sigue siendo la única autoridad:** ningún servicio usa KronIAM todavía y su cuenta no sirve para entrar al CRM. El cambio sigue el [roadmap](../ARCHITECTURE.md#fases-y-tareas).
 
 El primer arranque crea al propietario `admin@example.com`, o el de `KRONIAM_OWNER_EMAIL`, sin contraseña conocida. Para elegirla, pedir un enlace de un solo uso, válido 15 minutos, y abrirlo. En la demo, añadir `-f compose.demo.yaml` después de `docker compose`.
 
@@ -15,6 +15,7 @@ docker compose exec kroniam kroniam recover owner --email admin@example.com
 - La consola está en `http://localhost:8090`. `KRONIAM_PORT` cambia el puerto, que forma parte del issuer: elegirlo antes del primer arranque.
 - Los datos están en el volumen `kroniam-data`. El puerto solo escucha en 127.0.0.1 y su red no alcanza PostgreSQL, Redis ni las rutas internas.
 - Es una configuración de desarrollo, con HTTP y SQLite. No registrar personas reales.
+- `latest` sigue la rama principal de KronIAM. Docker conserva la que ya descargó: para actualizarla, copiar antes el volumen y ejecutar `docker compose pull kroniam kroniam-init` y `docker compose up --wait`. La CI descarga siempre la más reciente, así que puede fallar por un cambio de KronIAM. Para producción, KronIAM recomienda fijar una versión estable.
 - Para copiar y restaurar, seguir la [guía de KronIAM](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/copia.md) con un volumen nuevo como destino. Una versión posterior migra la base al arrancar: hacer antes una copia.
 
 ## Referencia de Auth y restauración
@@ -34,12 +35,29 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 ## Módulos Compose
 
 - `compose/bootstrap.yml`: servicio `init` que genera y preserva credenciales por volumen (`/bootstrap/*`).
-- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18) y `redis` (Redis 7) sobre `kronflow-network`.
+- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18), `postgres-roles` ([un rol por servicio](#roles-de-postgresql)) y `redis` (Redis 7) sobre `kronflow-network`.
 - `compose/backend.yml`: construye `auth`, `operational`, `operational-worker` y `agent` desde `../../backend/*` y comparte la clave pública JWT por volumen read-only.
 - `compose/frontend.yml`: construye `landing` y `app` desde `../../frontend/*`.
 - `compose/email.yml`: ejecuta `mail` sobre `kronflow-network` compartiendo Redis DB 1.
 - `compose/whatsapp.yml`: ejecuta [baileys](../backend/baileys/README.md) en la red interna; las sesiones vinculadas persisten en `baileys-lab-sessions`.
 - `.env.example`: overrides opcionales equivalentes a los de la raíz.
+
+## Roles de PostgreSQL
+
+`postgres-roles` ejecuta [database_roles.sql](bootstrap/database_roles.sql) en cada arranque, antes que Auth y Operational. Es repetible y solo cambia lo que falta.
+
+| Rol | Alcanza | No puede |
+| --- | --- | --- |
+| `kronflow_auth_service` | `auth_` | Leer `operational`, `public` ni los tenants. Crear schemas o roles |
+| `kronflow_operational_service` (API y worker) | `operational`, `public`, `tenant_*` y crear schemas | Leer `auth_`. Crear roles |
+| `kronflow_admin`, o `flowkron_admin` en instalaciones antiguas | Todo. Es el superusuario, reservado al operador | — |
+
+- **Actualizar:** hacer una copia y ejecutar `docker compose up --build --wait --remove-orphans`. El primer arranque traspasa la propiedad de las tablas existentes; espera hasta 60 s si alguna está en uso y, si no lo consigue, no cambia nada y falla. Los schemas ajenos a KronFlow no se tocan.
+- **`.env` privado:** `DATABASE_URL` y `OPERATIONAL_DATABASE_URL` tienen prioridad. Si apuntan al superusuario, vaciarlas para usar los roles.
+- **Base propia:** ejecutar el mismo SQL con `psql` como superusuario, dando las seis variables que indica su cabecera, y escribir después las dos URL.
+- **Restaurar:** cargar la copia como operador con `--no-owner --no-privileges` y repetir `docker compose up --wait postgres-roles`, que asigna los propietarios.
+- **Rotar una contraseña:** borrar `auth_password` u `operational_password` del volumen `kronflow-postgres-config` y ejecutar `docker compose up --wait --force-recreate`.
+- **Volver atrás:** desplegar la versión anterior. Usa el superusuario, que conserva el acceso a todo.
 
 ## Validación y seguridad
 

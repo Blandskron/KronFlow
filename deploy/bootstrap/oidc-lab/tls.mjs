@@ -13,8 +13,9 @@ https.createServer({
   key: readFileSync('/tmp/server.key'), cert: readFileSync('/tmp/lab.crt')
 }, (req, res) => {
   const upstream = http.request({
+    agent: false, // no reuse: the provider may be closing an idle connection
     hostname: '127.0.0.1', port: 8000, method: req.method, path: req.url,
-    headers: {...req.headers, host: 'id.example.test:8443',
+    headers: {...req.headers, connection: 'close', host: 'id.example.test:8443',
       'x-forwarded-proto': 'https', 'x-forwarded-for': req.socket.remoteAddress}
   }, response => {
     res.writeHead(response.statusCode, response.headers);

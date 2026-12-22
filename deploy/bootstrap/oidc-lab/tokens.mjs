@@ -1,5 +1,6 @@
 // Signs the synthetic person in once per application. The JSON goes to the runner's
 // pipe, never to a terminal: run_apis.py does not print it.
+import './fetch.mjs';
 import * as oidc from 'openid-client';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
@@ -40,7 +41,7 @@ try {
   }
   process.stdout.write(JSON.stringify(result));
 } catch (error) {
-  console.error('FAILED', step, error.name, error.code || '');
+  console.error('FAILED', step, error.name, error.code || '', error.cause?.code || '');
   process.exitCode = 1;
 } finally {
   receiver.close();

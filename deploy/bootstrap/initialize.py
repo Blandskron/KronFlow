@@ -48,16 +48,21 @@ def initialize():
     channel = Path("/bootstrap/channel")
 
     legacy_volume = (postgres / "password").is_file() and not (postgres / "user").is_file()
-    user_name = identity(postgres / "user", "POSTGRES_USER", POSTGRES_USER, LEGACY_POSTGRES_USER, legacy_volume)
+    identity(postgres / "user", "POSTGRES_USER", POSTGRES_USER, LEGACY_POSTGRES_USER, legacy_volume)
     database_name = identity(postgres / "database", "POSTGRES_DB", POSTGRES_DB, LEGACY_POSTGRES_DB, legacy_volume)
-    password = credential(postgres / "password", "POSTGRES_PASSWORD")
-    user = quote(user_name, safe="")
-    database = quote(database_name, safe="")
-    target = f"{user}:{quote(password, safe='')}@postgres:5432/{database}"
-    write(iam / "database_url", os.environ.get("DATABASE_URL") or f"postgresql://{target}")
+    # The operator's superuser. No service receives it: database_roles.sql gives each its own role.
+    credential(postgres / "password", "POSTGRES_PASSWORD")
+
+    def target(service: str) -> str:
+        role = write(postgres / f"{service}_role", f"kronflow_{service}_service")
+        password = credential(postgres / f"{service}_password")
+        return f"{role}:{quote(password, safe='')}@postgres:5432/{quote(database_name, safe='')}"
+
+    auth_target, operational_target = target("auth"), target("operational")
+    write(iam / "database_url", os.environ.get("DATABASE_URL") or f"postgresql://{auth_target}")
     write(
         operational / "database_url",
-        os.environ.get("OPERATIONAL_DATABASE_URL") or f"postgresql+psycopg://{target}",
+        os.environ.get("OPERATIONAL_DATABASE_URL") or f"postgresql+psycopg://{operational_target}",
     )
     credential(iam / "django_secret_key", "DJANGO_SECRET_KEY")
     credential(iam / "signing_key_encryption_key", "SIGNING_KEY_ENCRYPTION_KEY")

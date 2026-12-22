@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 CLIENT = "kf-oidc-client:lab"
 COMPOSE = HERE.parents[1] / "compose/kroniam.yml"
 IMAGE = re.search(
-    r"image: (blandskron/kroniam:1\.0\.0@sha256:[a-f0-9]{64})",
+    r"image: (blandskron/kroniam:\S+)",
     COMPOSE.read_text(),
 ).group(1)
 

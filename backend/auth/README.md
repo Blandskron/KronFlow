@@ -99,7 +99,7 @@ El Compose levanta `app`, `postgres` y `redis`. No incluye credenciales funciona
 | --- | --- |
 | `DJANGO_SECRET_KEY` | Secreto de Django; obligatorio y no trivial en producción |
 | `DJANGO_DEBUG` | Activa debug local |
-| `DATABASE_URL` | Base de datos; SQLite es solo el fallback local sin Docker |
+| `DATABASE_URL` | Base de datos; SQLite es solo el fallback local sin Docker. En Compose usa un [rol propio](../../deploy/README.md#roles-de-postgresql), limitado a `auth_` |
 | `REDIS_URL` | Cache y broker/result backend de Celery |
 | `CORS_ALLOWED_ORIGINS` | Orígenes frontend permitidos |
 | `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH` | Par RS256 de Simple JWT |

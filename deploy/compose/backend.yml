@@ -73,6 +73,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      postgres-roles:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       operational:
@@ -124,6 +126,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      postgres-roles:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     volumes:
@@ -180,6 +184,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      postgres-roles:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       operational:

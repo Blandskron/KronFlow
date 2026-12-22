@@ -9,8 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Every Python dependency ships manylinux wheels (psycopg[binary], argon2-cffi, Pillow,
-# cryptography): no compiler or libpq headers are needed in the runtime image.
+# pyvips uses its bundled libvips binary and CFFI runtime.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends dos2unix netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*

@@ -1,7 +1,6 @@
 """Regression tests for the auth audit (see backend/auth/AUDIT.md, AUTH-P0/P1 items)."""
 
 from datetime import timedelta
-from io import BytesIO
 from unittest.mock import patch
 
 import jwt
@@ -12,7 +11,7 @@ from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
-from PIL import Image
+import pyvips
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -347,9 +346,8 @@ class ObservabilityAndInputTests(IsolatedThrottleTestCase):
         user = make_verified_user("avatar-user@example.com")
         client = APIClient()
         client.force_authenticate(user, {"amr": "pwd"})
-        buffer = BytesIO()
-        Image.new("1", (6000, 6000)).save(buffer, format="PNG")
-        upload = SimpleUploadedFile("huge.png", buffer.getvalue(), content_type="image/png")
+        buffer = pyvips.Image.black(6000, 6000).pngsave_buffer()
+        upload = SimpleUploadedFile("huge.png", buffer, content_type="image/png")
         response = client.post("/api/v1/auth/profile/avatar/", {"image": upload}, format="multipart")
         self.assertEqual(response.status_code, 400)
 

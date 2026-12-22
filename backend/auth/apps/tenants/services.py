@@ -7,6 +7,7 @@ import requests
 from apps.rbac.models import MembershipRole, TenantRole
 from apps.rbac.services import seed_roles_for_tenant
 
+from .lifecycle import command
 from .models import Tenant, TenantMembership, TenantOperationalRuntime
 
 
@@ -76,15 +77,18 @@ def _provision_operational_runtime(tenant):
         "plan": tenant.plan,
     }
     try:
-        response = requests.post(
-            url,
-            json=payload,
-            headers={"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
-            timeout=15,
-        )
-        response.raise_for_status()
-        body = response.json()
-        payload = _unwrap_operational_response(body)
+        if settings.TENANT_LIFECYCLE_ENABLED:
+            payload = command(tenant.pk, "provision", slug=tenant.slug, plan=tenant.plan)
+        else:
+            response = requests.post(
+                url,
+                json=payload,
+                headers={"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
+                timeout=15,
+            )
+            response.raise_for_status()
+            body = response.json()
+            payload = _unwrap_operational_response(body)
         data = payload.get("runtime", payload)
         runtime.schema_name = data.get("schema_name", runtime.schema_name)
         runtime.tenant_code = data.get("tenant_code", runtime.tenant_code)
@@ -108,15 +112,18 @@ def _provision_operational_runtime(tenant):
 def sync_operational_runtime_status(tenant, action):
     runtime = getattr(tenant, "operational_runtime", None)
     url = f"{settings.OPERATIONAL_SERVICE_URL.rstrip('/')}/internal/tenants/{tenant.id}/{action}"
-    response = requests.post(
-        url,
-        headers={"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
-        timeout=15,
-    )
-    if action == "suspend" and response.status_code == 404 and not runtime:
-        return None
-    response.raise_for_status()
-    data = _unwrap_operational_response(response.json())
+    if settings.TENANT_LIFECYCLE_ENABLED:
+        data = command(tenant.pk, action)
+    else:
+        response = requests.post(
+            url,
+            headers={"X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN},
+            timeout=15,
+        )
+        if action == "suspend" and response.status_code == 404 and not runtime:
+            return None
+        response.raise_for_status()
+        data = _unwrap_operational_response(response.json())
     if runtime:
         runtime.status = data.get("status", runtime.status)
         runtime.suspended_at = _parse_operational_datetime(data.get("suspended_at"))
@@ -140,10 +147,13 @@ def disconnect_whatsapp(tenant):
 def stop_workspace(tenant):
     # Block data processing first; a connector failure must not reactivate it.
     sync_operational_runtime_status(tenant, "suspend")
-    disconnect_whatsapp(tenant)
+    if not settings.TENANT_LIFECYCLE_ENABLED:
+        disconnect_whatsapp(tenant)
 
 
 def rotate_operational_ingest_key(tenant):
+    if settings.TENANT_LIFECYCLE_ENABLED:
+        return command(tenant.pk, "rotate")
     url = f"{settings.OPERATIONAL_SERVICE_URL.rstrip('/')}/internal/tenants/{tenant.id}/rotate-ingest-key"
     response = requests.post(
         url,

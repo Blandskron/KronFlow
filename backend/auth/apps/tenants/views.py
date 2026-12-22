@@ -37,6 +37,7 @@ from .serializers import (
     WhatsAppSessionSerializer,
     get_pending_invitation,
 )
+from .lifecycle import command
 from .services import activate_subscription, create_owned_tenant, ensure_open_workspace, provision_operational_runtime, rotate_operational_ingest_key, sync_operational_runtime_status, stop_workspace
 
 logger = logging.getLogger(__name__)
@@ -151,29 +152,34 @@ class TenantViewSet(viewsets.ModelViewSet):
         tenant = Tenant.objects.select_for_update().get(pk=self.get_object().pk)
         if tenant.status != Tenant.Status.ACTIVE:
             return api_error(status=409, error_code="WORKSPACE_INACTIVE", detail="El espacio de trabajo está inactivo.")
-        if not settings.BAILEYS_INTERNAL_TOKEN:
+        if not settings.TENANT_LIFECYCLE_ENABLED and not settings.BAILEYS_INTERNAL_TOKEN:
             return api_error(status=503, error_code="WHATSAPP_DISABLED", detail="El conector de WhatsApp no está configurado.")
         endpoint = f"{settings.BAILEYS_SERVICE_URL.rstrip('/')}/internal/baileys/tenants/{tenant.pk}/session"
         try:
             if request.method == "POST":
                 ensure_open_workspace(tenant)
-            result = requests.request(
-                request.method,
-                endpoint,
-                headers={"Authorization": f"Bearer {settings.BAILEYS_INTERNAL_TOKEN}"},
-                timeout=12,
-                allow_redirects=False,
-            )
-            if result.status_code == 409 and _connector_error(result) == "workspace_inactive":
-                # Operational has not provisioned or has suspended this workspace's runtime: an actionable
-                # state for the user, not a connector outage.
-                return api_error(
-                    status=409,
-                    error_code="WHATSAPP_WORKSPACE_NOT_READY",
-                    detail="Tu espacio de trabajo todavía no está listo para WhatsApp. Reintenta en unos minutos.",
+            if settings.TENANT_LIFECYCLE_ENABLED:
+                operation = {"GET": "session", "HEAD": "session", "POST": "start", "DELETE": "stop"}[request.method]
+                body = command(tenant.pk, operation)
+            else:
+                result = requests.request(
+                    request.method,
+                    endpoint,
+                    headers={"Authorization": f"Bearer {settings.BAILEYS_INTERNAL_TOKEN}"},
+                    timeout=12,
+                    allow_redirects=False,
                 )
-            result.raise_for_status()
-            snapshot = WhatsAppSessionSerializer(data=result.json())
+                if result.status_code == 409 and _connector_error(result) == "workspace_inactive":
+                    # Operational has not provisioned or has suspended this workspace's runtime: an actionable
+                    # state for the user, not a connector outage.
+                    return api_error(
+                        status=409,
+                        error_code="WHATSAPP_WORKSPACE_NOT_READY",
+                        detail="Tu espacio de trabajo todavía no está listo para WhatsApp. Reintenta en unos minutos.",
+                    )
+                result.raise_for_status()
+                body = result.json()
+            snapshot = WhatsAppSessionSerializer(data=body)
             if not snapshot.is_valid():
                 raise ValueError("Invalid WhatsApp session snapshot")
             data = dict(snapshot.data)
@@ -455,7 +461,13 @@ class TenantViewSet(viewsets.ModelViewSet):
         tenant = self.get_object()
         try:
             data = rotate_operational_ingest_key(tenant)
-        except (requests.RequestException, ValueError):
+        except (requests.RequestException, ValueError) as exc:
+            if settings.TENANT_LIFECYCLE_ENABLED and getattr(getattr(exc, "response", None), "status_code", None) == 409:
+                return api_error(
+                    status=409,
+                    error_code="INGEST_KEY_ROTATION_CONFLICT",
+                    detail="Verifica el estado del espacio y la solicitud anterior antes de iniciar otra rotación.",
+                )
             logger.warning("ingest_key_rotation outcome=failed tenant_id=%s", tenant.id, exc_info=True)
             return api_error(
                 status=502,
@@ -463,7 +475,9 @@ class TenantViewSet(viewsets.ModelViewSet):
                 detail="No pudimos rotar la clave de ingesta. Reintenta en unos minutos.",
             )
         audit(AuditLog.Event.MEMBER_CHANGED, request=request, tenant=tenant, action="ingest_key_rotated")
-        return ok({**data, "show_ingest_key_once": True})
+        result = ok({**data, "show_ingest_key_once": True})
+        result["Cache-Control"] = "no-store"
+        return result
 
 
 class AcceptInvitationView(APIView):

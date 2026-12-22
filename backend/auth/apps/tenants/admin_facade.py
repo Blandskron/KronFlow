@@ -171,15 +171,7 @@ class AdminFacade:
                     if result.status_code >= 400:
                         transaction.set_rollback(True)
                         return result
-                    desired = local_access()
-                    invalidate(state["access"], desired)
-                    prepared = remote(
-                        "prepare", revision=state["revision"], snapshot=after
-                    )
-                    if prepared["access"] != desired or prepared["digest"] != checksum(
-                        after
-                    ):
-                        raise Unavailable
+                    prepare_changes(state, after)
                 return result
         except Unavailable:
             return JsonResponse(
@@ -189,3 +181,15 @@ class AdminFacade:
                 },
                 status=503,
             )
+
+
+def prepare_changes(state, after):
+    desired = local_access()
+    invalidate(state["access"], desired)
+    prepared = remote(
+        "prepare", revision=state["revision"], snapshot=after
+    )
+    if prepared["access"] != desired or prepared["digest"] != checksum(
+        after
+    ):
+        raise Unavailable

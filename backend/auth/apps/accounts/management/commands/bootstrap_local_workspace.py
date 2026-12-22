@@ -59,6 +59,11 @@ class Command(BaseCommand):
         ).exists():
             provision_operational_runtime(tenant)
         if local and tenant and os.getenv("KRONFLOW_DEMO_CONTEXT") == "true":
+            if settings.TENANT_LIFECYCLE_ENABLED:
+                from apps.tenants.lifecycle import command
+
+                command(tenant.pk, "demo", key="demo-v1")
+                return
             self.seed_demo_context(tenant)
             self.seed_demo_operational_data(tenant)
 

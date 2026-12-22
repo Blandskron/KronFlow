@@ -135,3 +135,11 @@ El informe de auditoría vigente (endpoints, integraciones, roadmap y evidencia 
 ## Protocolo y licencia
 
 Las reglas agénticas y de validación del monorepo están consolidadas en [AGENTS.md](../../AGENTS.md) y [.agents/skills/backend-multitenant/SKILL.md](../../.agents/skills/backend-multitenant/SKILL.md). Distribuido bajo [Apache License 2.0](../../LICENSE). No incluyas secretos ni credenciales reales en código, ejemplos o documentación.
+
+## Fachada de ciclo de vida
+
+El piloto de la tarea 13 se habilita junto con Operational mediante `TENANT_LIFECYCLE_ENABLED`. Es independiente del cambio de escritor administrativo de la tarea 12. Auth sigue siendo el único emisor de identidad. La fachada conserva los permisos por tenant, la proyección del runtime y el filtrado de QR. Delega los efectos en [Operational](../operational/README.md#ciclo-de-vida-de-tenants) sin recurrir a la ruta anterior ante un fallo.
+
+Los clientes que reintentan una mutación deben conservar la misma `Idempotency-Key` opaca. Si falta, la fachada genera un UUID por solicitud. Dos peticiones sin clave se consideran distintas. La repetición de una rotación devuelve 409 durante el piloto. Nunca se vuelve a entregar la clave anterior. En la retención se utiliza el vencimiento como identificador estable. El proceso vuelve a comprobar el expediente bajo bloqueo y conserva el registro ante un fallo, una desconexión pendiente o un recibo inválido. Si la administración está congelada, pospone el expediente.
+
+La confirmación en Operational puede preceder a la confirmación de la proyección de Auth. Tras una interrupción, bloquear cambios, consultar el runtime y conciliar antes de repetir con la misma clave. No activar sobre una instalación con expedientes ambiguos ni usar datos reales en los ensayos.

@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     mail_internal_api_key: str = ""
     mail_sender_key: str = "kronflow"
     baileys_service_url: str = ""
+    tenant_lifecycle_purge_token: str = ""
+    tenant_lifecycle_enabled: bool = False
+    tenant_lifecycle_paused: bool = False
+    tenant_lifecycle_demo: bool = False
     worker_poll_interval_seconds: float = 2.0
     worker_batch_size: int = 20
     worker_lease_seconds: int = 120

@@ -468,6 +468,15 @@ services:
             erase_action: retain_proof
         non_pii_columns: [id, auth_tenant_id, schema_name, event_type, created_at]
 
+      tenant_lifecycle_jobs:
+        owner_role: processor
+        contains_pii: false
+        retention_policy: "control_plane_idempotency_and_purge_receipts"
+        pii_columns: {}
+        non_pii_columns:
+          [id, tenant_id, operation, key_digest, request_digest, state, attempts,
+           available_at, created_at, completed_at]
+
       tenant_runtime:
         owner_role: processor
         contains_pii: false

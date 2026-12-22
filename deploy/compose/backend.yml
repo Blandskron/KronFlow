@@ -4,6 +4,8 @@ services:
       context: ../../backend/auth
       dockerfile: Dockerfile
     environment:
+      CONTACT_MODE: ${CONTACT_MODE:-auth}
+      CONTACT_INTERNAL_TOKEN: ${CONTACT_INTERNAL_TOKEN:-}
       TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
       DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.base}
       DJANGO_SECRET_KEY_FILE: /run/kronflow/django_secret_key
@@ -91,6 +93,9 @@ services:
       context: ../../backend/operational
       dockerfile: Dockerfile
     environment:
+      CONTACT_MODE: ${CONTACT_MODE:-auth}
+      CONTACT_INTERNAL_TOKEN: ${CONTACT_INTERNAL_TOKEN:-}
+      CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
       TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
       TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
       BAILEYS_SERVICE_URL: ${BAILEYS_SERVICE_URL:-http://baileys:3001}
@@ -146,6 +151,8 @@ services:
       # No HTTP server in the worker; the image healthcheck only fits the API.
       disable: true
     environment:
+      CONTACT_MODE: ${CONTACT_MODE:-auth}
+      CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
       TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
       TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
       KRONFLOW_SETTINGS_DIR: /run/kronflow

@@ -1,3 +1,4 @@
+from app.public_models.landing_message import LandingMessage
 from app.public_models.billing_reference import BillingReference
 from app.public_models.capture_access import PublicCaptureForm, ScopedIntegrationCredential
 from app.public_models.channel_route import PublicChannelWebhookRoute
@@ -12,6 +13,7 @@ from app.public_models.webchat import PublicWebchatWidget
 
 __all__ = [
     "BillingReference",
+    "LandingMessage",
     "LifecycleJob",
     "MigrationRegistry",
     "PrivacyErasureTombstone",
@@ -24,4 +26,3 @@ __all__ = [
     "SystemEvent",
     "TenantRuntime",
 ]
-

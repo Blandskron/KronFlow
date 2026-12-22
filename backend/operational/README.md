@@ -137,3 +137,9 @@ El worker procesa los pendientes aun con el tenant suspendido. Consulta el estad
 3. Con cero pendientes y paridad confirmada, detener el consumidor, desactivar el piloto en los tres servicios y reabrir la fachada. Conservar recibos. No reenviar trabajos completados. La reversión de coordinación no restaura un schema purgado ni una clave previa.
 
 Ejecutar `python -m unittest discover -s tests -p test_tenant_lifecycle.py -v` sobre PostgreSQL desechable. Véase también el [ensayo de integración](../../deploy/bootstrap/admin_cutover_smoke.py).
+
+## Contacto de la landing
+
+Los mensajes son del producto y no pertenecen a un tenant CRM. `landing_messages` se crea con las tablas públicas. El contrato privado POST `/internal/landing/{action}` exige X-Internal-Token y X-Contact-Token independientes. Mantener en red privada. El navegador solo llega a la fachada. En modo product se aceptan submit (formulario validado y UUID), export y erase (email), retain (before UTC). En pausa, snapshot, load y clear requieren una ventana de traslado controlada. Load admite destino vacío o idéntico. Clear exige igualdad exacta. [Secuencia de traslado](../../deploy/README.md#traslado-de-contacto).
+
+El recibo y la intención de notificar se guardan junto al mensaje. La unicidad de la huella de envío evita duplicar solicitudes mientras exista la fila. No reutilizar claves tras un borrado. Con CONTACT_NOTIFY_TO vacío no hay notificación, igual que en el flujo histórico. Si se configura en API y worker, el worker bloquea una fila pendiente por ciclo y usa el gateway Mail con clave estable. Solo comunica la referencia, sin reenviar contenido ni datos del solicitante. Reintenta en cinco minutos si el transporte confirma que no envió. En estado uncertain conciliar por clave con Mail antes de decidir si corresponde marcar sent o volver a pending. No reenviar a ciegas. Las filas históricas no producen correo.

@@ -9,6 +9,9 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    contact_mode: str = "auth"
+    contact_notify_to: str = ""
+    contact_internal_token: str = ""
     app_name: str = "KronFlow Operational Service"
     environment: str = "local"
     debug: bool = True

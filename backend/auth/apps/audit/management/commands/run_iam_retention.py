@@ -26,7 +26,13 @@ def execute_iam_retention(
     audit_cutoff = current - timedelta(days=audit_email_days)
     session_cutoff = current - timedelta(days=session_days)
 
-    deleted_contacts, _ = ContactMessage.objects.filter(created_at__lt=contact_cutoff).delete()
+    if settings.CONTACT_MODE == "auth":
+        deleted_contacts, _ = ContactMessage.objects.filter(created_at__lt=contact_cutoff).delete()
+    elif settings.CONTACT_MODE == "product":
+        from apps.contact.product import remote
+        deleted_contacts = remote("retain", before=contact_cutoff.isoformat())["deleted"]
+    else:
+        deleted_contacts = 0
 
     redacted_audit_emails = 0
     for log in AuditLog.objects.filter(event=AuditLog.Event.LOGIN_FAILED, created_at__lt=audit_cutoff):

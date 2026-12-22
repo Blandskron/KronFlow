@@ -11,7 +11,7 @@ Landing pública de **KronFlow — Intelligent CRM** (*Smart conversations. Seam
 - Enlaces dinámicos hacia `${appUrl}/login` y `${appUrl}/registrarse`.
 - Tema según el sistema operativo (`public/theme-init.js`, antes de Angular) y selector claro/oscuro persistido en `localStorage['theme']` con sincronización de `<meta name="theme-color">`.
 - Modal nativo `<dialog>` accesible (`Escape` y gestión de foco) para términos de uso.
-- Formulario de contacto reactivo accesible (`aria-invalid`, `aria-describedby`, `role="status"`/`role="alert"`) integrado a Django IAM mediante cookie/token CSRF (`POST /api/v1/contact/messages/` con `X-CSRFToken`).
+- Formulario de contacto reactivo accesible (`aria-invalid`, `aria-describedby`, `role="status"`/`role="alert"`). La fachada mantiene cookie y token CSRF (`POST /api/v1/contact/messages/` con `X-CSRFToken`). En el piloto, un reintento sin editar el formulario conserva `submission_id` en memoria hasta recibir confirmación. Recargar la página inicia otro envío.
 
 ## Desarrollo local
 
@@ -41,7 +41,7 @@ Nginx endurecido sirve la SPA en `http://localhost:8080` con fallback SPA, cabec
 | Build arg | Default Docker | Uso |
 | --- | --- | --- |
 | `APP_PUBLIC_URL` | `http://localhost:8081` | Base URL para `/login` y `/registrarse` |
-| `CONTACT_API_BASE_URL` | `http://localhost:8000` | Origen Django IAM para CSRF y contacto |
+| `CONTACT_API_BASE_URL` | `/product` en Compose raíz, `http://localhost:8000` en desarrollo individual | Base de CSRF y contacto. Nginx de Compose reenvía solo las dos rutas públicas a la fachada. La ruta administrativa DSAR se mantiene fuera de este proxy. |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón flotante de WhatsApp (oculto si está vacío) |
 | `LANDING_PUBLIC_URL` | `http://localhost:8080` | URL pública para canonical, Open Graph, `robots.txt`, `sitemap.xml` y `llms.txt` (sustituida en build) |
 

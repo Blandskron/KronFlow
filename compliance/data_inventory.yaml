@@ -468,6 +468,62 @@ services:
             erase_action: retain_proof
         non_pii_columns: [id, auth_tenant_id, schema_name, event_type, created_at]
 
+      landing_messages:
+        owner_role: controller
+        contains_pii: true
+        retention_policy: "180d"
+        pii_columns:
+          name:
+            category: identifier
+            sensitivity: medium
+            legal_basis: consent
+            retention: 180d
+            export_action: include
+            erase_action: delete
+          email:
+            category: contact
+            sensitivity: medium
+            legal_basis: consent
+            retention: 180d
+            export_action: include
+            erase_action: delete
+          company:
+            category: identifier
+            sensitivity: low
+            legal_basis: consent
+            retention: 180d
+            export_action: include
+            erase_action: delete
+          phone:
+            category: contact
+            sensitivity: medium
+            legal_basis: consent
+            retention: 180d
+            export_action: include
+            erase_action: delete
+          message:
+            category: communication
+            sensitivity: medium
+            legal_basis: consent
+            retention: 180d
+            export_action: include
+            erase_action: delete
+          ip_address:
+            category: device_network
+            sensitivity: medium
+            legal_basis: legitimate_interest
+            retention: 180d
+            export_action: exclude_security
+            erase_action: delete
+          user_agent:
+            category: device_network
+            sensitivity: low
+            legal_basis: legitimate_interest
+            retention: 180d
+            export_action: exclude_security
+            erase_action: delete
+        non_pii_columns: [id, accept_terms, privacy_notice_version, status, created_at, submission, delivery, available_at]
+
       tenant_lifecycle_jobs:
         owner_role: processor
         contains_pii: false

@@ -47,7 +47,7 @@ Services never share internal ORM models, SQL queries or domain repositories; ev
 2. **Three strict authentication boundaries:**
    - **Dashboard Angular (`frontend/app`) → `auth` / `operational` / `agent`:** `Authorization: Bearer <JWT RS256>` issued by IAM with `tenant_id`, `roles`, `permissions` and `subscription` claims. Refresh tokens are rejected for API resource access.
    - **Channel adapters (`baileys` / external WhatsApp) → `operational` ingest:** Rotatable `X-Tenant-Code` + `X-Ingest-Key` (never end-user JWTs).
-   - **Service-to-service internal routes (`/internal/*`):** Shared `X-Internal-Token` (`auth` → `operational` runtime provisioning; `agent` → `operational` context persistence); never exposed to public clients.
+   - **Service-to-service internal routes (`/internal/*`):** One `X-Internal-Token` per pair of services (`auth` → `operational` runtime provisioning; `agent` → `operational` context persistence); never exposed to public clients.
 3. **Standard response & error semantics:** Responses follow standard JSON envelopes (`success`, `data`, optional `meta`/`links` and stable pagination), `snake_case` backend payloads, ISO 8601 UTC timestamps and domain-prefixed error codes (`AUTH_*`, `OPERATIONAL_*`, `AI_*`, `TENANT_*`, `WHATSAPP_*`, `PLATFORM_*`).
 4. **AI metadata & versioned events:** Conversational AI responses expose model confidence, retrieval `sources`, prepared typed `actions` and `requires_human` handoff state for HITL approval (`at-most-once` execution). Domain events and webhook envelopes carry `event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `tenant_id` and `correlation_id`.
 5. **Backward-compatible cryptographic defaults:** Existing JWT issuer (`JWT_ISSUER=kronflow-auth`), audience (`JWT_AUDIENCE=kronflow`), encryption salt (`SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`), `/run/kronflow` container secret mounts and browser storage keys remain preserved to protect existing deployments and session continuity. Values from before the *Flowkron* → *KronFlow* rename (issuer `flowkron-auth-service`, audience `flowkron`, the `flowkron:jwt_revoked:` Redis prefix, `X-Flowkron-*` headers and `flowkron.*` storage keys) are accepted during a bounded transition window but never emitted; `backend/auth/apps/shared/legacy.py` records the removal plan.
@@ -86,7 +86,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | H2 | Una sola red para todos menos KronIAM | `kronflow-network` | Un compromiso de Mail o Baileys alcanza la base y Redis | A-07 |
 | H3 | Auth y Operational entraban a PostgreSQL con el mismo usuario, que era el superusuario creado por la imagen. **Resuelto** | [database_roles.sql](deploy/bootstrap/database_roles.sql) | La propiedad de los datos era una convención, no un permiso | A-03 |
 | H4 | Redis no tenía contraseña y todos los servicios compartían acceso. **Resuelto** | [initialize.py](deploy/bootstrap/initialize.py) | Cualquier servicio podía borrar marcas de revocación o sesiones | A-04 |
-| H5 | Un `X-Internal-Token` común para Auth, Operational y Agent, y un token de Baileys conocido por cuatro servicios. Con él, Baileys elige el tenant en una cabecera | [initialize.py](deploy/bootstrap/initialize.py), [tenant_resolver.py](backend/operational/app/core/tenant_resolver.py) | No se sabe quién llama ni se puede limitar a cada uno | F7-02 |
+| H5 | Un `X-Internal-Token` era común para Auth, Operational y Agent, y cuatro servicios conocían el de Baileys. **Resuelto**. Baileys sigue eligiendo el tenant en una cabecera, ahora con una credencial solo suya | [initialize.py](deploy/bootstrap/initialize.py), [tenant_resolver.py](backend/operational/app/core/tenant_resolver.py) | No se sabía quién llamaba ni se podía limitar a cada uno | F7-02 |
 | H6 | Operational cuenta la ingesta por IP de conexión y en memoria: 600 por minuto y origen, 3.000 en total | [admission.py](backend/operational/app/core/admission.py) | **Tras un proxy, todos los clientes parecerían uno.** Hay que resolverlo antes de mover tráfico | A-06 |
 | H7 | Tokens en `localStorage` y CSP con `connect-src https:` | [token-storage.ts](frontend/app/src/app/core/utils/token-storage.ts), [nginx.conf](frontend/app/nginx.conf) | Un XSS podría robar la sesión y enviarla fuera | F3-03, A-13 |
 | H8 | Auth mezcla identidad, administración comercial, contacto, privacidad y control de WhatsApp | [Inventario](#inventario-y-destino) | No se puede retirar de una vez | F5 |
@@ -399,8 +399,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 1. Cimientos seguros
 
 - **Objetivo y alcance:** Reducir lo que un fallo puede alcanzar y poder medir, sin cambiar el comportamiento del producto.
-- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha), A-04 (hecha) · F7-02 M · F1-02 B · F1-03 B · F2-03 M
-- **Orden:** F7-02. F1-02, F1-03 y F2-03 en paralelo.
+- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha), A-04 (hecha), F7-02 (hecha) · F1-02 B · F1-03 B · F2-03 M
+- **Orden:** F1-02, F1-03 y F2-03, en paralelo.
 - **Prioridad:** P0
 - **Riesgos:** Perder el acceso a la base al cambiar de rol, o cortar un servicio al rotar. Se ensaya sobre una copia y con doble credencial.
 - **Validación funcional:** El CRM, WhatsApp simulado, campañas y correo dan el mismo resultado que antes.
@@ -577,7 +577,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 - **Diseño:** Un usuario por servicio, limitado por prefijo y por comando. Operational y Agent solo leen las revocaciones. Los prefijos no cambian, así que no hay datos que migrar. [Claves, caducidades y operación](deploy/README.md#usuarios-de-redis).
 - **Riesgos y mitigación:** El `.env.example` anterior traía una dirección sin contraseña que habría dejado fuera a quien lo copió: `init` la ignora.
 - **Aceptación:** Cumplida. Un servicio no puede leer ni borrar claves de otro, y sin credencial no hay acceso.
-- **Pruebas:** El smoke evalúa la matriz de usuario, prefijo y comando en cada ejecución de la CI. [test_redis_credentials.py](backend/operational/tests/test_redis_credentials.py) cubre las direcciones antiguas y externas. En Compose, con datos sintéticos, una sesión cerrada siguió cerrada en los tres servicios tras actualizar, agotar la memoria, cortar Redis de golpe y volver a la versión anterior.
+- **Pruebas:** El smoke evalúa la matriz de usuario, prefijo y comando en cada ejecución de la CI. [test_bootstrap_credentials.py](backend/operational/tests/test_bootstrap_credentials.py) cubre las direcciones antiguas y externas. En Compose, con datos sintéticos, una sesión cerrada siguió cerrada en los tres servicios tras actualizar, agotar la memoria, cortar Redis de golpe y volver a la versión anterior.
 - **Reversión:** Desplegar la versión anterior, con los mismos datos.
 - **Límites:**
   - Un corte brusco puede perder el último minuto de cambios.
@@ -1196,14 +1196,20 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F7-02 · Comunicación entre servicios y canales
 
-- **Prioridad y estado:** P0 · `Lista`
-- **Objetivo y alcance:** Conservar `X-Internal-Token` y la ingesta fuera de KronIAM (D8). Sustituir la credencial interna compartida por una por par de servicios e identificar a quien llama en registros. El par de Auth se limita a sus rutas y se retira en F9-03.
+- **Prioridad y estado:** P0 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Conservar `X-Internal-Token` y la ingesta fuera de KronIAM (D8), con una credencial por pareja de servicios y quien llama identificado en los registros. La de Auth abre solo sus rutas y se retira en F9-03.
 - **Dependencias:** Ninguna.
-- **Componentes:** `/internal/*`, `initialize.py`, `kronflow-*-config`, Baileys, Meta, Twilio, Shopify, Mercado Pago.
-- **Riesgos y mitigación:** Cortar canales al rotar: admitir la anterior y la nueva durante la ventana. No publicar rutas internas.
-- **Aceptación:** La credencial de un par no sirve en otro. WhatsApp, webhooks, worker y campañas pasan con KronIAM apagado. Cada llamada registra su origen.
-- **Pruebas:** Matriz origen por destino, rotación en marcha y firmas de webhook inválidas.
-- **Reversión:** Restaurar la credencial anterior de ese par.
+- **Componentes:** [initialize.py](deploy/bootstrap/initialize.py), `internal_caller` en [security.py](backend/operational/app/core/security.py), las rutas internas de Agent y [http.ts](backend/baileys/src/http.ts) de Baileys.
+- **Diseño:** Siete parejas y una credencial de operador por servicio. [Quién llama a quién y cómo rotar](deploy/README.md#credenciales-entre-servicios). Las firmas de Meta, Twilio, Shopify y Mercado Pago y las claves de ingesta no cambian.
+- **Riesgos y mitigación:** Cortar WhatsApp al rotar: el receptor admite la credencial nueva y la anterior hasta que se retira.
+- **Aceptación:** Cumplida. La credencial de una pareja no sirve en otra, y cada llamada interna registra su origen en `caller`. Con KronIAM apagado, un mensaje sintético de WhatsApp obtuvo respuesta a través de Operational y Agent. Webhooks, worker y campañas no dependen de KronIAM y pasan en sus pruebas, que no lo arrancan.
+- **Pruebas:** Todas las rutas internas de Operational contra cada credencial en [test_internal_callers.py](backend/operational/tests/test_internal_callers.py), y equivalentes en Agent y Baileys. [test_bootstrap_credentials.py](backend/operational/tests/test_bootstrap_credentials.py) cubre la actualización, la vuelta atrás y la rotación. El smoke repite la matriz entre contenedores en cada ejecución de la CI. En Compose se rotó la pareja de WhatsApp en marcha: Operational aceptó a Baileys en cada paso.
+- **Reversión:** Desplegar la versión anterior, que vuelve a compartir las credenciales. Ensayada, y también la actualización posterior.
+- **Límites:**
+  - El worker y la API de Operational comparten credenciales y figuran como `operational`.
+  - Auth y el worker usan la misma clave de Mail hasta que el operador cree un segundo cliente.
+  - Quien tenga la credencial de Baileys puede elegir el tenant.
+  - El tráfico va sin cifrar dentro de la red de Compose (A-07).
 
 ##### F7-03 · Agentes, MCP e integraciones con KronIAM
 

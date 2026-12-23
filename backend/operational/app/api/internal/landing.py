@@ -13,11 +13,11 @@ from sqlalchemy import delete, func, select, text
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import require_internal_token
+from app.core.security import internal_caller
 from app.public_models.landing_message import LandingMessage as Message
 
 router = APIRouter(
-    prefix="/internal/landing", dependencies=[Depends(require_internal_token)]
+    prefix="/internal/landing", dependencies=[Depends(internal_caller("auth"))]
 )
 EXPORT = (
     "id",

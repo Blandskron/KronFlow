@@ -1,6 +1,7 @@
 import hashlib
 import os
 import secrets
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote, urlsplit
@@ -90,12 +91,53 @@ def initialize_redis(root: Path):
     write(root / "mail/redis_url", url("mail", 1))
 
 
+# (who calls, who answers): the file the caller sends, the file the receiver accepts and the
+# operator's variable. The first two keep the files and values that used to be shared.
+PAIRS = {
+    ("auth", "operational"): ("iam/operational_internal_token", "operational/internal_token", "OPERATIONAL_INTERNAL_TOKEN"),
+    ("baileys", "operational"): ("channel/internal_token", "operational/baileys_internal_token", "BAILEYS_INTERNAL_TOKEN"),
+    ("agent", "operational"): ("agent/internal_token", "operational/agent_caller_token", ""),
+    ("operational", "agent"): ("operational/agent_service_token", "agent/operational_caller_token", ""),
+    ("baileys", "agent"): ("channel/agent_service_token", "agent/baileys_internal_token", ""),
+    ("auth", "baileys"): ("iam/baileys_internal_token", "channel/auth_caller_token", ""),
+    ("operational", "baileys"): ("operational/baileys_service_token", "channel/operational_caller_token", ""),
+}
+
+
+def initialize_pairs(root: Path):
+    used = set()
+    for sent, accepted, variable in PAIRS.values():
+        sent, accepted = root / sent, root / accepted
+        if not variable and sent.is_file() and sent.read_text(encoding="utf-8") in used:
+            sent.unlink()  # Shared by the version before the pairs, or by a rollback to it.
+        value = credential(sent, variable)
+        # After a rotation the previous one is still accepted, until it is retired.
+        previous = accepted.read_text(encoding="utf-8").split() if accepted.is_file() else []
+        write(accepted, "\n".join([value, *(old for old in previous if old != value and old not in used)]))
+        used.add(value)
+    # Metrics and maintenance routes. Each service has its own; no other service receives it.
+    for service in ("operational", "agent", "channel"):
+        credential(root / service / "operator_token")
+
+
+def change_pair(action: str, caller: str, receiver: str, root: Path = Path("/bootstrap")):
+    if action not in ("rotate", "retire") or (caller, receiver) not in PAIRS:
+        raise SystemExit(f"Usage: rotate|retire caller receiver. Pairs: {', '.join(' '.join(pair) for pair in PAIRS)}")
+    sent, accepted, variable = PAIRS[caller, receiver]
+    if action == "retire":
+        write(root / accepted, (root / sent).read_text(encoding="utf-8"))
+    elif variable and os.environ.get(variable):
+        raise SystemExit(f"{variable} sets this credential: change it there")
+    else:
+        (root / sent).unlink(missing_ok=True)
+        initialize_pairs(root)
+    print(f"{action} {caller} {receiver}: done")
+
+
 def initialize(root: Path = Path("/bootstrap")):
     postgres = root / "postgres"
     iam = root / "iam"
     operational = root / "operational"
-    agent = root / "agent"
-    channel = root / "channel"
     initialize_redis(root)
 
     legacy_volume = (postgres / "password").is_file() and not (postgres / "user").is_file()
@@ -118,13 +160,11 @@ def initialize(root: Path = Path("/bootstrap")):
     credential(iam / "django_secret_key", "DJANGO_SECRET_KEY")
     credential(iam / "signing_key_encryption_key", "SIGNING_KEY_ENCRYPTION_KEY")
     credential(iam / "bootstrap_admin_password")
-    token = credential(iam / "operational_internal_token", "OPERATIONAL_INTERNAL_TOKEN")
-    write(operational / "internal_token", token)
-    write(agent / "internal_token", token)
-    baileys_token = credential(channel / "internal_token", "BAILEYS_INTERNAL_TOKEN")
-    for service in (iam, operational, agent):
-        write(service / "baileys_internal_token", baileys_token)
+    initialize_pairs(root)
 
 
 if __name__ == "__main__":
-    initialize()
+    if len(sys.argv) == 4:
+        change_pair(*sys.argv[1:])
+    else:
+        initialize()

@@ -4,6 +4,10 @@ services:
       context: ../../backend/baileys
     environment:
       BAILEYS_INTERNAL_TOKEN_FILE: /run/kronflow/internal_token
+      AGENT_SERVICE_TOKEN_FILE: /run/kronflow/agent_service_token
+      AUTH_CALLER_TOKEN_FILE: /run/kronflow/auth_caller_token
+      OPERATIONAL_CALLER_TOKEN_FILE: /run/kronflow/operational_caller_token
+      OPERATOR_TOKEN_FILE: /run/kronflow/operator_token
       BAILEYS_INGEST_TENANT_CODE: ${BAILEYS_INGEST_TENANT_CODE:-}
       BAILEYS_INGEST_KEY: ${BAILEYS_INGEST_KEY:-}
       AGENT_CORE_URL: http://agent:8002

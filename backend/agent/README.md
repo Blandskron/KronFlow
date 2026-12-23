@@ -49,8 +49,10 @@ En el monorepo se levanta con `docker compose up --build --wait` desde la raíz 
 | `PERSISTENCE_MODE` | `operational` | `local` solo para pruebas aisladas con SQLite/PostgreSQL propio |
 | `ALLOW_LOCAL_DB_BOOTSTRAP` | `false` | Crea las tablas del blueprint local (solo pruebas) |
 | `OPERATIONAL_SERVICE_URL` | `http://operational:8001` | API interna de Operational (cliente con *pool* de conexiones, timeout 15 s, conexión 3 s) |
-| `INTERNAL_TOKEN` | — | Token compartido con Operational (en Compose, archivo en `KRONFLOW_SETTINGS_DIR`) |
-| `BAILEYS_INTERNAL_TOKEN` | — | Valida `X-Baileys-Token` del conector WhatsApp |
+| `INTERNAL_TOKEN` | — | [Credencial](../../deploy/README.md#credenciales-entre-servicios) que Agent envía a Operational, donde se llama `AGENT_CALLER_TOKEN`. En Compose, esta y las siguientes son archivos en `KRONFLOW_SETTINGS_DIR` |
+| `OPERATIONAL_CALLER_TOKEN` | — | Credencial que recibe de Operational para los turnos del webchat |
+| `BAILEYS_INTERNAL_TOKEN` | — | Credencial que recibe de Baileys en `X-Baileys-Token` |
+| `OPERATOR_TOKEN` | — | Credencial del operador para `/internal/metrics` |
 | `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | — | Clave pública RS256 de `auth` |
 | `JWT_AUDIENCE` / `JWT_ISSUER` | `kronflow` / `kronflow-auth` | Más `JWT_LEGACY_*` aceptados durante la transición |
 | `EXTERNAL_IDENTITY_*` | desactivado | Piloto KronIAM con audiencia propia y contexto resuelto por Operational. [Laboratorio](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22) |

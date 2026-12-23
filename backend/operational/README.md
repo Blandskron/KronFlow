@@ -89,7 +89,7 @@ docker compose logs --no-log-prefix | grep <correlation_id>
 
 El worker actualiza `/tmp/kronflow-worker.heartbeat` antes de cada trabajo y la tabla `worker_heartbeats` cada 5 s. Sin latido durante 40 s, Compose lo marca `unhealthy`, pero no lo reinicia.
 
-`GET /internal/metrics` (con `X-Internal-Token`, formato Prometheus) devuelve:
+`GET /internal/metrics` (con el `operator_token` en `X-Internal-Token`, formato Prometheus) devuelve:
 
 | Métrica | Qué indica |
 | --- | --- |
@@ -108,7 +108,8 @@ En Compose el servicio se llama `operational` (alias de red `kronflow-operationa
 | Variable | Proposito |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL compartido con la capa IAM. En Compose usa un [rol propio](../../deploy/README.md#roles-de-postgresql), sin acceso a `auth_` |
-| `INTERNAL_TOKEN` | Credencial de endpoints `/internal/*` |
+| `INTERNAL_TOKEN`, `AGENT_CALLER_TOKEN`, `BAILEYS_INTERNAL_TOKEN`, `OPERATOR_TOKEN` | [Credenciales que recibe](../../deploy/README.md#credenciales-entre-servicios) de Auth, Agent, Baileys y el operador. Cada una abre solo sus rutas |
+| `AGENT_SERVICE_TOKEN`, `BAILEYS_SERVICE_TOKEN` | Credenciales que envía a Agent y a Baileys. Sin la primera, el webchat usa la respuesta fija |
 | `METRICS_ENABLED` | `false` desactiva `/internal/metrics` (por defecto `true`) |
 | `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | Clave publica de los JWT humanos de auth |
 | `CORS_ALLOWED_ORIGINS` | Origenes web permitidos |

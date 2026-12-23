@@ -10,6 +10,9 @@ import { createHttpServer } from "../dist/http.js";
 import { IdempotencyCache, IdempotencyConflictError } from "../dist/idempotency.js";
 import { PipelineHttpError, tenantIngest } from "../dist/ingest.js";
 
+// The same credential for every caller: who may call what has its own test.
+const callers = token => ({ auth: token, operational: token, operator: token });
+
 const token = "t".repeat(40);
 const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 const idle = { start: async () => {}, snapshot: () => ({ status: "disconnected" }) };
@@ -38,7 +41,7 @@ test("a retried human reply with the same idempotency key is sent once", async (
     await gate;
     return { provider_message_id: `wa-${sends.length}` };
   });
-  const base = await listen(t, createHttpServer(idle, token, () => session));
+  const base = await listen(t, createHttpServer(idle, callers(token), () => session));
   const url = `${base}/internal/baileys/tenants/7/messages`;
   const body = { phone: "+56 9 1111 2222", text: "Hola", idempotency_key: "outbox:41" };
 
@@ -85,7 +88,7 @@ test("an idempotent reply may be retried only when the first attempt definitely 
     if (mode === "unknown") throw new Error("provider acknowledgement timed out");
     return { provider_message_id: "wa-ok" };
   });
-  const base = await listen(t, createHttpServer(idle, token, () => session));
+  const base = await listen(t, createHttpServer(idle, callers(token), () => session));
   const url = `${base}/internal/baileys/tenants/7/messages`;
 
   const notSent = await post(url, { phone: "56911112222", text: "Hola", idempotency_key: "k1" });
@@ -109,7 +112,7 @@ test("an idempotent reply may be retried only when the first attempt definitely 
 
 test("human reply payloads are validated before any session is touched", async (t) => {
   let resolved = 0;
-  const base = await listen(t, createHttpServer(idle, token, () => {
+  const base = await listen(t, createHttpServer(idle, callers(token), () => {
     resolved++;
     return replySession(async () => ({ provider_message_id: "wa" }));
   }));
@@ -139,7 +142,7 @@ test("human reply payloads are validated before any session is touched", async (
 test("read-only calls never allocate a tenant session", async (t) => {
   const calls = [];
   const created = new Map();
-  const base = await listen(t, createHttpServer(idle, token, (id, create) => {
+  const base = await listen(t, createHttpServer(idle, callers(token), (id, create) => {
     calls.push([id, create]);
     if (!create) return created.get(id);
     const session = { ...idle, stop: async () => {}, snapshot: () => ({ status: "connecting" }) };
@@ -162,7 +165,7 @@ test("read-only calls never allocate a tenant session", async (t) => {
 });
 
 test("routing ignores query strings, answers 405 with Allow and propagates a safe request id", async (t) => {
-  const base = await listen(t, createHttpServer(idle, token, () => replySession(async () => ({}))));
+  const base = await listen(t, createHttpServer(idle, callers(token), () => replySession(async () => ({}))));
   const health = await fetch(`${base}/health?probe=1`, { headers: { "X-Request-ID": "probe-1" } });
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { status: "ok", service: "kronflow-baileys" });
@@ -221,7 +224,7 @@ test("pipeline failures carry the downstream status and every hop sends a reques
     res.end("{}");
   });
   const base = await listen(t, operational);
-  const ingest = tenantIngest("15", token, base, base);
+  const ingest = tenantIngest("15", { operational: token, agent: token }, base, base);
   const message = {
     external_message_id: "baileys:12025550138:A1", provider_message_id: "A1", external_thread_id: "12025550138",
     phone: "12025550138", direction: "inbound", body: "Hola", channel: "whatsapp", sent_at: new Date().toISOString()

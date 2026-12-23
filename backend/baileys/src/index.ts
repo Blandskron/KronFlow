@@ -8,8 +8,19 @@ import { errorFields, logger } from "./logger.js";
 
 process.umask(0o077);
 const directory = process.env.BAILEYS_SESSIONS_DIR || "./sessions";
-const tokenFile = process.env.BAILEYS_INTERNAL_TOKEN_FILE;
-const token = process.env.BAILEYS_INTERNAL_TOKEN || (tokenFile ? readFileSync(tokenFile, "utf8").trim() : "");
+/** Value of NAME or content of the file in NAME_FILE. */
+function secret(name: string) {
+  const file = process.env[`${name}_FILE`];
+  const value = (process.env[name] || (file ? readFileSync(file, "utf8") : "")).trim();
+  if (!value) throw new Error(`Set ${name} or ${name}_FILE`);
+  return value;
+}
+
+// One credential per pair of services: two sent and three received.
+const tokens = { operational: secret("BAILEYS_INTERNAL_TOKEN"), agent: secret("AGENT_SERVICE_TOKEN") };
+const callers = {
+  auth: secret("AUTH_CALLER_TOKEN"), operational: secret("OPERATIONAL_CALLER_TOKEN"), operator: secret("OPERATOR_TOKEN")
+};
 const operational = process.env.OPERATIONAL_SERVICE_URL || "http://operational:8001";
 const agent = process.env.AGENT_CORE_URL || "http://agent:8002";
 const port = Number(process.env.PORT || 3001);
@@ -25,7 +36,7 @@ function tenantSession(id: string) {
   let session = sessions.get(id);
   if (!session) {
     session = new WhatsAppConnection(
-      join(directory, `tenant-${id}`), tenantIngest(id, token, operational, agent), undefined, () => canConnect(id), true, id
+      join(directory, `tenant-${id}`), tenantIngest(id, tokens, operational, agent), undefined, () => canConnect(id), true, id
     );
     sessions.set(id, session);
   }
@@ -34,7 +45,7 @@ function tenantSession(id: string) {
 
 async function canConnect(id: string) {
   const response = await fetch(new URL("/api/v1/ingest/whatsapp/runtime-ready", operational), {
-    headers: { "X-KronFlow-Tenant": id, "X-Baileys-Token": token },
+    headers: { "X-KronFlow-Tenant": id, "X-Baileys-Token": tokens.operational },
     redirect: "error",
     signal: AbortSignal.timeout(5000)
   });
@@ -52,7 +63,7 @@ async function canConnect(id: string) {
 // Read-only calls (GET session, human replies) never allocate state for a tenant that is not linked here.
 const metricsEnabled = (process.env.METRICS_ENABLED || "true").toLowerCase() !== "false";
 const server = createHttpServer(
-  legacy, token, (id, create) => create ? tenantSession(id) : sessions.get(id),
+  legacy, callers, (id, create) => create ? tenantSession(id) : sessions.get(id),
   metricsEnabled ? () => [...sessions.values()].map(session => session.snapshot().status) : undefined
 );
 // Bounded request lifetimes: internal callers time out at 12–15 s, so idle sockets must not pile up.

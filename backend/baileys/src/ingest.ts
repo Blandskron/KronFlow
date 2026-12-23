@@ -87,11 +87,11 @@ export type InboundHandler = ((
 
 export function tenantIngest(
   tenant: string,
-  token: string,
+  tokens: { operational: string; agent: string },
   operational: string,
   agent: string
 ): InboundHandler {
-  const headers = { "X-KronFlow-Tenant": tenant, "X-Baileys-Token": token, "Content-Type": "application/json" };
+  const headers = { "X-KronFlow-Tenant": tenant, "Content-Type": "application/json" };
   const base = new URL("/api/v1/ingest/whatsapp/", operational);
   const agentUrl = new URL(`/api/v1/agent/internal/whatsapp/${tenant}`, agent);
   const prompted = new Map<string, number>();
@@ -104,7 +104,8 @@ export function tenantIngest(
     const result = await fetch(url, {
       method: payload ? "POST" : "GET",
       // One request id per hop; the correlation id is the whole operation's.
-      headers: { ...headers, "X-Request-ID": randomUUID(), "X-Correlation-ID": correlation },
+      headers: { ...headers, "X-Baileys-Token": url.href === agentUrl.href ? tokens.agent : tokens.operational,
+        "X-Request-ID": randomUUID(), "X-Correlation-ID": correlation },
       body: payload ? JSON.stringify(payload) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(requestTimeout)

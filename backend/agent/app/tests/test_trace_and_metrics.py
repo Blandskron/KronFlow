@@ -20,7 +20,8 @@ PHONE = "56912345678"
 
 @pytest.fixture
 def internal(monkeypatch):
-    monkeypatch.setenv("INTERNAL_TOKEN", INTERNAL)
+    monkeypatch.setenv("INTERNAL_TOKEN", "synthetic-to-operational")
+    monkeypatch.setenv("OPERATOR_TOKEN", INTERNAL)
     monkeypatch.setenv("BAILEYS_INTERNAL_TOKEN", "synthetic-bridge")
     monkeypatch.setenv("PERSISTENCE_MODE", "operational")
     monkeypatch.setenv("OPERATIONAL_SERVICE_URL", "http://operational.test")

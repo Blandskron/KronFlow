@@ -5,10 +5,10 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.http_metrics import http_metrics
-from app.core.security import require_internal_token
+from app.core.security import internal_caller
 from app.services.metrics_service import render_background_metrics
 
-router = APIRouter(prefix="/internal/metrics", tags=["Internal Metrics"], dependencies=[Depends(require_internal_token)])
+router = APIRouter(prefix="/internal/metrics", tags=["Internal Metrics"], dependencies=[Depends(internal_caller("operator"))])
 
 
 @router.get("", response_class=PlainTextResponse)

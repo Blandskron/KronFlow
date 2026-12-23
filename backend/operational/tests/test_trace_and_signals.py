@@ -141,7 +141,7 @@ class OutboundTraceTests(unittest.TestCase):
     def test_webchat_sends_the_visitors_ids_to_the_agent(self):
         reply = {"success": True, "data": {"reply": {"type": "text", "content": "Hola"}}}
         with fake_service(reply) as (url, seen), trace_scope(request_id="r-9", correlation_id="c-9"), \
-                patch.object(webchat_service, "get_settings", lambda: Settings(_env_file=None, agent_core_url=url, internal_token=INTERNAL)):
+                patch.object(webchat_service, "get_settings", lambda: Settings(_env_file=None, agent_core_url=url, agent_service_token=INTERNAL)):
             answer = webchat_service._default_reply(
                 SimpleNamespace(agent_id=4), SimpleNamespace(auth_tenant_id=7),
                 SimpleNamespace(conversation_id=41, client_id=12, visitor_name=None), "Hola",
@@ -169,7 +169,7 @@ class TraceAndSignalsTests(PostgresCase):
 
         app.dependency_overrides[get_db] = database
         self.addCleanup(app.dependency_overrides.clear)
-        environment = patch.dict(os.environ, {"BAILEYS_INTERNAL_TOKEN": BRIDGE, "INTERNAL_TOKEN": INTERNAL})
+        environment = patch.dict(os.environ, {"BAILEYS_INTERNAL_TOKEN": BRIDGE, "OPERATOR_TOKEN": INTERNAL})
         environment.start()
         self.addCleanup(get_settings.cache_clear)
         self.addCleanup(environment.stop)
@@ -263,7 +263,7 @@ class TraceAndSignalsTests(PostgresCase):
         with fake_service({"status": "sent", "provider_message_id": "wa-1", "message_id": "m-1"}) as (url, seen), \
                 captured_lines() as lines:
             settings = Settings(
-                _env_file=None, baileys_service_url=url, baileys_internal_token=BRIDGE,
+                _env_file=None, baileys_service_url=url, baileys_service_token=BRIDGE,
                 mail_gateway_url=url, mail_internal_api_key="synthetic-mail",
             )
             beats = []

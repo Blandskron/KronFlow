@@ -19,7 +19,7 @@ import traceback
 SAFE_TRACE_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 # Digits alone may be a phone number; ids are generated as UUIDs, so nothing is lost.
 PHONE_LIKE_ID = re.compile(r"\d{7,15}")
-FIELDS = ("request_id", "correlation_id", "tenant_id", "method", "route", "status", "duration_ms")
+FIELDS = ("request_id", "correlation_id", "tenant_id", "caller", "method", "route", "status", "duration_ms")
 QUIET_LOGGERS = ("httpx", "httpcore")
 
 request_id_var: ContextVar[str | None] = ContextVar("trace_request_id", default=None)

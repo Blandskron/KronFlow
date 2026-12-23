@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import hmac
 import logging
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,13 @@ REVOCATION_KEY_PREFIX = "kronflow:jwt_revoked:"
 LEGACY_REVOCATION_KEY_PREFIX = "flowkron:jwt_revoked:"
 REVOCATION_KEY_PREFIXES = (REVOCATION_KEY_PREFIX, LEGACY_REVOCATION_KEY_PREFIX)
 _REVOCATION_CLIENTS: dict[str, Any] = {}
+
+
+def require_caller(request: Request, name: str, presented: str, accepted: str) -> None:
+    """`accepted` holds the credential of that caller, or two during a rotation."""
+    if not any(hmac.compare_digest(presented.encode(), token.encode()) for token in accepted.split()):
+        raise HTTPException(status_code=401, detail="Invalid internal credentials")
+    request.state.caller = name
 
 
 def accepted_claim_values(current: str, legacy: list[str]) -> list[str]:

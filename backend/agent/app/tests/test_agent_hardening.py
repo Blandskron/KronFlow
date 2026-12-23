@@ -33,7 +33,8 @@ def _settings(**overrides):
     values = dict(
         _env_file=None,
         persistence_mode="operational",
-        internal_token=INTERNAL,
+        internal_token="synthetic-to-operational",
+        operational_caller_token=INTERNAL,
         baileys_internal_token="synthetic-channel",
         operational_service_url="http://operational.test",
         chat_provider="local",
@@ -92,6 +93,25 @@ def test_internal_channel_route_requires_the_internal_token(operational_mode, mo
     assert client.post("/api/v1/agent/internal/tenants/0/messages", json=_turn(), headers={"X-Internal-Token": INTERNAL}).status_code == 422
     # The internal token never authenticates the public routes.
     assert client.post("/api/v1/agent/messages", json=_turn(), headers={"X-Internal-Token": INTERNAL}).status_code == 401
+
+
+def test_each_internal_route_accepts_only_its_caller(operational_mode, monkeypatch):
+    settings = _settings(operator_token="synthetic-operator", operational_caller_token=f"synthetic-new {INTERNAL}")
+    for module in ("app.main", "app.api.v1.routes.agent"):
+        monkeypatch.setattr(f"{module}.get_settings", lambda: settings)
+    monkeypatch.setattr(operational_context_client, "retrieve_sources", lambda *a, **k: _source())
+    monkeypatch.setattr(agent_runtime, "_record_trace_best_effort", lambda *a, **k: None)
+    client = TestClient(app)
+    tokens = ("synthetic-new", INTERNAL, "synthetic-channel", "synthetic-operator", "synthetic-to-operational", "")
+    routes = (
+        ("POST", "/api/v1/agent/internal/tenants/1/messages", "X-Internal-Token", _turn(), {"synthetic-new", INTERNAL}),
+        ("POST", "/api/v1/agent/internal/whatsapp/1", "X-Baileys-Token", _turn(channel="whatsapp"), {"synthetic-channel"}),
+        ("GET", "/internal/metrics", "X-Internal-Token", None, {"synthetic-operator"}),
+    )
+    for method, url, header, payload, accepted in routes:
+        for token in tokens:
+            response = client.request(method, url, json=payload, headers={header: token})
+            assert response.status_code == (200 if token in accepted else 401), (url, token, response.text)
 
 
 def test_internal_channel_route_rejects_inactive_workspaces(operational_mode, monkeypatch):

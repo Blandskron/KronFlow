@@ -10,7 +10,7 @@ from sqlalchemy import delete, select, text, update
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import require_internal_token
+from app.core.security import internal_caller
 from app.public_models.product_privacy import (
     ProductProfile as Profile,
     ProductErasure as Erasure,
@@ -18,7 +18,7 @@ from app.public_models.product_privacy import (
 )
 
 router = APIRouter(
-    prefix="/internal/product-privacy", dependencies=[Depends(require_internal_token)]
+    prefix="/internal/product-privacy", dependencies=[Depends(internal_caller("auth"))]
 )
 FIELDS = ("display_name", "phone", "timezone", "locale")
 EVENTS = {
@@ -197,7 +197,7 @@ def privacy(
     token = settings.product_privacy_token
     check(
         token
-        and token != settings.internal_token
+        and token not in settings.internal_token.split()
         and secrets.compare_digest(token.encode(), x_privacy_token.encode()),
         403,
     )

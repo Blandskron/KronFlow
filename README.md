@@ -125,11 +125,12 @@ El servicio incluido [KronFlow Mail Service](backend/mail/README.md) envía medi
 EMAIL_BACKEND=apps.shared.email_backend.EmailGatewayBackend
 MAIL_GATEWAY_URL=http://mail:8000
 MAIL_INTERNAL_API_KEY=replace-with-a-generated-client-secret
+OPERATIONAL_MAIL_INTERNAL_API_KEY=replace-with-another-generated-client-secret
 MAIL_SENDER_KEY=kronflow
 EMAIL_TIMEOUT=25
 RESEND_API_KEY=
 EMAIL_SENDERS_JSON='{"kronflow":{"from":"KronFlow <no-reply@example.com>"}}'
-INTERNAL_CLIENTS_JSON='{"iam":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["kronflow"]}}'
+INTERNAL_CLIENTS_JSON='{"iam":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["kronflow"]},"operational":{"api_key":"replace-with-another-generated-client-secret","allowed_senders":["kronflow"]}}'
 ```
 
 Consulta `/health` para liveness y `/ready` para verificar configuración completa del proveedor y remitentes. También puede utilizarse un backend SMTP Django explícito o una URL HTTPS externa en `MAIL_GATEWAY_URL`.

@@ -35,7 +35,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 2. **Tres fronteras estrictas de autenticación:**
    - **Browser → APIs:** `Authorization: Bearer <JWT RS256>` (nunca aceptar refresh tokens como access tokens).
    - **Ingesta de canales → Operational:** `X-Tenant-Code` + `X-Ingest-Key` (o firma HMAC-SHA256 verificada por ruta de webhook).
-   - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` compartido; jamás expuesto a clientes públicos ni invocado desde Angular.
+   - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` con [una credencial por pareja de servicios](deploy/README.md#credenciales-entre-servicios); jamás expuesto a clientes públicos ni invocado desde Angular.
 3. **Compatibilidad criptográfica y de sesión:**
    - Preservar defaults `JWT_ISSUER=kronflow-auth`, `JWT_AUDIENCE=kronflow`, `SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`, montajes `/run/kronflow` y claves `localStorage` (`kronflow.access_token`, `kronflow.refresh_token`, `kronflow.tenant_id`, `theme`).
    - Ventana de transición del renombrado *Flowkron* → *KronFlow*: los valores heredados (`flowkron-auth-service`, `flowkron`, prefijo Redis `flowkron:jwt_revoked:`, cabeceras `X-Flowkron-*`, claves `flowkron.*`) se **aceptan pero nunca se emiten** (`JWT_LEGACY_ISSUERS`, `JWT_LEGACY_AUDIENCES`, `SIGNING_KEY_ENCRYPTION_LEGACY_SALTS`). Su retiro está planificado en `backend/auth/apps/shared/legacy.py`.

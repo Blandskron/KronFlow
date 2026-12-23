@@ -105,7 +105,8 @@ El Compose levanta `app`, `postgres` y `redis`. No incluye credenciales funciona
 | `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH` | Par RS256 de Simple JWT |
 | `SIGNING_KEY_ENCRYPTION_KEY` | Protege claves privadas administradas en base de datos |
 | `OPERATIONAL_SERVICE_URL` | Base URL del servicio operacional |
-| `OPERATIONAL_INTERNAL_TOKEN` | Credencial para sus endpoints internos |
+| `OPERATIONAL_INTERNAL_TOKEN` | [Credencial de Auth](../../deploy/README.md#credenciales-entre-servicios) para los endpoints internos de Operational |
+| `BAILEYS_INTERNAL_TOKEN` | Credencial de Auth para la sesión de WhatsApp en Baileys |
 | `APP_PUBLIC_URL` | Base URL usada en enlaces de invitación |
 | `EMAIL_*` / `DEFAULT_FROM_EMAIL` | SMTP y remitente |
 | `TRUSTED_PROXY_COUNT` | Proxies de confianza delante del servicio (default `0`: se ignora `X-Forwarded-For`); fija la IP usada en throttling, bloqueo de login, sesiones y auditoría |

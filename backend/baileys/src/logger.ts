@@ -7,7 +7,7 @@ export const safeTraceId = (value: unknown) =>
 
 // Closed list: anything else passed to the logger is dropped.
 const FIELDS = new Set([
-  "request_id", "correlation_id", "tenant_id", "method", "route", "status", "duration_ms",
+  "request_id", "correlation_id", "tenant_id", "caller", "method", "route", "status", "duration_ms",
   "err_type", "downstream_status", "provider_status", "disconnect_cause", "wa_version", "port", "signal", "failed"
 ]);
 

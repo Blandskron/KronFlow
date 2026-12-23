@@ -113,5 +113,7 @@ class RequestTelemetryMiddleware:
                         extra={
                             "method": method, "route": route, "status": status,
                             "duration_ms": round(seconds * 1000, 1), "tenant_id": _tenant_id(scope),
+                            # The service that called, set once its credential is recognised.
+                            "caller": state.get("caller"),
                         },
                     )

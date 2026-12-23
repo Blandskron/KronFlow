@@ -21,8 +21,12 @@ class Settings(BaseSettings):
     cors_allowed_origins: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:4200", "http://localhost:8080"]
     )
-    baileys_internal_token: str = ""
-    internal_token: str = ""
+    # One credential per pair of services. The ones received may hold two, separated by a space,
+    # while a rotation is in progress.
+    internal_token: str = ""  # Sent to Operational.
+    operational_caller_token: str = ""  # Received from Operational.
+    baileys_internal_token: str = ""  # Received from Baileys.
+    operator_token: str = ""  # Metrics.
     metrics_enabled: bool = True
     jwt_public_key: str = ""
     jwt_public_key_path: str = ""

@@ -75,7 +75,7 @@ def connector(settings, tenant_id, method):
     check(
         base.scheme in {"http", "https"}
         and base.hostname
-        and settings.baileys_internal_token,
+        and settings.baileys_service_token,
         503,
     )
     transport = (
@@ -91,7 +91,7 @@ def connector(settings, tenant_id, method):
         conn.request(
             method,
             path,
-            headers={**trace_headers(), "Authorization": f"Bearer {settings.baileys_internal_token}"},
+            headers={**trace_headers(), "Authorization": f"Bearer {settings.baileys_service_token}"},
         )
         response = conn.getresponse()
         check(response.status == 200, 503)

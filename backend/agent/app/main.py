@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
-import hmac
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
@@ -24,6 +23,7 @@ from app.core.database import check_database, create_tables
 from app.core.http_metrics import RequestTelemetryMiddleware, http_metrics
 from app.core.logging import configure_logging
 from app.core.request_limits import ContextBodyLimitMiddleware
+from app.core.security import require_caller
 from app.infrastructure.operational_context import operational_context_client
 
 
@@ -87,10 +87,8 @@ def ready():
 
 
 @app.get("/internal/metrics", include_in_schema=False)
-def metrics(token: str = Header(default="", alias="X-Internal-Token")):
-    expected = get_settings().internal_token
-    if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="Invalid internal credentials")
+def metrics(request: Request, token: str = Header(default="", alias="X-Internal-Token")):
+    require_caller(request, "operator", token, get_settings().operator_token)
     if not get_settings().metrics_enabled:
         raise HTTPException(status_code=404, detail="Metrics are disabled")
     return PlainTextResponse("\n".join(http_metrics.render()) + "\n")

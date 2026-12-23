@@ -146,7 +146,7 @@ class StdlibOutboxTransport:
         return bool(self.settings.mail_gateway_url.strip() and self.settings.mail_internal_api_key.strip())
 
     def can_send_whatsapp(self) -> bool:
-        return bool(self.settings.baileys_service_url.strip() and self.settings.baileys_internal_token.strip())
+        return bool(self.settings.baileys_service_url.strip() and self.settings.baileys_service_token.strip())
 
     def _post_json(self, url: str, payload: dict, headers: dict[str, str], *, external: bool = False) -> TransportResult:
         send = request_external if external else request_internal
@@ -207,7 +207,7 @@ class StdlibOutboxTransport:
         res = self._post_json(
             url,
             {"phone": phone, "text": text, "idempotency_key": idempotency_key},
-            {"Authorization": f"Bearer {self.settings.baileys_internal_token.strip()}"},
+            {"Authorization": f"Bearer {self.settings.baileys_service_token.strip()}"},
         )
         if res.status_code == 409 and isinstance(res.body, dict) and res.body.get("sent") is False:
             return TransportResult(

@@ -375,14 +375,14 @@ def _default_reply(
     body: str,
 ) -> str:
     agent_url = get_settings().agent_core_url.strip()
-    internal_token = get_settings().internal_token.strip()
-    if agent_url and internal_token:
+    service_token = get_settings().agent_service_token.strip()
+    if agent_url and service_token:
         # Internal route: the agent authenticates Operational by X-Internal-Token, never by user JWT.
         try:
             res = request_internal(
                 "POST",
                 f"{agent_url.rstrip('/')}/api/v1/agent/internal/tenants/{int(tenant.auth_tenant_id)}/messages",
-                headers={"X-Internal-Token": internal_token},
+                headers={"X-Internal-Token": service_token},
                 payload={
                     "tenant_id": str(tenant.auth_tenant_id),
                     "channel": "webchat",

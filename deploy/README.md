@@ -80,6 +80,35 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 - **Rotar una contraseña:** borrar `<usuario>_password` del volumen `kronflow-redis-config` y ejecutar `docker compose up --wait --force-recreate`.
 - **Volver atrás:** desplegar la versión anterior, que lee los mismos datos sin contraseña.
 
+## Credenciales entre servicios
+
+`init` genera una credencial para cada pareja y entrega a cada servicio solo las suyas. La de una pareja recibe `401` o `403` en las rutas de otra. El registro `request_completed` indica en `caller` quién llamó.
+
+| Llama | Recibe | Rutas |
+| --- | --- | --- |
+| Auth | Operational | Ciclo de vida del tenant, contacto, privacidad y datos de la demo |
+| Auth | Baileys | Sesión de WhatsApp |
+| Agent | Operational | Contexto del agente y estado del tenant |
+| Operational (API y worker) | Agent | Turnos del webchat |
+| Operational (API y worker) | Baileys | Mensajes y sesión de WhatsApp |
+| Baileys | Operational | Ingesta de WhatsApp |
+| Baileys | Agent | Turnos de WhatsApp |
+| Operador | Operational, Agent y Baileys | Métricas, migraciones y sesión de laboratorio. Una credencial por servicio, en su archivo `operator_token` |
+
+- **Actualizar:** `docker compose up --build --wait --remove-orphans`. No hay que configurar nada.
+- **Valores propios:** `OPERATIONAL_INTERNAL_TOKEN` es la credencial de Auth hacia Operational, y `BAILEYS_INTERNAL_TOKEN` la de Baileys hacia Operational. Las demás siempre se generan.
+- **Correo:** Mail identifica a cada cliente de `INTERNAL_CLIENTS_JSON`. Para separar el worker de Auth, crear un segundo cliente y poner su clave en `OPERATIONAL_MAIL_INTERNAL_API_KEY`.
+- **Fuera de Compose:** cada servicio necesita ahora todas sus credenciales. Los nombres están en la configuración de [Operational](../backend/operational/README.md#configuracion-principal), [Agent](../backend/agent/README.md#configuración) y [Baileys](../backend/baileys/README.md#configuración).
+- **Volver atrás:** desplegar la versión anterior. Vuelve a compartir las credenciales por sí sola.
+
+Rotar una pareja sin cortar el servicio, por ejemplo `baileys operational` (quien llama y quien recibe):
+
+1. `docker compose run --rm init python /initialize.py rotate baileys operational`. El receptor admitirá la credencial nueva y la anterior.
+2. Reiniciar el receptor: `docker compose restart operational`. Cuando esté sano, reiniciar a quien llama: `docker compose restart baileys`.
+3. `docker compose run --rm init python /initialize.py retire baileys operational` y reiniciar otra vez el receptor. La anterior deja de servir.
+
+Si quien llama es Operational, reiniciar también `operational-worker`. Si la credencial viene de una variable, cambiarla ahí y recrear los servicios, y después ejecutar el paso 3.
+
 ## Validación y seguridad
 
 ```sh

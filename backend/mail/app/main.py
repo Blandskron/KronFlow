@@ -210,6 +210,7 @@ async def request_context(request: Request, call_next):
                     "method": request.method,
                     "route": route_template(request.scope),
                     "status": response.status_code,
+                    "caller": getattr(request.state, "caller", None),
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )

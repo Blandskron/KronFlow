@@ -18,6 +18,25 @@ const RECIPIENT_PHONE = /^[1-9]\d{6,14}$/;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,200}$/;
 const TENANT_ROUTE = /^\/internal\/baileys\/tenants\/([1-9][0-9]{0,14})\/(session|messages)$/;
 
+/** Credentials accepted from each caller: one, or two separated by a space during a rotation. */
+export type Callers = Record<"auth" | "operational" | "operator", string>;
+
+/** Who may use each route, and its name for the log: never the URL, which holds the tenant. */
+function routeOf(path: string): { name: string; allowed: (keyof Callers)[] } {
+  const tenant = TENANT_ROUTE.exec(path);
+  if (tenant?.[2] === "session") return { name: "/internal/baileys/tenants/{tenant_id}/session", allowed: ["auth", "operational"] };
+  if (tenant) return { name: "/internal/baileys/tenants/{tenant_id}/messages", allowed: ["operational"] };
+  const known = ["/internal/baileys/metrics", "/internal/baileys/session", "/internal/baileys/session/start"];
+  return { name: known.includes(path) ? path : "unmatched", allowed: ["operator"] };
+}
+
+function matches(presented: Buffer, accepted: string) {
+  return accepted.split(/\s+/).filter(Boolean).some(token => {
+    const expected = Buffer.from(`Bearer ${token}`);
+    return presented.length === expected.length && timingSafeEqual(presented, expected);
+  });
+}
+
 function json(response: ServerResponse, status: number, payload: object, headers: Record<string, string> = {}) {
   response.writeHead(status, {
     "Cache-Control": "no-store",
@@ -87,12 +106,15 @@ function definitelyNotSent(error: unknown) {
 
 export function createHttpServer(
   connection: LegacyConnection,
-  token: string,
+  callers: Callers,
   resolveTenant?: TenantResolver,
   sessionStatuses?: () => string[]
 ) {
-  if (token.trim().length < 32) throw new Error("Set a private BAILEYS_INTERNAL_TOKEN of at least 32 characters");
-  const expected = Buffer.from(`Bearer ${token}`);
+  for (const [name, accepted] of Object.entries(callers)) {
+    if (!accepted.trim() || accepted.trim().split(/\s+/).some(token => token.length < 32)) {
+      throw new Error(`The credential of ${name} needs at least 32 characters`);
+    }
+  }
   const replies = new IdempotencyCache<HumanReply>(definitelyNotSent);
 
   async function humanReply(req: IncomingMessage, res: ServerResponse, tenant: string, trace: { request_id: string; correlation_id: string }) {
@@ -153,11 +175,22 @@ export function createHttpServer(
     }
 
     const authorization = Buffer.from(req.headers.authorization ?? "");
-    if (authorization.length !== expected.length || !timingSafeEqual(authorization, expected)) {
-      return json(res, 401, { error: "unauthorized" });
-    }
-
+    const { name: route, allowed } = routeOf(path);
+    const names = Object.keys(callers) as (keyof Callers)[];
+    // Allowed callers first; any other known one is refused by name.
+    const caller = [...allowed, ...names].find(name => matches(authorization, callers[name]));
     const tenant = resolveTenant ? TENANT_ROUTE.exec(path) : null;
+    const started = performance.now();
+    res.once("finish", () => {
+      if (route === "/internal/baileys/metrics" && res.statusCode < 400) return;
+      logger.info({
+        ...trace, tenant_id: tenant?.[1], caller, method: req.method, route, status: res.statusCode,
+        duration_ms: Math.round((performance.now() - started) * 10) / 10
+      }, "request_completed");
+    });
+    if (!caller) return json(res, 401, { error: "unauthorized" });
+    if (!allowed.includes(caller)) return json(res, 403, { error: "caller_not_allowed" });
+
     try {
       if (tenant && tenant[2] === "session") {
         if (!["GET", "POST", "DELETE"].includes(req.method ?? "")) {

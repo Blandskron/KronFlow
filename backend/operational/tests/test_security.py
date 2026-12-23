@@ -13,7 +13,7 @@ from starlette.requests import Request
 
 from app.core.config import Settings
 from app.core.database import get_db
-from app.core.security import CurrentPrincipal, get_current_principal, require_internal_token
+from app.core.security import CurrentPrincipal, get_current_principal, internal_caller
 from app.core.tenant_resolver import TenantContext, resolve_tenant_from_ingest_headers
 from app.core import admission
 from app.main import app
@@ -51,8 +51,8 @@ class SecurityTests(unittest.TestCase):
     def test_empty_internal_token_never_authenticates(self):
         for supplied in (None, "", "change-me-local-internal-token"):
             with self.assertRaises(HTTPException):
-                require_internal_token(supplied, Settings(_env_file=None, internal_token=""))
-        require_internal_token("synthetic-only", Settings(_env_file=None, internal_token="synthetic-only"))
+                internal_caller("auth")(request(), supplied, Settings(_env_file=None, internal_token=""))
+        internal_caller("auth")(request(), "synthetic-only", Settings(_env_file=None, internal_token="synthetic-only"))
 
     def test_viewer_cannot_write_crm_or_agents_but_may_read_crm(self):
         runtime = SimpleNamespace(auth_tenant_id=1, tenant_slug="test", schema_name="tenant_test", tenant_code="test", plan="free", status="active")

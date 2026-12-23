@@ -67,6 +67,63 @@ def check_redis_users(project, standard):
     assert [answer == "OK" for answer in answers] == list(expected.values()), dict(zip(expected, answers))
 
 
+def check_service_pairs(project, standard):
+    """The credential of each pair of services opens the routes of that pair and no other."""
+    compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project, "exec", "-T"]
+
+    def secret(service, name):
+        return subprocess.run([*compose, service, "cat", f"/run/kronflow/{name}"], capture_output=True, text=True, check=True).stdout
+
+    tokens = {
+        "auth>operational": secret("auth", "operational_internal_token"),
+        "auth>baileys": secret("auth", "baileys_internal_token"),
+        "agent>operational": secret("agent", "internal_token"),
+        "operational>agent": secret("operational", "agent_service_token"),
+        "operational>baileys": secret("operational", "baileys_service_token"),
+        "baileys>operational": secret("baileys", "internal_token"),
+        "baileys>agent": secret("baileys", "agent_service_token"),
+        **{f"operator>{service}": secret(service, "operator_token") for service in ("operational", "agent", "baileys")},
+    }
+    assert len(set(tokens.values())) == len(tokens), "Two pairs share a credential"
+    turn = {"conversation_id": "1", "customer": {"external_id": "smoke"}, "message": {"type": "text", "content": "Hola", "attachments": []}}
+    missing = 999999999  # No such workspace: an accepted call changes nothing.
+    operational, agent, baileys = "http://operational:8001", "http://agent:8002", "http://baileys:3001/internal/baileys"
+    routes = [
+        (f"{operational}/internal/tenants/{missing}/lifecycle/session", "X-Internal-Token", None, ["auth>operational"]),
+        (f"{operational}/internal/tenants/{missing}/runtime", "X-Internal-Token", None, ["auth>operational", "agent>operational"]),
+        (f"{operational}/internal/tenants/{missing}/context/status", "X-Internal-Token", None, ["agent>operational"]),
+        (f"{operational}/internal/metrics", "X-Internal-Token", None, ["operator>operational"]),
+        (f"{operational}/api/v1/ingest/whatsapp/runtime-ready", "X-Baileys-Token", None, ["baileys>operational"]),
+        (f"{agent}/api/v1/agent/internal/tenants/{missing}/messages", "X-Internal-Token", {**turn, "channel": "webchat"}, ["operational>agent"]),
+        (f"{agent}/api/v1/agent/internal/whatsapp/{missing}", "X-Baileys-Token", {**turn, "channel": "whatsapp"}, ["baileys>agent"]),
+        (f"{agent}/internal/metrics", "X-Internal-Token", None, ["operator>agent"]),
+        (f"{baileys}/tenants/{missing}/session", "Authorization", None, ["auth>baileys", "operational>baileys"]),
+        (f"{baileys}/tenants/{missing}/messages", "Authorization", {}, ["operational>baileys"]),
+        (f"{baileys}/metrics", "Authorization", None, ["operator>baileys"]),
+    ]
+    probes, expected = [], []
+    for url, header, payload, accepted in routes:
+        for pair, token in tokens.items():
+            value = f"Bearer {token}" if header == "Authorization" else token
+            probes.append([url, {header: value, "X-KronFlow-Tenant": str(missing), "Content-Type": "application/json"}, payload])
+            expected.append((url, pair, pair in accepted))
+    # Baileys publishes no port, so the calls start inside the network. The credentials travel by stdin.
+    script = """
+import json, sys, urllib.error, urllib.request
+for url, headers, payload in json.load(sys.stdin):
+    data = None if payload is None else json.dumps(payload).encode()
+    try:
+        status = urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=15).status
+    except urllib.error.HTTPError as error:
+        status = error.code
+    print(status)
+"""
+    run = subprocess.run([*compose, "operational", "python", "-c", script], input=json.dumps(probes), capture_output=True, text=True, check=True)
+    statuses = [int(line) for line in run.stdout.split()]
+    wrong = [(url, pair, status) for (url, pair, allowed), status in zip(expected, statuses) if (status not in (401, 403)) != allowed]
+    assert len(statuses) == len(expected) and not wrong, wrong
+
+
 def main(project, standard=False):
     opener = build_opener(HTTPCookieProcessor(CookieJar()))
     auth = endpoint("AUTH_PORT", "8000")
@@ -112,6 +169,7 @@ def main(project, standard=False):
 
     check_database_roles(project, standard)
     check_redis_users(project, standard)
+    check_service_pairs(project, standard)
 
     if standard:
         compose = ["docker", "compose", "-p", project]

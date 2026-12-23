@@ -17,7 +17,7 @@ SESSION = SimpleNamespace(conversation_id=41, client_id=12, visitor_name=None)
 
 
 def _settings(**overrides):
-    values = {"_env_file": None, "agent_core_url": "http://agent:8002/", "internal_token": "synthetic-internal"}
+    values = {"_env_file": None, "agent_core_url": "http://agent:8002/", "agent_service_token": "synthetic-internal"}
     values.update(overrides)
     return Settings(**values)
 

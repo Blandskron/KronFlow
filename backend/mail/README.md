@@ -60,7 +60,7 @@ Un envío nunca bloquea más de `RESEND_TOTAL_TIMEOUT_SECONDS` (8 s, reintentos 
 Copia [.env.example](.env.example) a `.env` (nunca se versiona). Las piezas deben ser coherentes; el servicio no arranca si un cliente autoriza un `sender_key` inexistente, si dos clientes comparten `api_key` o si `RESEND_WEBHOOK_SECRET` no es `whsec_<base64>`:
 
 ```text
-MAIL_INTERNAL_API_KEY (auth / operational)  = INTERNAL_CLIENTS_JSON.<cliente>.api_key
+MAIL_INTERNAL_API_KEY (auth / operational)  = INTERNAL_CLIENTS_JSON.<cliente>.api_key, un cliente por servicio
 MAIL_SENDER_KEY (auth / operational)        ∈ INTERNAL_CLIENTS_JSON.<cliente>.allowed_senders
                                             ∈ claves de EMAIL_SENDERS_JSON
 RESEND_API_KEY                              = credencial de Resend con el dominio del remitente verificado

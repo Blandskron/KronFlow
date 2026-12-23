@@ -144,12 +144,33 @@ class CurrentPrincipal:
         return permission in self.permissions
 
 
-def require_internal_token(
-    x_internal_token: str | None = Header(default=None, alias="X-Internal-Token"),
-    settings: Settings = Depends(get_settings),
-) -> None:
-    if not settings.internal_token or not x_internal_token or not hmac.compare_digest(x_internal_token, settings.internal_token):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid internal token")
+def credential_matches(presented: str | None, accepted: str) -> bool:
+    """`accepted` holds one credential, or two during a rotation."""
+    return any(hmac.compare_digest((presented or "").encode(), token.encode()) for token in accepted.split())
+
+
+CALLER_SETTINGS = {"auth": "internal_token", "agent": "agent_caller_token", "operator": "operator_token"}
+
+
+def internal_caller(*allowed: str):
+    """Only these callers, each with its own credential, may use the route."""
+
+    def dependency(
+        request: Request,
+        x_internal_token: str | None = Header(default=None, alias="X-Internal-Token"),
+        settings: Settings = Depends(get_settings),
+    ) -> None:
+        caller = next(
+            (name for name, field in CALLER_SETTINGS.items() if credential_matches(x_internal_token, getattr(settings, field))),
+            None,
+        )
+        if caller is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid internal token")
+        request.state.caller = caller
+        if caller not in allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Caller not allowed")
+
+    return dependency
 
 
 def get_current_principal(

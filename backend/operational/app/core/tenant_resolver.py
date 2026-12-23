@@ -1,4 +1,3 @@
-import hmac
 import re
 from dataclasses import dataclass
 
@@ -9,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.admission import admit_ingest_request
 from app.core.database import get_db
-from app.core.security import CurrentPrincipal, require_permission, verify_secret
+from app.core.security import CurrentPrincipal, credential_matches, require_permission, verify_secret
 from app.public_models.tenant_runtime import TenantRuntime
 
 SCHEMA_NAME_RE = re.compile(r"[^a-z0-9_]+")
@@ -94,9 +93,9 @@ def resolve_tenant_from_ingest_headers(
     # X-Flowkron-Tenant is sent by Baileys connectors deployed before the rename.
     bridge_tenant = bridge_tenant if bridge_tenant is not None else legacy_bridge_tenant
     if bridge_tenant is not None or bridge_token is not None:
-        expected = get_settings().baileys_internal_token
-        if not expected or not bridge_token or not bridge_tenant or not hmac.compare_digest(expected.encode(), bridge_token.encode()):
+        if not bridge_tenant or not credential_matches(bridge_token, get_settings().baileys_internal_token):
             raise HTTPException(status_code=401, detail="Invalid Baileys credentials")
+        request.state.caller = "baileys"
         runtime = db.scalar(select(TenantRuntime).where(TenantRuntime.auth_tenant_id == bridge_tenant))
         if not runtime:
             raise HTTPException(status_code=404, detail="Tenant runtime not provisioned")

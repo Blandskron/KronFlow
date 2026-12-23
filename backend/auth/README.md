@@ -109,7 +109,7 @@ El Compose levanta `app`, `postgres` y `redis`. No incluye credenciales funciona
 | `BAILEYS_INTERNAL_TOKEN` | Credencial de Auth para la sesión de WhatsApp en Baileys |
 | `APP_PUBLIC_URL` | Base URL usada en enlaces de invitación |
 | `EMAIL_*` / `DEFAULT_FROM_EMAIL` | SMTP y remitente |
-| `TRUSTED_PROXY_COUNT` | Proxies de confianza delante del servicio (default `0`: se ignora `X-Forwarded-For`); fija la IP usada en throttling, bloqueo de login, sesiones y auditoría |
+| `TRUSTED_PROXY_COUNT` | Proxies de confianza delante del servicio (default `0`: se ignora `X-Forwarded-For`); fija la IP usada en throttling, bloqueo de login, sesiones y auditoría. [Cuándo cambiarlo](../../deploy/README.md#gateway) |
 | `PASSWORD_RESET_MAX_ATTEMPTS` | Intentos fallidos antes de invalidar un código de recuperación (default `5`) |
 | `JWT_LEGACY_ISSUERS` / `JWT_LEGACY_AUDIENCES` | Valores previos al renombrado aceptados (nunca emitidos); vaciar para cerrar la ventana de transición |
 | `SIGNING_KEY_ENCRYPTION_LEGACY_SALTS` | Salts anteriores para descifrar claves de firma; se re-cifran con el salt vigente al usarse |

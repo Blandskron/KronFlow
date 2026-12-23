@@ -40,8 +40,12 @@ class IngestRateLimiter:
     def _allow_redis(self, tenant_code: str, limit: int, now: float) -> bool | None:
         if self._redis is None and not self.redis_url:
             return None
-        if now < self._redis_failed_until:
-            return None
+        with self._lock:
+            if now < self._redis_failed_until:
+                return None
+            if self._redis_failed_until:
+                # One request finds out whether Redis is back. The others do not wait for it.
+                self._redis_failed_until = time.time() + 5.0
         try:
             client = self._get_redis()
             if client is None:
@@ -52,6 +56,7 @@ class IngestRateLimiter:
             pipe.zremrangebyscore(key, "-inf", cutoff)
             pipe.zcard(key)
             _, count = pipe.execute()
+            self._redis_failed_until = 0.0
             if int(count) >= limit:
                 return False
             member = f"{now:.6f}:{secrets.token_hex(4)}"
@@ -61,8 +66,10 @@ class IngestRateLimiter:
             pipe.execute()
             return True
         except Exception:
-            self._redis_failed_until = now + 5.0
-            logger.warning("ingest_rate_limit_redis_fallback tenant_code=%s", tenant_code)
+            # From now, not from the start of the request: a failed attempt can take longer than the pause.
+            self._redis_failed_until = time.time() + 5.0
+            # Without the key: it can hold a client address.
+            logger.warning("ingest_rate_limit_redis_fallback")
             return None
 
     def _allow_memory(self, tenant_code: str, limit: int, now: float) -> bool:
@@ -96,13 +103,17 @@ class IngestRateLimiter:
             return redis_decision
         return self._allow_memory(tenant_code, limit, current)
 
+    def allow_shared(self, key: str, limit: int) -> bool:
+        """The decision of Redis alone. Without Redis it allows: the caller already has a limit per process."""
+        return self._allow_redis(key, limit, time.time()) is not False
+
 
 _limiter_lock = Lock()
 _limiter: IngestRateLimiter | None = None
 _limiter_redis_url: str | None = None
 
 
-def _get_limiter(settings: Settings) -> IngestRateLimiter:
+def get_limiter(settings: Settings) -> IngestRateLimiter:
     global _limiter, _limiter_redis_url
     with _limiter_lock:
         if _limiter is None or _limiter_redis_url != settings.redis_url:
@@ -115,7 +126,7 @@ def enforce_ingest_rate_limit(
     tenant: TenantContext = Depends(resolve_tenant_from_ingest_headers),
     settings: Settings = Depends(get_settings),
 ) -> TenantContext:
-    limiter = _get_limiter(settings)
+    limiter = get_limiter(settings)
     if not limiter.allow(tenant.tenant_code, settings.ingest_rate_limit_per_minute):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Tenant ingest rate limit exceeded")
     return tenant

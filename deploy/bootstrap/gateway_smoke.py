@@ -69,6 +69,7 @@ def check_routes(gateway):
         (CRM, "/agent/api/v1/context/status", None, 401, b"agent-core-401"),
         # These paths exist in Operational only: any other service would answer 404.
         (API, f"/api/v1/public/webchat/{MISSING}/messages", {}, 422, b"platform-422"),
+        (API, "/api/v1/public/webhooks/commerce/shopify", {}, 422, b"platform-422"),
         (API, f"/api/v1/forms/{MISSING}/submissions", {}, 422, b"platform-422"),
         (API, "/api/v1/integrations/leads", {}, 422, b"platform-422"),
         (API, "/api/v1/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, 401, b"operational-401"),
@@ -189,7 +190,7 @@ def check_logs(gateway, private):
     routes = {entry["route"] for entry in entries}
     assert routes >= {
         "landing", "landing_contact", "crm", "crm_auth", "crm_operational", "crm_agent", "identity", "none", "unknown_host",
-        "api_public", "api_forms", "api_leads", "api_mcp", "api_ingest", "api_voice", "api_resend",
+        "api_public", "api_webhooks", "api_forms", "api_leads", "api_mcp", "api_ingest", "api_voice", "api_resend",
     }, routes
     assert any(entry["request_id"] for entry in entries)
     leaked = [name for name, value in private.items() if value in lines]

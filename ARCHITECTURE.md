@@ -88,7 +88,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | H3 | Auth y Operational entraban a PostgreSQL con el mismo usuario, que era el superusuario creado por la imagen. **Resuelto** | [database_roles.sql](deploy/bootstrap/database_roles.sql) | La propiedad de los datos era una convención, no un permiso | A-03 |
 | H4 | Redis no tenía contraseña y todos los servicios compartían acceso. **Resuelto** | [initialize.py](deploy/bootstrap/initialize.py) | Cualquier servicio podía borrar marcas de revocación o sesiones | A-04 |
 | H5 | Un `X-Internal-Token` era común para Auth, Operational y Agent, y cuatro servicios conocían el de Baileys. **Resuelto**. Baileys sigue eligiendo el tenant en una cabecera, ahora con una credencial solo suya | [initialize.py](deploy/bootstrap/initialize.py), [tenant_resolver.py](backend/operational/app/core/tenant_resolver.py) | No se sabía quién llamaba ni se podía limitar a cada uno | F7-02 |
-| H6 | Operational cuenta la ingesta por IP de conexión y en memoria: 600 por minuto y origen, 3.000 en total | [admission.py](backend/operational/app/core/admission.py) | **Tras un proxy, todos los clientes parecerían uno.** Hay que resolverlo antes de mover tráfico | A-06 |
+| H6 | Operational contaba la ingesta por IP de conexión y en memoria. **Resuelto**: la cuota se comparte en Redis y la IP del cliente llega por el gateway, cuando A-07 lo active | [admission.py](backend/operational/app/core/admission.py) | Tras un proxy, todos los clientes parecían uno | A-06 |
 | H7 | Tokens en `localStorage` y CSP con `connect-src https:` | [token-storage.ts](frontend/app/src/app/core/utils/token-storage.ts), [nginx.conf](frontend/app/nginx.conf) | Un XSS podría robar la sesión y enviarla fuera | F3-03, A-13 |
 | H8 | Auth mezcla identidad, administración comercial, contacto, privacidad y control de WhatsApp | [Inventario](#inventario-y-destino) | No se puede retirar de una vez | F5 |
 | H9 | Operational reúne CRM, canales, campañas, comercio, voz, flujos, IA y privacidad. 24 de los 52 módulos de servicio dependen del de aprovisionamiento de tenants, y 35 lanzan `HTTPException`. No hay ciclos entre ellos | `app/services` | El dominio conoce el protocolo HTTP. La falta de ciclos permite ordenar sin separar | A-09 |
@@ -422,8 +422,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 2. Entrada única
 
 - **Objetivo y alcance:** Un solo punto público con TLS, límites y rutas internas cerradas. KronIAM en perfil de producción detrás de él.
-- **Tareas:** A-05 (hecha) · A-06 M · A-07 A · F2-02 A · F2-04 M
-- **Orden:** A-06, A-07. F2-02 tras F1-03. F2-04 al final.
+- **Tareas:** A-05 (hecha), A-06 (hecha) · A-07 A · F2-02 A · F2-04 M
+- **Orden:** A-07. F2-02 tras F1-03. F2-04 al final.
 - **Dependencias:** Etapa 1. F1-03 solo para F2-02 y F2-04.
 - **Prioridad:** P0
 - **Riesgos:** Contar a todos los clientes como uno (H6), romper webhooks registrados o cortar cargas grandes y WebSocket.
@@ -613,7 +613,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 - **Riesgos y mitigación:** Un `.env` que fije `DJANGO_ALLOWED_HOSTS` rechaza los hosts nuevos con 400: está avisado en la guía y en el CHANGELOG.
 - **Aceptación:** Cumplida, salvo `/bff/*`, que responde 404 hasta que A-08 cree el servicio. El stack arranca con el mismo comando.
 - **Pruebas:** [gateway_smoke.py](deploy/bootstrap/gateway_smoke.py), dentro del smoke estándar y del de demo en cada ejecución de la CI:
-  - 13 direcciones que cubren las rutas de la tabla, y 47 no publicadas o disfrazadas, que responden 404.
+  - 14 direcciones que cubren las rutas de la tabla, y 47 no publicadas o disfrazadas, que responden 404.
   - Contacto con CSRF, adjunto de 10 MB idéntico al bajar, uno mayor rechazado y voz por WebSocket.
   - Servicio parado y de vuelta sin reiniciar el gateway, y registros sin credenciales, rutas ni direcciones.
   - Aparte, con servidores de eco: cabeceras falsificadas, escritura fallida sin repetir, HTTP/2 y recuperación en 3 s tras cambiar la IP de un servicio.
@@ -622,26 +622,44 @@ Complejidad: **B** baja, **M** media, **A** alta.
   - El CRM se ve por el gateway, pero no permite entrar: su build llama a los puertos directos (A-07).
   - KronIAM recibe las peticiones, pero solo contesta en sus rutas de salud: rechaza un host que no es su dirección pública (F2-02).
   - Los avatares, en `/media/`, no están en la tabla. A-07 decide su dirección.
-  - Sin puerto 80, sin límites por IP (A-06) y sin comparar la latencia con la línea base.
+  - Sin puerto 80 y sin comparar la latencia con la línea base.
   - No se probó con webhooks reales de Meta, Twilio, Shopify, Mercado Pago ni Resend.
 
 ##### A-06 · Identidad de red y límites
 
-- **Prioridad y estado:** P0 · `Lista`
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026
 - **Objetivo y alcance:** Que cada servicio conozca la IP real solo a través del gateway y que los límites funcionen con varias réplicas (H6).
-- **Subtareas:** El gateway sobrescribe `X-Forwarded-*`. Operational acepta un número de proxies configurado, como ya hace Auth. Admisión de ingesta compartida en Redis. Límite grueso por IP en el gateway y fino por tenant o credencial en el servicio. Fijar `TRUSTED_PROXY_COUNT` y `KRONIAM_TRUSTED_PROXIES`.
 - **Dependencias:** A-04, A-05.
-- **Componentes:** `admission.py`, `capture.py`, `webchat.py`, configuración de Auth y KronIAM.
-- **Riesgos y mitigación:** Confiar en la cabecera sin gateway permitiría falsificar la IP: cero proxies por defecto. Bloquear a un proveedor que envía muchos webhooks desde pocas direcciones: el límite de esas rutas se basa en la credencial.
-- **Aceptación:** Dos clientes tras el gateway tienen cuotas separadas. Una cabecera falsa no cambia la cuota.
-- **Pruebas:** Ráfagas desde varios orígenes, falsificación, dos réplicas y Redis caído.
-- **Reversión:** Cero proxies y acceso directo.
+- **Componentes:** [network.py](backend/operational/app/core/network.py), [admission.py](backend/operational/app/core/admission.py), [rate_limit.py](backend/operational/app/core/rate_limit.py) y el [gateway](deploy/gateway/nginx.conf.template).
+- **Diseño:**
+  - `TRUSTED_PROXY_COUNT` vale ahora para Auth y Operational, con la misma regla. Sigue en `0`: mientras los puertos directos estén abiertos, cualquiera podría falsificar la dirección. **A-07 lo pone en `1` al cerrarlos.**
+  - La cuota de ingesta por origen, 600 por minuto, se comparte en Redis. El tope de 3.000 sigue siendo de cada proceso, porque lo protege a él.
+  - El gateway corta a 50 peticiones por segundo y cliente, con ráfagas de 200. No limita webhooks ni ingesta: los proveedores envían mucho desde pocas direcciones.
+  - Cada credencial de integración (leads, MCP y voz) admite 600 peticiones por minuto. Antes no tenían límite.
+  - **Corregido de paso:** con Redis caído, la pausa entre intentos vencía antes de empezar y cada petición volvía a esperar. El aviso escribía además la clave, que puede llevar una IP.
+- **Riesgos y mitigación:** Una integración que supere las 600 por minuto recibe ahora `429` con `Retry-After`. Se ajusta con `CREDENTIAL_RATE_LIMIT_PER_MINUTE`.
+- **Aceptación:** Cumplida con `TRUSTED_PROXY_COUNT=1`. Dos clientes tras el gateway tienen cuotas separadas y una cabecera falsa no cambia la cuota.
+- **Pruebas:** [test_network_limits.py](backend/operational/tests/test_network_limits.py). En Compose, con Redis real y dos réplicas de Operational tras el gateway:
+
+| Caso | Resultado |
+| --- | --- |
+| Un cliente envía 700 | 601 admitidas y 99 con `429`, repartidas entre las dos réplicas |
+| El mismo, con una dirección falsa | `429` en las 20 |
+| Otro cliente a la vez | Las 20 admitidas |
+| Redis caído, 50 peticiones | 4,1 s en total la primera vez, antes 19,5 s. Después, 300 en 0,7 s |
+| Límite del gateway, 800 peticiones a un servidor de prueba | Webhooks sin ningún `429`. En webchat, `429` a más de la mitad |
+
+- **Reversión:** `TRUSTED_PROXY_COUNT=0` y acceso directo.
+- **Límites:**
+  - Dos réplicas pueden admitir alguna petición de más cuando coinciden en el último hueco.
+  - `KRONIAM_TRUSTED_PROXIES` queda en F2-02: pide direcciones de red y hoy KronIAM se usa por su puerto directo.
+  - Los webhooks de proveedores solo tienen la firma: no hay un límite por credencial.
 
 ##### A-07 · Traslado del tráfico y redes separadas
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Lista`
 - **Objetivo y alcance:** Pasar todo el tráfico por el gateway y aplicar las [redes objetivo](#datos-y-redes) (H1, H2).
-- **Subtareas:** Compilar Angular y landing con rutas del mismo origen mediante sus argumentos actuales. Revisar las direcciones de los avatares. Mover webhooks y widgets. Crear redes y conectar cada servicio solo a las suyas. Quitar los puertos publicados y dejar un archivo opcional para diagnóstico. Actualizar smoke, laboratorios y guías.
+- **Subtareas:** Compilar Angular y landing con rutas del mismo origen mediante sus argumentos actuales. Revisar las direcciones de los avatares. Mover webhooks y widgets. Crear redes y conectar cada servicio solo a las suyas. Quitar los puertos publicados, dejar un archivo opcional para diagnóstico y fijar `TRUSTED_PROXY_COUNT=1`. Actualizar smoke, laboratorios y guías.
 - **Dependencias:** A-05, A-06.
 - **Componentes:** `deploy/`, argumentos de build de las apps, `smoke.py`.
 - **Riesgos y mitigación:** Un origen nuevo no ve el `localStorage` anterior y pide entrar otra vez: avisar o conservar el origen. Quien use hoy los puertos directos necesita aviso previo y convivencia.

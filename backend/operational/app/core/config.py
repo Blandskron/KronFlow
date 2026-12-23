@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     max_page_size: int = 200
     tenant_migration_version: str = "tenant_schema_v22"
     ingest_rate_limit_per_minute: int = 120
+    # Requests per credential of an integration (leads, MCP and voice).
+    credential_rate_limit_per_minute: int = Field(default=600, ge=1)
+    # Proxies in front of this service that set X-Forwarded-For. 0 ignores the header.
+    trusted_proxy_count: int = Field(default=0, ge=0)
     redis_url: str = ""
     # Redis where auth writes JWT revocation markers (PRV-007). Empty: use redis_url.
     jwt_revocation_redis_url: str = ""

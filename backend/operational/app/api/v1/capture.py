@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.network import client_address
 from app.core.rate_limit import IngestRateLimiter
 from app.core.security import CurrentPrincipal, require_permission
 from app.core.tenant_resolver import TenantContext, resolve_crm_editor
@@ -129,7 +130,7 @@ def submit_public_form(
 ):
     tenant, form = resolve_public_form(db, form_token)
     # Anonymous endpoint: without a cap, fresh idempotency keys create unbounded leads.
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = client_address(request)
     limit = max(1, get_settings().public_form_rate_limit_per_minute)
     if not _form_limiter().allow(f"form:{form.id}:{client_ip}", limit):
         raise HTTPException(status_code=429, detail="Form submission rate limit exceeded", headers={"Retry-After": "60"})

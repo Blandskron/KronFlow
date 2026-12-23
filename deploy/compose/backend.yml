@@ -120,6 +120,12 @@ services:
       JWT_PUBLIC_KEY: ${OPERATIONAL_JWT_PUBLIC_KEY:-}
       # Webchat replies come from the agent (internal route, X-Internal-Token); unset falls back to a fixed reply.
       AGENT_CORE_URL: ${AGENT_CORE_URL:-http://agent:8002}
+      # Where KronIAM is and what its tokens for this service are for. init writes the client and its
+      # secret. The profile stays disabled: Auth is the only authority.
+      EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
+      EXTERNAL_IDENTITY_INTROSPECTION_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}/oauth/introspect
+      EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
+      EXTERNAL_IDENTITY_RESOURCE: https://operational.kronflow.internal
       CORS_ALLOWED_ORIGINS: ${OPERATIONAL_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${LANDING_PORT:-8080},http://127.0.0.1:${LANDING_PORT:-8080},http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081},http://localhost:8000,http://127.0.0.1:8000}
     depends_on:
       postgres:
@@ -145,6 +151,7 @@ services:
       data:
       cache:
       egress:
+      identity:
       services:
         aliases:
           - kronflow-operational
@@ -222,6 +229,12 @@ services:
       CHAT_COMPLETION_MAX_TOKENS: ${CHAT_COMPLETION_MAX_TOKENS:-2000}
       CHAT_COMPLETION_TEMPERATURE: ${CHAT_COMPLETION_TEMPERATURE:-0.3}
       CHAT_COMPLETION_TIMEOUT_SECONDS: ${CHAT_COMPLETION_TIMEOUT_SECONDS:-60}
+      # Where KronIAM is and what its tokens for this service are for. init writes the client and its
+      # secret. The profile stays disabled: Auth is the only authority.
+      EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
+      EXTERNAL_IDENTITY_INTROSPECTION_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}/oauth/introspect
+      EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
+      EXTERNAL_IDENTITY_RESOURCE: https://agent.kronflow.internal
     depends_on:
       auth:
         condition: service_healthy
@@ -242,6 +255,7 @@ services:
       edge:
       cache:
       egress:
+      identity:
       services:
         aliases:
           - kronflow-agent

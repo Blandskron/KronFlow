@@ -559,11 +559,42 @@ class ConfigurationTests(unittest.TestCase):
         for changes in (
             {"public_origin": "http://crm.example.test"}, {"public_origin": ORIGIN + "/crm"}, {"issuer": ISSUER + "/"},
             {"agent_url": "http://agent:8002"}, {"agent_resource": "https://operational.example.test"},
+            {"internal_issuer_url": "http://kroniam:8000"}, {"internal_issuer_url": "http://kroniam:8000/", "private_hosts": "kroniam"},
+            {"issuer": "http://kroniam:8000", "private_hosts": "kroniam"},
+            {"public_origin": "http://crm", "private_hosts": "crm"},
             {"agent_client_id": "client-operational"}, {"agent_client_secret": "operational-example"}, {"context_token": ""},
         ):
             with self.subTest(changes), self.assertRaises(ValidationError) as raised:
                 configuration(**changes)
             self.assertNotIn("operational-example", str(raised.exception))
+
+    def test_the_private_address_never_reaches_the_browser(self):
+        internal, sent = "http://kroniam:8000", []
+        settings = configuration(internal_issuer_url=internal, agent_url="http://agent:8002", private_hosts="kroniam,agent")
+        self.assertEqual(configuration().internal_issuer_url, ISSUER)
+        metadata = {
+            "issuer": ISSUER, "code_challenge_methods_supported": ["S256"],
+            **{name: f"{ISSUER}/{name}" for name in ("authorization_endpoint", "end_session_endpoint")},
+            **{name: f"{internal}/{name}" for name in ("token_endpoint", "jwks_uri", "revocation_endpoint")},
+        }
+
+        def answer(url, data=None, headers=None):
+            sent.append(url)
+            return 200, metadata
+
+        def provider():
+            return bff.Bff(settings, FakeRedis(), send=answer).provider
+
+        self.assertTrue(provider().authorization_url("agent", "s", "n", "v").startswith(ISSUER + "/authorization_endpoint?"))
+        self.assertTrue(provider().end_session_url(ORIGIN + "/login").startswith(ISSUER + "/end_session_endpoint"))
+        self.assertEqual(set(sent), {internal + "/.well-known/openid-configuration"})
+        # Each address only where it belongs, and always the public issuer.
+        for name, value in (
+            ("issuer", internal), ("authorization_endpoint", internal + "/a"), ("end_session_endpoint", internal + "/a"),
+            ("token_endpoint", ISSUER + "/t"), ("jwks_uri", "http://other:8000/j"), ("revocation_endpoint", "https://kroniam:8000/r"),
+        ):
+            with self.subTest(name), patch.dict(metadata, {name: value}), self.assertRaises(Unavailable):
+                provider().metadata()
 
     def test_session_key_rotation_keeps_sessions(self):
         old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()

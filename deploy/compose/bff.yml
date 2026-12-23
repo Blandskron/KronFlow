@@ -6,20 +6,20 @@ services:
     build:
       context: ../../backend/bff
     environment:
-      # init writes bff_redis_url and bff_session_keys here.
+      # init writes here its Redis, its session keys and its two clients of KronIAM.
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       BFF_PUBLIC_ORIGIN: ${BFF_PUBLIC_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
-      BFF_ISSUER: ${BFF_ISSUER:-}
+      BFF_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
+      # The BFF asks KronIAM directly. A remote one, by its public address.
+      BFF_INTERNAL_ISSUER_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}
+      # The only names it may call without TLS, and only inside these networks.
+      BFF_PRIVATE_HOSTS: kroniam,operational,agent
       BFF_CONTEXT_URL: ${BFF_CONTEXT_URL:-}
       BFF_CONTEXT_TOKEN: ${BFF_CONTEXT_TOKEN:-}
-      BFF_OPERATIONAL_URL: ${BFF_OPERATIONAL_URL:-}
-      BFF_OPERATIONAL_RESOURCE: ${BFF_OPERATIONAL_RESOURCE:-}
-      BFF_OPERATIONAL_CLIENT_ID: ${BFF_OPERATIONAL_CLIENT_ID:-}
-      BFF_OPERATIONAL_CLIENT_SECRET: ${BFF_OPERATIONAL_CLIENT_SECRET:-}
-      BFF_AGENT_URL: ${BFF_AGENT_URL:-}
-      BFF_AGENT_RESOURCE: ${BFF_AGENT_RESOURCE:-}
-      BFF_AGENT_CLIENT_ID: ${BFF_AGENT_CLIENT_ID:-}
-      BFF_AGENT_CLIENT_SECRET: ${BFF_AGENT_CLIENT_SECRET:-}
+      BFF_OPERATIONAL_URL: ${BFF_OPERATIONAL_URL:-http://operational:8001}
+      BFF_OPERATIONAL_RESOURCE: https://operational.kronflow.internal
+      BFF_AGENT_URL: ${BFF_AGENT_URL:-http://agent:8002}
+      BFF_AGENT_RESOURCE: https://agent.kronflow.internal
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -31,4 +31,4 @@ services:
         condition: service_healthy
     stop_grace_period: 35s
     restart: unless-stopped
-    networks: [edge, services, cache, egress]
+    networks: [edge, services, cache, egress, identity]

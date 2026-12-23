@@ -16,6 +16,9 @@ services:
       SIGNING_KEY_ENCRYPTION_KEY: ${SIGNING_KEY_ENCRYPTION_KEY:-}
       OPERATIONAL_INTERNAL_TOKEN: ${OPERATIONAL_INTERNAL_TOKEN:-}
       BAILEYS_INTERNAL_TOKEN: ${BAILEYS_INTERNAL_TOKEN:-}
+      # Return address of the clients of KronIAM, and their identifiers when it is remote.
+      BFF_PUBLIC_ORIGIN: ${BFF_PUBLIC_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
+      KRONIAM_CLIENT_IDS: ${KRONIAM_CLIENT_IDS:-}
     volumes:
       - ../bootstrap/initialize.py:/initialize.py:ro
       - kronflow-postgres-config:/bootstrap/postgres
@@ -26,6 +29,9 @@ services:
       - kronflow-redis-config:/bootstrap/redis
       - kronflow-mail-config:/bootstrap/mail
       - kronflow-bff-config:/bootstrap/bff
+      - kronflow-kroniam-config:/bootstrap/kroniam
+      - kronflow-kroniam-postgres-config:/bootstrap/kroniam-postgres
+      - kronflow-kroniam-clients:/bootstrap/kroniam-clients
 
 volumes:
   kronflow-postgres-config:
@@ -36,3 +42,6 @@ volumes:
   kronflow-redis-config:
   kronflow-mail-config:
   kronflow-bff-config:
+  kronflow-kroniam-config:
+  kronflow-kroniam-postgres-config:
+  kronflow-kroniam-clients:

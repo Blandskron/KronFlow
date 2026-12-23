@@ -18,7 +18,7 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | Agent | [backend/agent](backend/agent/README.md) | FastAPI: channel-agnostic conversational runtime, business context extraction/RAG, simulation and optional Groq LLM calls |
 | Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis, delivery through Resend, and bounces and complaints handed to Operational |
 | WhatsApp lab | [backend/baileys](backend/baileys/README.md) | Node/TypeScript: optional private QR pairing per tenant, consent-gated text ingestion with durable turn handoff, and idempotent human replies for the outbox worker |
-| Identity provider (in transition) | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack on its own network and volume. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
+| Identity provider (in transition) | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack behind the gateway, with its own PostgreSQL and networks. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
 | Browser session for KronIAM (off by default) | [backend/bff](backend/bff/README.md) | FastAPI + Redis: opaque cookie, encrypted tokens and a proxy to Operational and Agent. No database. Started only with `COMPOSE_PROFILES=bff` |
 | Gateway | [deploy/gateway](deploy/README.md#gateway) | Unprivileged NGINX, the single entry: TLS, one host per surface and a closed list of routes. No other KronFlow service publishes a port |
 | Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`networks`, `infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `bff`, `gateway`), credential init and smoke verification |
@@ -83,7 +83,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | Agent | 29 operaciones y 3 de salud | Ninguno en producción: delega en Operational | CRM, Baileys, Operational (webchat) |
 | Mail | 5 operaciones | Redis 1: idempotencia y webhooks vistos | Auth, worker, Resend |
 | Baileys | 7 operaciones, una réplica | Credenciales de WhatsApp en volumen | Auth, worker |
-| KronIAM 1.0.0 | Imagen oficial | Volumen propio con SQLite | Nadie todavía |
+| KronIAM | Imagen oficial, detrás del gateway | PostgreSQL y volumen propios | Nadie todavía |
 
 **Acceso.** Angular guarda access y refresh token en `localStorage` y llama a las tres API por el gateway, en su mismo origen, con `Authorization` y `X-Tenant-ID`. Auth firma el JWT con tenant, roles, permisos y plan. Operational y Agent validan firma y revocación en Redis, cada uno con [su copia](backend/agent/app/core/security.py) del mismo código. El [BFF](backend/bff/README.md) es un servicio propio, apagado por defecto.
 
@@ -239,10 +239,12 @@ Redes en vigor desde A-07. [Matriz completa](deploy/README.md#redes).
 | `cache` | Redis y quienes lo usan: todos los anteriores menos Baileys, CRM y landing | No |
 | `egress` | Auth, Operations, worker, Agents, Baileys, Email y BFF | Sí |
 | `kroniam-network` | KronIAM y gateway | Sí |
+| `identity` | KronIAM, Operations, Agents y BFF | No |
+| `identity-data` | KronIAM, su PostgreSQL y su mantenimiento | No |
 
-Cambios sobre el diseño inicial: Redis tiene red propia, porque Email, Agents y BFF lo necesitan y no deben alcanzar PostgreSQL. Agents sigue en `edge` mientras el CRM lo llame directamente (F9-04). KronIAM se separa de su base (`identity-data`) y entra en `services` en F2-02.
+Cambios sobre el diseño inicial: Redis tiene red propia, porque Email, Agents y BFF lo necesitan y no deben alcanzar PostgreSQL. Agents sigue en `edge` mientras el CRM lo llame directamente (F9-04). KronIAM se separa de su base (`identity-data`) y tiene una red `identity` con quienes le preguntan, en lugar de entrar en `services`: así Auth, Email y Baileys no lo alcanzan.
 
-Solo se publican el gateway y KronIAM, este en loopback hasta F2-02. Un [archivo opcional](deploy/README.md#diagnóstico-y-vuelta-atrás) abre puertos de diagnóstico. KronFlow debe seguir arrancando con un único comando.
+Solo se publica el gateway. Un [archivo opcional](deploy/README.md#diagnóstico-y-vuelta-atrás) abre puertos de diagnóstico. KronFlow debe seguir arrancando con un único comando.
 
 ### Flujos principales
 
@@ -412,7 +414,7 @@ El 22 de diciembre de 2026 el propietario confirmó que ninguna instalación suy
 - **F4-01, F4-02 y F9-01 no son necesarias.** No hay personas que importar, activar ni pasar por un piloto. Se conservan aquí por si aparecen.
 - **F9-02 es un corte único**, sin lotes ni 14 días de espera: se invalidan todas las sesiones y claves de Auth a la vez.
 - **F7-01 no espera 30 días** de observación.
-- **F1-03 sigue pendiente.** El dominio definitivo se elige antes de la primera persona real.
+- **De F1-03 solo falta el dominio definitivo.** Se elige antes de la primera persona real.
 
 **Condición.** Si alguna instalación recibe usuarios reales antes de F9-02, estas tareas vuelven. KronFlow es público: quien tenga una instalación propia con usuarios no podrá conservar sus accesos al actualizar a la versión sin Auth, y las notas de esa versión deben decirlo.
 
@@ -426,7 +428,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 - **Objetivo y alcance:** Reducir lo que un fallo puede alcanzar y poder medir, sin cambiar el comportamiento del producto.
 - **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha), A-04 (hecha), F7-02 (hecha), F1-02 (hecha), F2-03 (hecha) · F1-03 B
-- **Orden:** Solo queda F1-03.
+- **Orden:** Solo queda el dominio definitivo de F1-03.
 - **Prioridad:** P0
 - **Riesgos:** Perder el acceso a la base al cambiar de rol, o cortar un servicio al rotar. Se ensaya sobre una copia y con doble credencial.
 - **Validación funcional:** El CRM, WhatsApp simulado, campañas y correo dan el mismo resultado que antes.
@@ -437,9 +439,9 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 2. Entrada única
 
 - **Objetivo y alcance:** Un solo punto público con TLS, límites y rutas internas cerradas. KronIAM en perfil de producción detrás de él.
-- **Tareas:** A-05 (hecha), A-06 (hecha), A-07 (hecha) · F2-02 A · F2-04 M
-- **Orden:** F2-02 tras F1-03. F2-04 al final.
-- **Dependencias:** Etapa 1. F1-03 solo para F2-02 y F2-04.
+- **Tareas:** A-05 (hecha), A-06 (hecha), A-07 (hecha) · F2-02 (hecha) · F2-04 M
+- **Orden:** F2-04, que ya puede empezar.
+- **Dependencias:** Etapa 1. El dominio de F1-03, solo para abrirlo a personas reales.
 - **Prioridad:** P0
 - **Riesgos:** Contar a todos los clientes como uno (H6), romper webhooks registrados o cortar cargas grandes y WebSocket.
 - **Validación funcional:** Webchat, formularios, webhooks firmados, voz, subida de adjuntos y recorrido completo del CRM por el gateway.
@@ -450,9 +452,9 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 3. Identidad y BFF
 
 - **Objetivo y alcance:** Acceso completo con KronIAM a través del BFF, con datos sintéticos y desactivado por defecto.
-- **Tareas:** A-08 (hecha) · F3-01 M · F3-02 A · F3-03 A · F3-04 A · F3-05 A
-- **Orden:** F3-01, F3-02, F3-03, F3-04 y F3-05.
-- **Dependencias:** Etapa 2 y F1-03.
+- **Tareas:** A-08 (hecha) · F3-01 (hecha) · F3-02 A · F3-03 A · F3-04 A · F3-05 A
+- **Orden:** F3-02, que ya puede empezar, F3-03, F3-04 y F3-05.
+- **Dependencias:** Etapa 2.
 - **Prioridad:** P0
 - **Riesgos:** Mezclar autoridades, perder MFA en acciones críticas o cerrar sesiones por una renovación repetida.
 - **Validación funcional:** Entrada, varias pestañas, cambio de tenant, expiración y salida.
@@ -634,7 +636,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
   - Aparte, con servidores de eco: cabeceras falsificadas, escritura fallida sin repetir, HTTP/2 y recuperación en 3 s tras cambiar la IP de un servicio.
 - **Reversión:** Retirar `gateway.yml`. Nadie depende de él aún.
 - **Límites:**
-  - KronIAM recibe las peticiones, pero solo contesta en sus rutas de salud: rechaza un host que no es su dirección pública (F2-02).
+  - KronIAM recibe las peticiones, pero solo contesta en sus rutas de salud: rechaza un host que no es su dirección pública. Resuelto en F2-02.
   - Sin puerto 80 y sin comparar la latencia con la línea base.
   - No se probó con webhooks reales de Meta, Twilio, Shopify, Mercado Pago ni Resend.
 
@@ -665,7 +667,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 - **Reversión:** `TRUSTED_PROXY_COUNT=0` y acceso directo.
 - **Límites:**
   - Dos réplicas pueden admitir alguna petición de más cuando coinciden en el último hueco.
-  - `KRONIAM_TRUSTED_PROXIES` queda en F2-02: pide direcciones de red y hoy KronIAM se usa por su puerto directo.
+  - `KRONIAM_TRUSTED_PROXIES` quedó para F2-02, ya hecha.
   - Los webhooks de proveedores solo tienen la firma: no hay un límite por credencial.
 
 ##### A-07 · Traslado del tráfico y redes separadas
@@ -716,7 +718,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 - **Aceptación:** Cumplida. La imagen no contiene el dominio ni la contraseña de PostgreSQL, y `run_bff.py` da el mismo resultado que antes.
 - **Pruebas:** 29 unitarias, con rotación de claves. El laboratorio completo en Chromium con KronIAM 1.0.0 y dos procesos. El smoke estándar lo arranca, comprueba su usuario de Redis y sus redes, y lo vuelve a apagar.
 - **Reversión:** Vaciar `COMPOSE_PROFILES`. El módulo anterior sigue en Operational y F3-03 lo retira.
-- **Límites:** En Compose todavía no se puede entrar: las direcciones internas son HTTP y el servicio exige HTTPS o loopback (K4, F2-02). Sin límite propio en `/bff/login` ni sesión para quien no tiene empresa (F3-03).
+- **Límites:** En Compose todavía no se puede entrar: falta quien sirva el contexto de la persona (F3-02). Sin límite propio en `/bff/login` ni sesión para quien no tiene empresa (F3-03).
 
 ##### A-09 · Límites internos de Operations
 
@@ -789,7 +791,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 ##### A-14 · Capacidad y recuperación conjunta
 
 - **Prioridad y estado:** P0 · `Pendiente`
-- **Objetivo y alcance:** Demostrar que el conjunto escala y se recupera, con objetivos fijados en F1-03.
+- **Objetivo y alcance:** Demostrar que el conjunto escala y se recupera, con el RPO y el RTO de F1-03, y proponer los umbrales de carga y disponibilidad.
 - **Subtareas:** Dos réplicas de Operations, Agents, BFF y worker. Reparto justo entre tenants y cupo por tipo de efecto. Límite de conexiones a PostgreSQL. Copia coordinada de bases, adjuntos, claves y credenciales de WhatsApp. Guía de restauración en orden, con las bajas reaplicadas.
 - **Dependencias:** A-02, A-07, F1-03, F2-04.
 - **Componentes:** Todos, `deploy/README.md`, `RELEASE_READINESS.md`.
@@ -802,7 +804,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 **Objetivo.** Adoptar KronIAM (`blandskron/kroniam:latest`, hoy 1.0.0) como proveedor de identidad y retirar `backend/auth` por completo, sin perder capacidades de KronFlow y usando solo interfaces públicas y documentadas de KronIAM.
 
-**Diagnóstico del 22 de diciembre de 2026, KronFlow `e8b9212`.** Sustituye al del 21 de diciembre (`658c839`), hecho sobre versiones de desarrollo. **El cambio de autoridad sigue bloqueado** y Auth es el único emisor operativo. No se ha encontrado una carencia documentada de KronIAM 1.0.0 que impida retirar Auth. KronIAM 1.0.0 arranca con el resto de KronFlow y es la única versión del proyecto, pero ningún servicio lo usa todavía. De las tareas F2 a F9 están hechas F2-01 y F4-04. F1-02 y F2-03 están en curso.
+**Diagnóstico del 22 de diciembre de 2026, KronFlow `e8b9212`.** Sustituye al del 21 de diciembre (`658c839`), hecho sobre versiones de desarrollo. **El cambio de autoridad sigue bloqueado** y Auth es el único emisor operativo. No se ha encontrado una carencia documentada de KronIAM 1.0.0 que impida retirar Auth. KronIAM 1.0.0 arranca con el resto de KronFlow y es la única versión del proyecto, pero ningún servicio lo usa todavía. De las tareas F2 a F9 están hechas F2-01, F2-02, F2-03, F3-01 y F4-04.
 
 **Cómo leerlo.** [Capacidades y brechas](#kroniam-100-capacidades-y-brechas) · [Inventario de Auth](#inventario-y-destino) · [Decisiones](#decisiones-de-arquitectura) · [Contrato objetivo](#contrato-objetivo-y-coexistencia) · [Fases](#fases-y-tareas) · [Criterios obligatorios](#criterios-obligatorios-y-dónde-se-validan) · [Historial](#historial-tareas-01-a-23)
 
@@ -810,7 +812,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/KronIAM/tree/v1.0.0), commit `7d62434`. Índice de la imagen en Docker Hub: `sha256:ed891092c202f29339f5c445661fee2bd3cf5195a5e9b549771a83d5cca75c7e`, para `amd64` y `arm64`. **Descargada y ejecutada en KronFlow el 22 de diciembre de 2026** en `amd64`, con ese digest, ese commit en su etiqueta OCI y SBOM adjunto. No lleva procedencia (B10).
 
-**Imagen en uso.** Por decisión del propietario, desde el 22 de diciembre de 2026 el proyecto usa `blandskron/kroniam:latest`, que sigue la rama principal de KronIAM. Ese día era el commit `58c456b`, con logotipos y documentación nuevos sobre 1.0.0, y pasó completo el laboratorio de las tareas 21 a 23. Un cambio de KronIAM llega sin un cambio aquí: lo detecta la CI. KronIAM recomienda fijar una versión estable en producción, y F2-02 debe decidirlo.
+**Imagen en uso.** Por decisión del propietario, desde el 22 de diciembre de 2026 el proyecto usa `blandskron/kroniam:latest`, que sigue la rama principal de KronIAM. Ese día era el commit `58c456b`, con logotipos y documentación nuevos sobre 1.0.0, y pasó completo el laboratorio de las tareas 21 a 23. Un cambio de KronIAM llega sin un cambio aquí: lo detecta la CI. KronIAM recomienda fijar una versión estable en producción. **Decisión de F2-02:** se mantiene `latest` mientras no haya usuarios reales y `KRONIAM_IMAGE` permite fijarla. Es obligatorio hacerlo antes de la primera persona real (F8-01).
 
 - **Documentado:** lo afirma KronIAM en 1.0.0.
 - **Verificado:** KronFlow lo probó con la imagen 1.0.0 y datos sintéticos ([tareas 21 a 23](#historial-tareas-01-a-23) y F2-01).
@@ -826,7 +828,7 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | Organizaciones, grupos, invitaciones y políticas de acceso | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/organizaciones.md), desde la consola | Solo `organization` y la política de segundo factor, con `latest` |
 | Importación de personas | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/importar.md): repetible, con ensayo y correspondencia de `sub`. Sin contraseñas, roles ni factores | No |
 | Exportar y borrar la propia cuenta | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/personas.md#tus-datos), por la persona en su cuenta | No |
-| PostgreSQL, TLS, copia y actualización | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/produccion.md), con Compose de producción | Solo copia y restauración con SQLite |
+| PostgreSQL, TLS, copia y actualización | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/produccion.md), con Compose de producción | PostgreSQL y TLS, con `latest` (1.0.1). Copia y restauración, solo con SQLite |
 | `client_credentials` | [Solo para leer el directorio de miembros](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/organizaciones.md#directorio-de-miembros-para-una-aplicación) | No |
 
 **Brechas reevaluadas.** Un bloqueo se cierra solo con la evidencia indicada en su tarea.
@@ -841,8 +843,8 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | B6 | No se importan contraseñas ni factores | Cada persona fija contraseña (15 caracteres o más) y reinscribe su MFA | Persiste por diseño. Sin efecto mientras no haya usuarios reales |
 | B7 | Activar a cada persona importada exige un enlace creado en la consola | Coste manual. No se documenta una activación por lotes | Persiste. Sin efecto mientras no haya usuarios reales |
 | B8 | [El correo de una cuenta no se puede cambiar](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/personas.md#sesiones-y-contraseña) | Hay que corregirlo antes de importar | Persiste. La persona debe crear su cuenta con el correo correcto |
-| B9 | [Una sola réplica](https://github.com/Blandskron/KronIAM/blob/v1.0.0/CHANGELOG.md) | KronIAM es punto único de fallo del acceso humano | Persiste. Umbral en F1-03, prueba en F8-02 |
-| B10 | [Sin revisión de seguridad externa](https://github.com/Blandskron/KronIAM/blob/v1.0.0/SECURITY.md), sin plazo de respuesta, un solo mantenedor, imagen sin firma ni procedencia | Riesgo para datos reales | Persiste. Lo acepta o no el propietario. F1-03, F8-01 |
+| B9 | [Una sola réplica](https://github.com/Blandskron/KronIAM/blob/v1.0.0/CHANGELOG.md) | KronIAM es punto único de fallo del acceso humano | Persiste. Aceptado en F1-03, prueba en F8-02 |
+| B10 | [Sin revisión de seguridad externa](https://github.com/Blandskron/KronIAM/blob/v1.0.0/SECURITY.md), sin plazo de respuesta, un solo mantenedor, imagen sin firma ni procedencia | Riesgo para datos reales | Persiste. Aceptado en F1-03 mientras no haya usuarios reales. F8-01 |
 | B11 | [Conformidad OIDC](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/conformidad/README.md): 2 módulos pasan, 30 fallan y 3 se omiten, medida con una versión anterior a la 1.0. KronIAM atribuye 27 fallos a exigir PKCE | No afecta a clientes con PKCE, pero no hay resultado de 1.0.0 | Persiste. F2-03 cubre nuestro uso |
 | B12 | Latencia de introspección sin medir con red y TLS | Se consulta en cada petición | Persiste. F8-02 |
 | B13 | [El issuer no se puede cambiar](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/09-imagen-y-operacion.md#cambios-en-una-instalación-en-uso) sin migrar cada cliente. Las passkeys dependen del dominio | El dominio definitivo se elige antes de la primera persona real | Decisión. F1-03 |
@@ -855,7 +857,7 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | K1 | Las API distinguen el emisor por [la forma del token](backend/operational/app/core/external_identity.py) (`is_opaque`), que KronIAM excluye de su contrato | F3-02 |
 | K2 | El [BFF](backend/bff/app/main.py) descarta `acr`, `amr` y `auth_time`, y Operational no comprueba MFA. Hoy solo [Auth](backend/auth/apps/shared/permissions.py) lo exige en acciones críticas | F3-05 |
 | K3 | Una persona sin tenant activo no obtiene sesión en el BFF, así que no podría crear su empresa | F3-03, F5-01 |
-| K4 | La configuración del BFF y de las API solo admite HTTPS o loopback. Rechazaría la [dirección interna](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/06-decisiones.md#adr-16) `http://kroniam:8000` | F2-02 |
+| K4 | La configuración del BFF y de las API solo admite HTTPS o loopback. Rechazaría la [dirección interna](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/06-decisiones.md#adr-16) `http://kroniam:8000`. **Resuelta:** HTTP solo hacia los nombres configurados | F2-02 |
 | K5 | Si KronIAM no responde, las API contestan 401, igual que con un token inválido | F3-02 |
 | K6 | Una sesión anterior al corte puede seguir abierta hasta 10 minutos, y una respuesta en curso hasta 120 segundos | F3-04 |
 | K7 | Las tareas 13 a 15 son pilotos, con un tope de 500 mensajes de contacto. La base desechable, el bloqueo global y la copia completa de las tareas 12 y 22 quedaron resueltos en F4-04 | F5-03, F5-04 |
@@ -881,19 +883,19 @@ Rutas actuales relativas a `/api/v1/`. Referencia verificada: 70 rutas, 91 opera
 
 ### Decisiones de arquitectura
 
-Propuestas de este roadmap. Las marcadas con † necesitan la confirmación del propietario en F1-03.
+Propuestas de este roadmap. El propietario confirmó D4 y D9 en [F1-03](#f1-03--decisiones-del-propietario).
 
 | ID | Decisión | Motivo |
 | --- | --- | --- |
 | D1 | KronIAM es un producto externo. Se consume su imagen, OIDC, introspección, directorio, manifiesto y órdenes documentadas. Nunca su base de datos ni su HTML | Es lo único que su contrato mantiene |
 | D2 | Los tokens de acceso son opacos y se validan por introspección. El emisor lo determina el canal o la configuración, no el aspecto del token | Contrato 1.0.0 |
 | D3 | La persona es `(iss, sub)`. El correo es un dato de contacto y nunca vincula | El correo puede coincidir o cambiar de dueño |
-| D4 † | **Una organización de KronIAM para KronFlow, no una por tenant.** El `organization` del token se compara con la esperada y no resuelve el tenant | Crear organizaciones y miembros no tiene API, el token lleva una sola y el registro abierto crea la cuenta en la inicial. Reconsiderar por cliente empresarial cuando exista API de escritura |
+| D4 | **Una organización de KronIAM para KronFlow, no una por tenant.** El `organization` del token se compara con la esperada y no resuelve el tenant | Crear organizaciones y miembros no tiene API, el token lleva una sola y el registro abierto crea la cuenta en la inicial. Reconsiderar por cliente empresarial cuando exista API de escritura |
 | D5 | Tenants, membresías, invitaciones, planes, roles y permisos quedan en Operational. Los `roles` de KronIAM no conceden nada | Son datos comerciales. El plan limita los permisos y cambia sin pasar por la identidad |
 | D6 | Se mantiene el BFF de la tarea 23 para el navegador | Los tokens no llegan a Angular, une las dos audiencias y ya resolvió renovación, CSRF y varias pestañas. La alternativa, un cliente público en Angular, expone tokens a XSS |
 | D7 | Introspección en cada petición, sin caché. Si F8-02 obliga a usarla, 30 segundos como máximo | KronIAM admite 60. El margen cubre el resto del camino hasta el límite de 60 segundos |
 | D8 | Tres fronteras separadas: personas por KronIAM, servicios por `X-Internal-Token` y canales por clave de ingesta o firma | Una caída de KronIAM no debe parar WhatsApp, webhooks, worker ni campañas |
-| D9 † | KronIAM tiene su propio SMTP. `backend/mail` conserva el correo del producto | KronIAM solo habla SMTP y Mail solo ofrece HTTP |
+| D9 | KronIAM tiene su propio SMTP. `backend/mail` conserva el correo del producto | KronIAM solo habla SMTP y Mail solo ofrece HTTP |
 | D10 | Contraseñas, factores, sesiones, enlaces y claves de firma no se migran | KronIAM no los admite, y copiarlos ampliaría la exposición |
 
 ### Contrato objetivo y coexistencia
@@ -1003,11 +1005,29 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F1-03 · Decisiones del propietario
 
-- **Prioridad y estado:** P0 · `Decisión`
+- **Prioridad y estado:** P0 · `Decisión`: **solo falta el dominio**. El resto lo aceptó el propietario el 23 de diciembre de 2026
 - **Objetivo y alcance:** Confirmar D4 y D9. Fijar dominio e issuer definitivos, instancia dedicada o compartida con otros productos, MFA obligatorio u opcional, registro abierto o no, proveedores externos, y objetivos de disponibilidad, pérdida (RPO) y recuperación (RTO). Aceptar o no los riesgos B9 y B10.
 - **Dependencias:** F1-01. F1-02 para dimensionar.
 - **Componentes:** Gobierno, `RELEASE_READINESS.md`.
 - **Riesgos y mitigación:** Elegir un issuer provisional obligaría a migrar clientes y perder passkeys (B13): sin decisión no hay personas reales. En una instancia compartida, el registro abierto da entrada a todas las aplicaciones de la organización inicial.
+- **Decisiones aceptadas:**
+
+| Tema | Decisión | Motivo |
+| --- | --- | --- |
+| Instancia | Dedicada a KronFlow, con una sola organización (D4) | El registro abierto no da entrada a otros productos |
+| MFA | Obligatorio para propietarios y administradores. Opcional para el resto | Protege a quien más puede hacer sin frenar al equipo |
+| Registro | Abierto, con el correo verificado | Igual que el alta actual |
+| Proveedores externos | Solo Google al principio | Es el único que ofrece Auth |
+| Correo de identidad | SMTP propio de KronIAM (D9) | KronIAM solo habla SMTP |
+| Recuperación | Perder como máximo 24 h de datos (RPO) y volver en 4 h (RTO) | Basta con una copia diaria |
+| B9, una sola réplica | Aceptado | Sin usuarios reales, una parada no afecta a nadie |
+| B10, sin revisión externa | Aceptado mientras no haya usuarios reales | Se decide de nuevo antes de la primera persona real |
+
+- **Pendiente:** el dominio definitivo, del que salen el issuer y los hosts del gateway. **No frena la construcción:** la dirección es un valor de configuración y hasta entonces se usa `id.kronflow.localhost`. Sí impide dar acceso a personas reales (B13).
+- **Consecuencias:**
+  - La política de KronIAM exige el segundo factor a toda la organización o a nadie. La diferencia por rol la aplica KronFlow, que conoce los roles (F3-05).
+  - Las acciones críticas siguen pidiendo MFA a cualquier persona, como hoy.
+  - Los umbrales de disponibilidad, latencia y carga no se han fijado. Se proponen con las medidas de A-14, antes de F8-02.
 - **Aceptación:** Cada decisión queda anotada aquí con fecha, responsable y motivo.
 - **Pruebas:** Revisión de coherencia con F2 a F9.
 - **Reversión:** Se puede revisar libremente hasta la primera persona real.
@@ -1030,14 +1050,25 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F2-02 · Topología de servicio
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026. La dirección es provisional hasta elegir el dominio de F1-03
 - **Objetivo y alcance:** Definir KronIAM como microservicio de KronFlow con perfil de producción: PostgreSQL propio, TLS en el proxy, secretos en archivos, sistema de solo lectura, dirección interna y mantenimiento diario. Admitir también un KronIAM remoto.
 - **Dependencias:** F2-01, F1-03, A-05.
-- **Componentes:** `deploy/compose`, `deploy/bootstrap/initialize.py`, configuración del BFF y de las API.
-- **Riesgos y mitigación:** Compartir base o red ampliaría un compromiso: base, credenciales y red propias. Por HTTP interno los tokens viajan sin cifrar: admitirlo solo para el nombre configurado en una red privada, o usar TLS (K4). Sin `KRONIAM_TRUSTED_PROXIES`, los límites de acceso contarían a todos como un cliente.
-- **Aceptación:** Navegador y servicios ven el mismo issuer. PostgreSQL y el puerto interno no se publican. KronFlow arranca y atiende canales aunque KronIAM esté apagado.
-- **Pruebas:** Topología local y remota con TLS. Intento de acceso desde redes no autorizadas. Perfil de producción que rechaza HTTP y SQLite.
-- **Reversión:** Retirar el servicio y conservar su volumen. Auth no cambia.
+- **Componentes:** [kroniam.yml](deploy/compose/kroniam.yml), [initialize.py](deploy/bootstrap/initialize.py), configuración del BFF y de las API, [identity_smoke.py](deploy/bootstrap/identity_smoke.py). [Guía](deploy/README.md#kroniam).
+- **Diseño:**
+  - Issuer `https://id.kronflow.localhost:8443`, detrás del gateway. El puerto 8090 desaparece.
+  - KronIAM es dueño de su base, sin ser superusuario. La clave del servidor no sale de él.
+  - Red `identity` propia para quienes preguntan a KronIAM, en vez de `services`: Auth, Email y Baileys no la necesitan.
+  - KronIAM calcula al arrancar la red que comparte con el gateway y solo confía en ella. Una subred fija chocaría entre instalaciones.
+  - HTTP solo hacia nombres configurados, sin dominio ni direcciones IP. El issuer y el origen del CRM siguen exigiendo HTTPS o loopback (K4).
+  - El BFF comprueba por separado las direcciones que abre el navegador, públicas, y las que llama él, internas.
+- **Evidencia**, con `latest` (1.0.1), en `amd64` y con datos sintéticos:
+  - Los dos smokes pasan desde cero y comprueban el issuer por ambas direcciones, la matriz de redes, el rol de la base, el rechazo de HTTP y SQLite y que una IP falsificada no llega a KronIAM.
+  - Con KronIAM y su base parados, el CRM, las tres API y un canal contestan, y Agent se recrea sin esperarlo.
+  - Entrada en Chromium por el gateway: el BFF canjea y revoca los códigos por la dirección interna.
+  - KronIAM remoto: un segundo KronFlow, sin instancia propia, usó la del primero por HTTPS. Sin confiar en su certificado, la conexión se rechaza.
+  - Actualización desde `4ea5cec` con datos, vuelta atrás a la instancia de `8090` y nueva actualización. No se perdió ninguna.
+- **Límites:** Sin ensayar en `arm64`, con dominio y certificado públicos ni con correo saliente. La copia y la restauración con PostgreSQL son F2-04. Los tokens viajan sin cifrar dentro de la red `identity`.
+- **Reversión:** Desplegar la versión anterior: recupera la instancia de antes y conserva los volúmenes nuevos. Ensayada. Auth no cambia.
 
 ##### F2-03 · Contrato verificado con 1.0.0
 
@@ -1060,7 +1091,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F2-04 · Copia, restauración y actualización
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Lista`
 - **Objetivo y alcance:** Operar KronIAM: copia de PostgreSQL y de sus claves, restauración aislada, paso a una versión posterior, rotación de la clave de firma y recuperación del propietario.
 - **Dependencias:** F2-02.
 - **Componentes:** `deploy/README.md`, tareas del operador.
@@ -1073,18 +1104,23 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F3-01 · Registro declarativo de clientes
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026
 - **Objetivo y alcance:** Registrar KronFlow con manifiestos repetibles: una aplicación y un recurso para Operational, otra para Agent, un cliente web del BFF en cada una y un cliente de introspección por API.
 - **Dependencias:** F2-03, F1-03.
-- **Componentes:** `deploy/bootstrap`, secretos del operador.
-- **Riesgos y mitigación:** Un secreto compartido uniría audiencias: uno por cliente, en archivo y rotable. Retornos exactos, sin comodines.
-- **Aceptación:** Repetir el manifiesto responde sin cambios. Un cliente no puede introspeccionar el recurso de otro. Rotar un secreto no corta sesiones más allá de lo medido.
-- **Pruebas:** Alta, repetición, rotación, retorno alterado y audiencia cruzada.
-- **Reversión:** Desactivar los clientes. No afecta a Auth.
+- **Componentes:** [initialize.py](deploy/bootstrap/initialize.py) escribe manifiestos y secretos, [register_clients.py](deploy/bootstrap/register_clients.py) los aplica dentro de la imagen de KronIAM. [Guía](deploy/README.md#clientes-de-kronflow).
+- **Diseño:** Se aplica en cada arranque. Un secreto por cliente, que solo reciben KronIAM y quien lo usa. Las aplicaciones se declaran propias (`first_party`), así que la persona ve «KronFlow» y no se le pide permiso. Compose entrega a cada servicio su audiencia y su cliente, con el perfil apagado.
+- **Evidencia**, con `latest` (1.0.1) y tokens reales:
+  - Alta en el primer arranque. Repetir responde «Sin cambios».
+  - Un retorno con una barra, una consulta u otro dominio de más recibe 400, sin redirección.
+  - Cada API acepta su token y rechaza el de la otra, el de renovación y el ID Token.
+  - Rotar `operational-api`: el secreto anterior deja de valer en el acto y el token abierto sigue activo. Operational tardó 7,9 segundos en reiniciarse con el nuevo. Rotar `agent-web`: el token de renovación anterior sirve con el secreto nuevo.
+  - Ningún secreto ni token en los registros.
+- **Límites:** KronIAM no admite dos secretos a la vez, así que cada rotación tiene ese corte. Los códigos y audiencias son únicos: una instancia de KronIAM sirve a un KronFlow. Los identificadores se leen de la salida de su CLI, que podría cambiar con `latest`: si falta uno, el arranque falla.
+- **Reversión:** Desactivar los clientes en la consola. No afecta a Auth.
 
 ##### F3-02 · Validación en Operational y Agent
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Lista`
 - **Objetivo y alcance:** Llevar el perfil de la tarea 22 a calidad de producción. Elegir emisor por canal o configuración (K1), comprobar `organization` esperada y separar «token inválido» de «proveedor caído» (K5).
 - **Dependencias:** F2-02, F2-03.
 - **Componentes:** `external_identity.py` y `security.py` en `backend/operational` y `backend/agent`.
@@ -1122,7 +1158,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Dependencias:** F3-03, F1-03.
 - **Componentes:** BFF, contexto de identidad, permisos de Operational, Angular.
 - **Riesgos y mitigación:** La introspección no da `acr` (B3) y `acr_values` no obliga: se comprueba el `acr` recibido. Nunca se acepta una cabecera del navegador. La política de segundo factor de la organización es una segunda barrera.
-- **Aceptación:** Con `acr` 1 la acción crítica devuelve un error propio y ofrece volver a entrar. Con `acr` 2 y acceso reciente, se permite. Una llamada directa a la API sin esa prueba se deniega.
+- **Aceptación:** Un propietario o administrador sin segundo factor no entra al CRM hasta configurarlo. Con `acr` 1 la acción crítica devuelve un error propio y ofrece volver a entrar. Con `acr` 2 y acceso reciente, se permite. Una llamada directa a la API sin esa prueba se deniega.
 - **Pruebas:** Matriz acción por nivel. TOTP, código de recuperación y passkey. `acr` ausente o falsificado y acceso antiguo.
 - **Reversión:** Bloquear las acciones críticas para sesiones de KronIAM.
 
@@ -1342,7 +1378,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Dependencias:** F3-04, F2-02, A-14.
 - **Componentes:** Operational, Agent, BFF, Redis, KronIAM.
 - **Riesgos y mitigación:** Una réplica con 2 procesos de 8 hilos (B9, B12): puede saturarse. Límite de espera, corte rápido y reserva para canales. Más caché nunca a costa de los 60 segundos.
-- **Aceptación:** Latencia y errores dentro de los umbrales de F1-03, con la carga que fije esa decisión. Con KronIAM o Redis caídos, 503 rápido, canales activos y recuperación sin intervención.
+- **Aceptación:** Latencia, errores y carga dentro de los umbrales que se fijen con las medidas de A-14. Con KronIAM o Redis caídos, 503 rápido, canales activos y recuperación sin intervención.
 - **Pruebas:** Carga creciente, caída y vuelta de cada pieza, respuesta lenta y renovación masiva simultánea.
 - **Reversión:** Mantener a las personas en Auth.
 

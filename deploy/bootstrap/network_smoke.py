@@ -5,24 +5,27 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-# Service: (PostgreSQL, Redis, Operational, Internet). A service missing here fails the check.
+# Service: (PostgreSQL, Redis, Operational, KronIAM, its PostgreSQL, Internet). A service missing here fails the check.
 REACH = {
-    "gateway": (False, False, True, True),
-    "app": (False, False, True, False),
-    "landing": (False, False, True, False),
-    "auth": (True, True, True, True),
-    "operational": (True, True, True, True),
-    "operational-worker": (True, True, True, True),
-    "agent": (False, True, True, True),
-    "mail": (False, True, True, True),
-    "baileys": (False, False, True, True),
-    "bff": (False, True, True, True),
-    "kroniam": (False, False, False, True),
-    # They share their own network with Operational and start no connection.
-    "postgres": (True, False, True, False),
-    "redis": (False, True, True, False),
+    "gateway": (False, False, True, True, False, True),
+    "app": (False, False, True, False, False, False),
+    "landing": (False, False, True, False, False, False),
+    "auth": (True, True, True, False, False, True),
+    "operational": (True, True, True, True, False, True),
+    "operational-worker": (True, True, True, False, False, True),
+    "agent": (False, True, True, True, False, True),
+    "mail": (False, True, True, False, False, True),
+    "baileys": (False, False, True, False, False, True),
+    "bff": (False, True, True, True, False, True),
+    # Operational asks KronIAM in a network of their own, so KronIAM also reaches its port: every route there asks for a credential.
+    "kroniam": (False, False, True, True, True, True),
+    "kroniam-maintenance": (False, False, False, True, True, False),
+    # They share a network with whoever uses them and start no connection.
+    "kroniam-postgres": (False, False, False, True, True, False),
+    "postgres": (True, False, True, False, False, False),
+    "redis": (False, True, True, False, False, False),
 }
-PORTS = {"postgres": 5432, "redis": 6379, "operational": 8001}
+PORTS = {"postgres": 5432, "redis": 6379, "operational": 8001, "kroniam": 8000, "kroniam-postgres": 5432}
 # By address, because a name that does not resolve would prove nothing. The way out is the default route.
 PROBE = """
 import json, socket, sys
@@ -47,7 +50,7 @@ def containers(project):
 
 
 def check_ports(running):
-    """From outside there is only the gateway, and KronIAM on this machine until its address changes (F2-02)."""
+    """From outside there is only the gateway."""
     published = {
         (service, port["HostIp"], int(port["HostPort"]))
         for service, item in running.items()
@@ -56,7 +59,6 @@ def check_ports(running):
     }
     assert published == {
         ("gateway", os.getenv("KRONFLOW_BIND_HOST") or "127.0.0.1", int(os.getenv("GATEWAY_PORT") or 8443)),
-        ("kroniam", "127.0.0.1", int(os.getenv("KRONIAM_PORT") or 8090)),
     }, published
 
 
@@ -74,7 +76,7 @@ def check_reach(running):
     with ThreadPoolExecutor(4) as pool:
         found = dict(zip(running, pool.map(probe, running)))
     wrong = {service: reach for service, reach in found.items() if REACH.get(service) != reach}
-    assert not wrong, f"(PostgreSQL, Redis, Operational, Internet): {wrong}"
+    assert not wrong, f"(PostgreSQL, Redis, Operational, KronIAM, its PostgreSQL, Internet): {wrong}"
 
 
 def check_networks(project):

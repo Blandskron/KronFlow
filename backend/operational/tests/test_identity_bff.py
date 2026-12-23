@@ -48,7 +48,7 @@ class SharedContractTests(unittest.TestCase):
 
     def test_the_transport_is_the_one_of_the_apis(self):
         profile, own = self.definitions("operational/app/core/external_identity.py"), self.definitions("bff/app/transport.py")
-        for name in ("NoRedirect", "opener", "is_opaque", "MAX_RESPONSE_BYTES"):
+        for name in ("NoRedirect", "opener", "is_opaque", "is_trusted_address", "_PRIVATE_HOST", "MAX_RESPONSE_BYTES"):
             self.assertEqual(profile[name], own[name], name)
         self.assertTrue(external_identity.is_opaque("opaque"))
 

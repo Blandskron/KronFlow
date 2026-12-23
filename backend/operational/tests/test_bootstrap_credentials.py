@@ -5,13 +5,17 @@ import hashlib
 import importlib.util
 import os
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy/bootstrap/initialize.py"
-SERVICES = ("postgres", "iam", "operational", "agent", "channel", "redis", "mail", "bff")
+SERVICES = (
+    "postgres", "iam", "operational", "agent", "channel", "redis", "mail", "bff",
+    "kroniam", "kroniam-postgres", "kroniam-clients",
+)
 
 
 class InitCase(unittest.TestCase):
@@ -131,3 +135,89 @@ class PairCredentialTests(InitCase):
         self.assert_separate(self.values())
         with self.assertRaises(SystemExit):
             self.change("rotate", "mail", "agent")
+
+
+class KronIamTests(InitCase):
+    def read(self, name):
+        return (self.root / name).read_text(encoding="utf-8")
+
+    def secrets(self):
+        return {client: self.read(f"{path}_secret") for client, path in self.script.CLIENTS.items()}
+
+    def test_the_instance_has_its_own_secrets_and_keeps_them(self):
+        self.run_init()
+        names = ("kroniam/database_url", "kroniam/master_key", "kroniam/secret_key", "kroniam-postgres/operator_password")
+        values = [self.read(name) for name in names]
+        url = urlsplit(values[0])
+        self.assertEqual((url.scheme, url.username, url.hostname, url.path), ("postgresql", "kroniam", "kroniam-postgres", "/kroniam"))
+        self.assertEqual(url.password, self.read("kroniam-postgres/password"))
+        self.assertEqual(len(base64.b64decode(values[1], validate=True)), 32)
+        self.assertGreaterEqual(len(values[2]), 50)
+        # The server's own password stays with the server.
+        self.assertFalse([p for p in self.root.rglob("*") if p.is_file() and p.parent.name != "kroniam-postgres" and values[3] in p.read_text(encoding="utf-8")])
+        self.run_init()
+        self.assertEqual([self.read(name) for name in names], values)
+
+    def test_the_manifests_separate_the_audiences_and_name_exact_addresses(self):
+        self.run_init(BFF_PUBLIC_ORIGIN="https://crm.example.test")
+        found = {api: tomllib.loads(self.read(f"kroniam/clients/{api}.toml")) for api in ("operational", "agent")}
+        self.assertEqual(len({m["resource"] for m in found.values()}), 2)
+        for api, manifest in found.items():
+            web, client = manifest["clients"]
+            self.assertEqual(web["redirect_uris"], ["https://crm.example.test/bff/callback"])
+            self.assertEqual(web["post_logout_redirect_uris"], ["https://crm.example.test/login"])
+            self.assertEqual((web["kind"], client["kind"]), ("web", "api"))
+            self.assertNotIn("redirect_uris", client)
+            for one in (web, client):
+                secret = self.read(f"kroniam/clients/{one['secret_file']}")
+                self.assertEqual(secret, self.secrets()[f"{api}-{one['name']}"])
+        self.assertEqual(len(set(self.secrets().values())), 4)
+
+    def test_the_audiences_are_those_of_compose(self):
+        compose = "".join((SCRIPT.parents[1] / "compose" / name).read_text(encoding="utf-8") for name in ("backend.yml", "bff.yml"))
+        self.run_init()
+        for api in self.script.APPLICATIONS:
+            resource = tomllib.loads(self.read(f"kroniam/clients/{api}.toml"))["resource"]
+            self.assertEqual(compose.count(f"_RESOURCE: {resource}\n"), 2, api)
+
+    def test_identifiers_come_from_the_registration_or_from_a_remote_operator(self):
+        self.run_init()
+        for client in self.script.CLIENTS:
+            (self.root / "kroniam-clients" / client).write_text(f"local-{client}", encoding="utf-8")
+        self.script.connect_clients(self.root)
+        self.assertEqual(self.read("bff/bff_agent_client_id"), "local-agent-web")
+        self.assertEqual(self.read("operational/external_identity_client_id"), "local-operational-api")
+        self.run_init(KRONIAM_CLIENT_IDS=", ".join(f"{client}=remote-{client}" for client in self.script.CLIENTS))
+        self.assertEqual(self.read("bff/bff_agent_client_id"), "remote-agent-web")
+        for wrong in ("agent-web=one", "agent-web", ",".join(f"{client}=" for client in self.script.CLIENTS)):
+            with self.assertRaises(SystemExit):
+                self.run_init(KRONIAM_CLIENT_IDS=wrong)
+
+    def test_a_rotation_changes_one_client_only(self):
+        self.run_init()
+        before = self.secrets()
+        for path in self.root.rglob("*"):
+            path.chmod(0o755)
+        with patch.dict(os.environ, {}, clear=True), patch("builtins.print"):
+            self.script.rotate_client("agent-api", self.root)
+        after = self.secrets()
+        self.assertEqual({client for client in before if before[client] != after[client]}, {"agent-api"})
+        self.assertEqual(self.read("kroniam/clients/agent-api.secret"), after["agent-api"])
+        with self.assertRaises(SystemExit):
+            self.script.rotate_client("agent", self.root)
+
+
+class TrustedProxyTests(unittest.TestCase):
+    def test_only_the_network_of_the_gateway_is_trusted(self):
+        spec = importlib.util.spec_from_file_location("kronflow_proxies", SCRIPT.with_name("trusted_proxies.py"))
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        routes = (
+            "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+            "eth0\t00000000\t010015AC\t0003\t0\t0\t0\t00000000\n"
+            "eth1\t000014AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+            "eth0\t000015AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+        )
+        self.assertEqual(script.network("172.21.0.3", routes), "172.21.0.0/16")
+        with self.assertRaises(SystemExit):
+            script.network("10.0.0.3", routes)

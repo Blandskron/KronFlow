@@ -291,6 +291,9 @@ class ConfigurationTests(unittest.TestCase):
             {"external_identity_issuer": "http://id.example.test"},
             {"external_identity_introspection_url": ""},
             {"external_identity_context_url": "http://operational:8001"},
+            # The name is listed, but the issuer is what the browser opens.
+            {"external_identity_issuer": "http://kroniam:8000", "external_identity_private_hosts": "kroniam"},
+            {"external_identity_introspection_url": "http://kroniam:8000/oauth/introspect", "external_identity_private_hosts": "operational"},
             {"external_identity_resource": ""},
             {"external_identity_client_secret": ""},
             {"external_identity_client_secret": "context-example"},
@@ -302,6 +305,22 @@ class ConfigurationTests(unittest.TestCase):
                 configuration(**change)
             self.assertNotIn("client-example", str(error.exception))
 
+    def test_http_is_only_for_the_listed_names_of_a_private_network(self):
+        settings = configuration(
+            external_identity_introspection_url="http://kroniam:8000/oauth/introspect",
+            external_identity_context_url="http://operational:8001", external_identity_private_hosts="kroniam,operational",
+        )
+        self.assertEqual(settings.external_identity_issuer, ISSUER)
+        for value, listed, trusted in (
+            ("https://id.example.test", "", True), ("http://localhost:1", "", True), ("http://kroniam:8000/a", "kroniam", True),
+            ("http://kroniam:8000", "", False), ("http://kroniam:8000", "kroniam-other", False), ("ftp://kroniam", "kroniam", False),
+            # An address or a complete name could be outside, even when somebody lists it.
+            ("http://203.0.113.9", "203.0.113.9", False), ("http://id.example.test", "id.example.test", False),
+            ("http://[2001:db8::1]", "2001:db8::1", False), ("http://3405803785", "3405803785", False),
+            ("http://user@kroniam", "kroniam", False), ("https://", "", False), ("", "", False),
+        ):
+            self.assertIs(profile.is_trusted_address(value, listed), trusted, (value, listed))
+
     def test_both_apis_share_one_profile_and_compose_does_not_enable_it(self):
         root = Path(__file__).resolve().parents[3]
         copies = {
@@ -311,7 +330,8 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(len(copies), 1)
         for path in (*root.glob("compose*.yaml"), *(root / "deploy/compose").glob("*.yml")):
             text = path.read_text(encoding="utf-8")
-            self.assertNotIn("EXTERNAL_IDENTITY", text)
+            # Compose says where KronIAM is, but not the switch nor the context that the switch needs.
+            self.assertNotRegex(text, r"EXTERNAL_IDENTITY_(ENABLED|CONTEXT)")
             self.assertNotIn("IDENTITY_AUTHORITY_ENFORCED", text)
 
 

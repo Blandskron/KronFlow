@@ -2,16 +2,15 @@
 
 import argparse
 import json
-import os
 import re
 import secrets
 import subprocess
 import time
 from functools import partial
 from urllib.parse import unquote_plus
-from urllib.request import urlopen
 
 from gateway_smoke import CRM, Gateway, check_bff, check_gateway
+from identity_smoke import check_identity, check_sign_in
 from network_smoke import check_networks
 
 # Django Admin has no route in the gateway, so it is opened from inside its container.
@@ -154,13 +153,6 @@ def main(project, standard=False):
         response, body = gateway.request(CRM, path, headers=headers)
         assert response.status == code, (path, response.status, body[:200])
 
-    issuer = f"http://localhost:{os.getenv('KRONIAM_PORT') or 8090}"
-    for probe in ("live", "ready"):
-        urlopen(f"{issuer}/health/{probe}", timeout=20).close()
-    with urlopen(issuer + "/.well-known/openid-configuration", timeout=20) as response:
-        discovery = json.load(response)
-    assert discovery["issuer"] == issuer and discovery["code_challenge_methods_supported"] == ["S256"]
-
     if not standard:
         check_networks(project)
     check_database_roles(project, standard)
@@ -186,9 +178,10 @@ def main(project, standard=False):
         assert "TENANT_OWNER" in onboarded["roles"]
         assert isinstance(fetch("/operational/api/v1/leads", headers=headers), dict)
         check_gateway(gateway, headers)
-        check_bff(gateway)
+        check_identity(gateway, headers)
+        check_bff(gateway, check_sign_in)
         check_networks(project)  # With the optional service too.
-        print("Verified clean standard stack, networks, no superuser, account verification, first workspace, its Operational data, the gateway and the optional session backend.")
+        print("Verified clean standard stack, networks, no superuser, account verification, first workspace, its Operational data, the gateway, KronIAM and the optional session backend.")
         return
 
     password = subprocess.check_output(compose + ["exec", "-T", "auth", "cat", "/run/kronflow/bootstrap_admin_password"], text=True).strip()
@@ -238,6 +231,7 @@ def main(project, standard=False):
     assert simulation["sources"] and "orquidea" in simulation["reply"]["content"].lower()
 
     check_gateway(gateway, headers)
+    check_identity(gateway, headers)
 
     assert fetch(tenant + "/suspend/", "POST", {}, headers)["status"] == "suspended"
     # Suspension revokes every token already issued for the workspace, in all services.
@@ -255,7 +249,7 @@ def main(project, standard=False):
     headers = {"Authorization": f"Bearer {session['access']}", "X-Tenant-ID": str(session["tenant_id"])}
     assert isinstance(fetch("/operational/api/v1/leads", headers=headers), dict)
     fetch(documents, headers=headers)  # raises unless 2xx
-    print("Verified networks, landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection, the gateway and workspace suspension/reactivation.")
+    print("Verified networks, landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection, the gateway, KronIAM and workspace suspension/reactivation.")
 
 
 if __name__ == "__main__":

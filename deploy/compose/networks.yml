@@ -17,5 +17,11 @@ networks:
     internal: true
   # Way out for the services that call providers.
   egress:
-  # Apart from all of them, so that KronIAM reaches nothing of KronFlow.
+  # KronIAM and the gateway. Also its way out, for mail and external providers.
   kroniam-network:
+  # KronIAM and the services that ask it about a session: Operational, Agent and the BFF.
+  identity:
+    internal: true
+  # KronIAM and its own PostgreSQL.
+  identity-data:
+    internal: true

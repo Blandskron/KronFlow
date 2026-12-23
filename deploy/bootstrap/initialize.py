@@ -1,8 +1,9 @@
+import hashlib
 import os
 import secrets
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 
 def write(path: Path, value: str) -> str:
@@ -40,12 +41,62 @@ def identity(path: Path, variable: str, default: str, legacy: str, legacy_volume
     return write(path, legacy if legacy_volume else default)
 
 
-def initialize():
-    postgres = Path("/bootstrap/postgres")
-    iam = Path("/bootstrap/iam")
-    operational = Path("/bootstrap/operational")
-    agent = Path("/bootstrap/agent")
-    channel = Path("/bootstrap/channel")
+# What each service may do in Redis: only its own prefixes and only the commands its code uses.
+# "%R~" is read only. kronflow:bff:* is reserved for the browser sessions: nobody here reaches it.
+TRANSACTION = "+multi +exec +discard"
+REVOCATIONS = ("kronflow:jwt_revoked:*", "flowkron:jwt_revoked:*")
+READ_REVOCATIONS = " ".join(f"%R~{pattern}" for pattern in REVOCATIONS)
+REDIS_RULES = {
+    # :1:* is Django's cache: throttling, single-use codes and sign-in nonces.
+    "auth": f"~:1:* ~{REVOCATIONS[0]} ~{REVOCATIONS[1]} +get +mget +set +mset +del +unlink +exists "
+    f"+expire +persist +ttl +pttl +incrby +decrby {TRANSACTION}",
+    "operational": f"~kronflow:ingest_rl:* {READ_REVOCATIONS} +get +mget +zadd +zcard +zremrangebyscore +expire {TRANSACTION}",
+    "agent": f"{READ_REVOCATIONS} +get +mget",
+    "mail": "~email-gateway:* +get +set +del +eval",
+}
+CONNECTION = "+ping +hello +auth +select +echo +quit +client|setinfo +client|setname +client|id"
+BUNDLED_REDIS = {"redis", "kronflow-redis", "flowkron-redis"}
+
+
+def external_redis(variable: str) -> str:
+    """The operator's own Redis. .env.example used to set the bundled one without a password: ignore that."""
+    value = os.environ.get(variable, "").strip()
+    url = urlsplit(value)
+    return "" if url.hostname in BUNDLED_REDIS and not url.password else value
+
+
+def initialize_redis(root: Path):
+    redis = root / "redis"
+
+    def user(name: str, rules: str) -> str:
+        password = credential(redis / f"{name}_password")
+        return f"user {name} on #{hashlib.sha256(password.encode()).hexdigest()} {rules}"
+
+    lines = ["user default off", user("operator", "~* &* +@all")]
+    lines += [user(name, f"{CONNECTION} {rules}") for name, rules in REDIS_RULES.items()]
+    write(redis / "users.acl", "\n".join(lines) + "\n")
+
+    def url(name: str, database: int) -> str:
+        password = (redis / f"{name}_password").read_text(encoding="utf-8")
+        return f"redis://{name}:{quote(password, safe='')}@redis:6379/{database}"
+
+    external = external_redis("REDIS_URL")
+    revocations = external_redis("JWT_REVOCATION_REDIS_URL") or external
+    write(root / "iam/redis_url", external or url("auth", 0))
+    write(root / "operational/redis_url", external or url("operational", 2))
+    # Revocation markers live where auth writes them.
+    write(root / "operational/jwt_revocation_redis_url", revocations or url("operational", 0))
+    write(root / "agent/redis_url", revocations or url("agent", 0))
+    write(root / "mail/redis_url", url("mail", 1))
+
+
+def initialize(root: Path = Path("/bootstrap")):
+    postgres = root / "postgres"
+    iam = root / "iam"
+    operational = root / "operational"
+    agent = root / "agent"
+    channel = root / "channel"
+    initialize_redis(root)
 
     legacy_volume = (postgres / "password").is_file() and not (postgres / "user").is_file()
     identity(postgres / "user", "POSTGRES_USER", POSTGRES_USER, LEGACY_POSTGRES_USER, legacy_volume)

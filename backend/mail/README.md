@@ -72,7 +72,7 @@ RESEND_API_KEY                              = credencial de Resend con el domini
 | `EMAIL_SENDERS_JSON` | `{}` | `{"kronflow": {"from": "KronFlow <no-reply@dominio>", "reply_to": null, "lock_reply_to": false}}` |
 | `INTERNAL_CLIENTS_JSON` | `{}` | `{"auth": {"api_key": "…", "allowed_senders": ["kronflow"], "active": true}}` |
 | `RESEND_TIMEOUT_SECONDS` / `RESEND_TOTAL_TIMEOUT_SECONDS` | `5` / `8` | Por intento / envío completo. |
-| `REDIS_URL` | vacío | Sin Redis la idempotencia vive en memoria (una réplica, se pierde al reiniciar). |
+| `REDIS_URL` | vacío | En Compose, [usuario propio](../../deploy/README.md#usuarios-de-redis) leído de `KRONFLOW_SETTINGS_DIR`. Sin Redis la idempotencia vive en memoria (una réplica, se pierde al reiniciar). |
 | `IDEMPOTENCY_TTL_SECONDS` / `IDEMPOTENCY_LOCK_SECONDS` | `86400` / `60` | Resultado guardado / bloqueo de un envío en curso. |
 | `WEBHOOK_DEDUP_TTL_SECONDS` | `604800` | Deduplicación de webhooks. |
 | `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS` | `100` / `60` | Por cliente y remitente, por réplica. |

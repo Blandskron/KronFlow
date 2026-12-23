@@ -1,6 +1,7 @@
 import base64
 import binascii
 import logging
+import os
 from functools import lru_cache
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
         env_ignore_empty=True,
+        secrets_dir=os.getenv("KRONFLOW_SETTINGS_DIR"),
     )
 
     app_env: str = "development"

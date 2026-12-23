@@ -35,10 +35,10 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 ## Módulos Compose
 
 - `compose/bootstrap.yml`: servicio `init` que genera y preserva credenciales por volumen (`/bootstrap/*`).
-- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18), `postgres-roles` ([un rol por servicio](#roles-de-postgresql)) y `redis` (Redis 7) sobre `kronflow-network`.
+- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18), `postgres-roles` ([un rol por servicio](#roles-de-postgresql)) y `redis` (Redis 7, [un usuario por servicio](#usuarios-de-redis)) sobre `kronflow-network`.
 - `compose/backend.yml`: construye `auth`, `operational`, `operational-worker` y `agent` desde `../../backend/*` y comparte la clave pública JWT por volumen read-only.
 - `compose/frontend.yml`: construye `landing` y `app` desde `../../frontend/*`.
-- `compose/email.yml`: ejecuta `mail` sobre `kronflow-network` compartiendo Redis DB 1.
+- `compose/email.yml`: ejecuta `mail` sobre `kronflow-network`, con su usuario de Redis y la base 1.
 - `compose/whatsapp.yml`: ejecuta [baileys](../backend/baileys/README.md) en la red interna; las sesiones vinculadas persisten en `baileys-lab-sessions`.
 - `.env.example`: overrides opcionales equivalentes a los de la raíz.
 
@@ -58,6 +58,27 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 - **Restaurar:** cargar la copia como operador con `--no-owner --no-privileges` y ejecutar `docker compose run --rm postgres-roles`, que asigna los propietarios, antes de iniciar los servicios.
 - **Rotar una contraseña:** borrar `auth_password` u `operational_password` del volumen `kronflow-postgres-config` y ejecutar `docker compose up --wait --force-recreate`.
 - **Volver atrás:** desplegar la versión anterior. Usa el superusuario, que conserva el acceso a todo.
+
+## Usuarios de Redis
+
+`init` genera una contraseña por servicio y escribe los permisos en el volumen `kronflow-redis-config`. Sin contraseña no se entra. Cada usuario solo tiene los comandos que su código usa: [initialize.py](bootstrap/initialize.py).
+
+| Usuario | Claves | Caducidad |
+| --- | --- | --- |
+| `auth` | `:1:*` (caché de Django: límites y códigos de un solo uso) y `*:jwt_revoked:*` | Hasta 24 h |
+| `operational` (API y worker) | `kronflow:ingest_rl:*`. Solo lectura de `*:jwt_revoked:*` | 65 s |
+| `agent` | Solo lectura de `*:jwt_revoked:*` | — |
+| `mail` | `email-gateway:*` | Idempotencia 24 h, webhooks 7 días |
+| `operator` | Todas. Para el healthcheck y el operador | — |
+
+`kronflow:bff:*` queda reservado para las sesiones del navegador: ningún servicio actual lo alcanza.
+
+- **Entrar como operador:** `docker compose exec redis sh -c 'REDISCLI_AUTH="$(cat /run/kronflow/operator_password)" redis-cli --user operator'`.
+- **Persistencia:** Redis guarda en disco al parar y, si hay cambios, cada 60 s. Un corte brusco puede perder el último minuto, incluida una revocación. Nunca expulsa claves para hacer sitio.
+- **Actualizar:** `docker compose up --build --wait --remove-orphans`. Datos y sesiones se conservan. Los `REDIS_URL` y `JWT_REVOCATION_REDIS_URL` sin contraseña que apunten al Redis incluido, como el del antiguo `.env.example`, se ignoran.
+- **Redis propio:** indicar en esas dos variables una dirección externa. Los permisos por servicio quedan entonces a cargo del operador.
+- **Rotar una contraseña:** borrar `<usuario>_password` del volumen `kronflow-redis-config` y ejecutar `docker compose up --wait --force-recreate`.
+- **Volver atrás:** desplegar la versión anterior, que lee los mismos datos sin contraseña.
 
 ## Validación y seguridad
 

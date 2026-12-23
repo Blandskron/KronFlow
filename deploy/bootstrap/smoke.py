@@ -38,6 +38,35 @@ def check_database_roles(project, standard):
         assert denied.returncode and "permission denied" in denied.stderr, (role, refused)
 
 
+def check_redis_users(project, standard):
+    """Each service reaches its own keys only, and nobody enters without a password."""
+    compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project, "exec", "-T", "redis"]
+
+    assert "NOAUTH" in subprocess.run(compose + ["redis-cli", "get", "x"], capture_output=True, text=True, check=True).stdout
+    owners = {
+        "auth": (":1:smoke", "kronflow:jwt_revoked:smoke", "flowkron:jwt_revoked:smoke"),
+        "operational": ("kronflow:ingest_rl:smoke",),
+        "mail": ("email-gateway:smoke",),
+        "bff": ("kronflow:bff:smoke",),
+    }
+    writes = ("set {} 1", "del {}", "zadd {} 1 a", "expire {} 1", "eval x 1 {}")
+    expected = {}
+    for user in ("auth", "operational", "agent", "mail"):
+        for owner, keys in owners.items():
+            for key in keys:
+                expected[f"{user} get {key}"] = user == owner or ("jwt_revoked" in key and user in ("operational", "agent"))
+                for command in writes:
+                    if user != owner:
+                        expected[f"{user} {command.format(key)}"] = False
+        for command in ("flushall", "keys *", "scan 0", "config get x", "acl list"):
+            expected[f"{user} {command}"] = False
+    # The server evaluates each command as that user without running it.
+    login = 'REDISCLI_AUTH="$(cat /run/kronflow/operator_password)" exec redis-cli --user operator'
+    script = "".join(f"ACL DRYRUN {command}\n" for command in expected)
+    answers = subprocess.run(compose + ["sh", "-c", login], input=script, capture_output=True, text=True, check=True).stdout.splitlines()
+    assert [answer == "OK" for answer in answers] == list(expected.values()), dict(zip(expected, answers))
+
+
 def main(project, standard=False):
     opener = build_opener(HTTPCookieProcessor(CookieJar()))
     auth = endpoint("AUTH_PORT", "8000")
@@ -82,6 +111,7 @@ def main(project, standard=False):
     assert discovery["issuer"] == issuer and discovery["code_challenge_methods_supported"] == ["S256"]
 
     check_database_roles(project, standard)
+    check_redis_users(project, standard)
 
     if standard:
         compose = ["docker", "compose", "-p", project]

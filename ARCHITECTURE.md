@@ -85,7 +85,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | H1 | No hay entrada única. PostgreSQL, Redis y tres API publican puerto, aunque solo en loopback por defecto | [backend.yml](deploy/compose/backend.yml), [infrastructure.yml](deploy/compose/infrastructure.yml) | Sin sitio común para TLS, límites ni bloqueo de `/internal`, que comparte puerto con la API pública | A-05, A-07 |
 | H2 | Una sola red para todos menos KronIAM | `kronflow-network` | Un compromiso de Mail o Baileys alcanza la base y Redis | A-07 |
 | H3 | Auth y Operational entraban a PostgreSQL con el mismo usuario, que era el superusuario creado por la imagen. **Resuelto** | [database_roles.sql](deploy/bootstrap/database_roles.sql) | La propiedad de los datos era una convención, no un permiso | A-03 |
-| H4 | Redis sin contraseña, con todos los servicios en bases numeradas | `REDIS_URL` en Compose | Cualquier servicio puede borrar marcas de revocación o sesiones | A-04 |
+| H4 | Redis no tenía contraseña y todos los servicios compartían acceso. **Resuelto** | [initialize.py](deploy/bootstrap/initialize.py) | Cualquier servicio podía borrar marcas de revocación o sesiones | A-04 |
 | H5 | Un `X-Internal-Token` común para Auth, Operational y Agent, y un token de Baileys conocido por cuatro servicios. Con él, Baileys elige el tenant en una cabecera | [initialize.py](deploy/bootstrap/initialize.py), [tenant_resolver.py](backend/operational/app/core/tenant_resolver.py) | No se sabe quién llama ni se puede limitar a cada uno | F7-02 |
 | H6 | Operational cuenta la ingesta por IP de conexión y en memoria: 600 por minuto y origen, 3.000 en total | [admission.py](backend/operational/app/core/admission.py) | **Tras un proxy, todos los clientes parecerían uno.** Hay que resolverlo antes de mover tráfico | A-06 |
 | H7 | Tokens en `localStorage` y CSP con `connect-src https:` | [token-storage.ts](frontend/app/src/app/core/utils/token-storage.ts), [nginx.conf](frontend/app/nginx.conf) | Un XSS podría robar la sesión y enviarla fuera | F3-03, A-13 |
@@ -399,8 +399,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 1. Cimientos seguros
 
 - **Objetivo y alcance:** Reducir lo que un fallo puede alcanzar y poder medir, sin cambiar el comportamiento del producto.
-- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha) · A-04 B · F7-02 M · F1-02 B · F1-03 B · F2-03 M
-- **Orden:** A-04 y F7-02, de una en una. F1-02, F1-03 y F2-03 en paralelo.
+- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha), A-04 (hecha) · F7-02 M · F1-02 B · F1-03 B · F2-03 M
+- **Orden:** F7-02. F1-02, F1-03 y F2-03 en paralelo.
 - **Prioridad:** P0
 - **Riesgos:** Perder el acceso a la base al cambiar de rol, o cortar un servicio al rotar. Se ensaya sobre una copia y con doble credencial.
 - **Validación funcional:** El CRM, WhatsApp simulado, campañas y correo dan el mismo resultado que antes.
@@ -570,15 +570,20 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 ##### A-04 · Redis por servicio
 
-- **Prioridad y estado:** P1 · `Lista`
-- **Objetivo y alcance:** Credencial y prefijo propios para cada servicio (H4), y reservar sitio para las sesiones del BFF.
-- **Subtareas:** Inventariar prefijos y caducidades. Crear usuarios con permisos por prefijo y orden. Generar secretos en `init`. Fijar una política sin expulsión para revocaciones y sesiones. Documentar persistencia.
+- **Prioridad y estado:** P1 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Credencial y prefijo propios para cada servicio (H4), y sitio reservado para las sesiones del BFF.
 - **Dependencias:** Ninguna.
-- **Componentes:** `deploy/compose/infrastructure.yml`, `initialize.py`, `REDIS_URL` de cada servicio.
-- **Riesgos y mitigación:** Una marca de revocación perdida reviviría una sesión: mantener datos y prefijos, y comprobar antes y después.
-- **Aceptación:** Un servicio no puede leer ni borrar claves de otro. Sin credencial no hay acceso.
-- **Pruebas:** Matriz usuario por prefijo, reinicio, memoria agotada y revocación conservada.
-- **Reversión:** Volver a la URL anterior con los mismos datos.
+- **Componentes:** [initialize.py](deploy/bootstrap/initialize.py), `redis` en [infrastructure.yml](deploy/compose/infrastructure.yml) y la dirección de Redis de cada servicio, que ahora se lee de su volumen de configuración.
+- **Diseño:** Un usuario por servicio, limitado por prefijo y por comando. Operational y Agent solo leen las revocaciones. Los prefijos no cambian, así que no hay datos que migrar. [Claves, caducidades y operación](deploy/README.md#usuarios-de-redis).
+- **Riesgos y mitigación:** El `.env.example` anterior traía una dirección sin contraseña que habría dejado fuera a quien lo copió: `init` la ignora.
+- **Aceptación:** Cumplida. Un servicio no puede leer ni borrar claves de otro, y sin credencial no hay acceso.
+- **Pruebas:** El smoke evalúa la matriz de usuario, prefijo y comando en cada ejecución de la CI. [test_redis_credentials.py](backend/operational/tests/test_redis_credentials.py) cubre las direcciones antiguas y externas. En Compose, con datos sintéticos, una sesión cerrada siguió cerrada en los tres servicios tras actualizar, agotar la memoria, cortar Redis de golpe y volver a la versión anterior.
+- **Reversión:** Desplegar la versión anterior, con los mismos datos.
+- **Límites:**
+  - Un corte brusco puede perder el último minuto de cambios.
+  - No hay tope de memoria. Si se agotara, Redis rechaza escrituras: las revocaciones existentes se respetan, pero Auth responde 500 y no puede registrar otras nuevas.
+  - Con un Redis propio, todos los servicios menos Mail usan la credencial que indique el operador.
+  - El tráfico va sin cifrar dentro de la red de Compose (A-07).
 
 ##### A-05 · Gateway NGINX en paralelo
 

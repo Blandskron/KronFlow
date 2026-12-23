@@ -1,33 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" fill="none" role="img" aria-label="KronFlow icon">
-  <defs>
-    <linearGradient id="kf-bg" x1="6" y1="4" x2="66" y2="68" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#07161B"/>
-      <stop offset="55%" stop-color="#0A2229"/>
-      <stop offset="100%" stop-color="#0D2E33"/>
-    </linearGradient>
-    <radialGradient id="kf-glow" cx="0.65" cy="0.35" r="0.6">
-      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.28"/>
-      <stop offset="60%" stop-color="#06B6D4" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#061318" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="kf-stroke" x1="18" y1="16" x2="54" y2="56" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#5EEAD4"/>
-      <stop offset="50%" stop-color="#10B981"/>
-      <stop offset="100%" stop-color="#22D3EE"/>
-    </linearGradient>
-    <linearGradient id="kf-spine" x1="21" y1="17" x2="21" y2="55" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#5EEAD4"/>
-      <stop offset="100%" stop-color="#0D9488"/>
-    </linearGradient>
-  </defs>
-  <rect x="1" y="1" width="70" height="70" rx="17" fill="url(#kf-bg)"/>
-  <rect x="1" y="1" width="70" height="70" rx="17" fill="url(#kf-glow)"/>
-  <rect x="1" y="1" width="70" height="70" rx="17" stroke="#2DD4BF" stroke-opacity="0.32" stroke-width="1.5"/>
-  <path d="M51 22A22 22 0 0 1 51 50" stroke="#2DD4BF" stroke-opacity="0.26" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2.5 4"/>
-  <path d="M21 19V53" stroke="url(#kf-spine)" stroke-width="5.2" stroke-linecap="round"/>
-  <path d="M49 20C39 24 33 31 25 36C33 41 40 46 50 52" stroke="url(#kf-stroke)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="21" cy="19" r="3" fill="#5EEAD4"/>
-  <circle cx="25" cy="36" r="4.2" fill="#07161B" stroke="#5EEAD4" stroke-width="2.4"/>
-  <circle cx="49" cy="20" r="4" fill="#22D3EE"/>
-  <circle cx="50" cy="52" r="4" fill="#34D399"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" role="img" aria-label="KronFlow">
+  <style>
+    .disc { fill: #151515; }
+    .trace { fill: #fff; }
+    @media (prefers-color-scheme: dark) {
+      .disc { fill: #fff; }
+      .trace { fill: #151515; }
+    }
+  </style>
+  <circle class="disc" cx="250" cy="250" r="250"/>
+  <path class="trace" d="M129.1 106.5L129.1 196.5C129.1 202.8 131.2 210 133.7 215.8C149.6 253.5 198.4 258.6 227.4 232.9L370.7 106.4L342.5 106.4L212.5 221C193.6 237.6 160.1 231.5 150.7 207.8C149.3 204.4 148 200.2 148 196.5L148 125.2L174.5 125.2C188 125.2 198.9 136.1 198.9 149.6L198.9 209.1L217.2 193.6L217.2 147.5C217.2 126.4 195.2 106.5 174.6 106.5L129.1 106.5ZM217.2 309.2L198.9 304.8L198.9 349.4C198.9 353.2 197.2 357.7 195.5 361C183.2 384.7 148 374.6 148 348.5L148 323.5C148 318.8 150.3 313.1 152.5 309C168 280.7 213.8 282.7 235.8 301.7L342 393.3L370.7 393.3L246.4 286.1C215.1 259.1 152 263.2 134 304.5C131.5 310.2 129.2 317.5 129.2 323.7L129.2 350.5C129.2 390.7 185.7 411.1 210 373.5C213.9 367.6 217.2 359.7 217.2 352.5L217.2 309.2Z"/>
 </svg>

@@ -334,13 +334,44 @@ input[type='radio'] {
   color: var(--kf-text-tertiary);
 }
 
-/* Logo (official isotype, unchanged) -------------------------------------- */
-.app-logo {
+/* Logo (official shapes, one color: the text color of the theme) ---------- */
+.app-logo,
+.app-logo-full {
   display: inline-block;
   flex: 0 0 auto;
+  background: var(--kf-text);
+}
+
+.app-logo {
   width: 28px;
   height: 28px;
-  background: url('/kronflow-icon.svg') center / contain no-repeat;
+  mask: url('/kronflow-mark.svg') center / contain no-repeat;
+}
+
+.app-logo-full {
+  width: 109px;
+  height: 28px;
+  mask: url('/kronflow-logo.svg') center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .app-logo,
+  .app-logo-full {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kf-space-2);
+}
+
+.app-brand small {
+  color: var(--kf-text-tertiary);
+  font-size: var(--kf-font-size-12);
+  white-space: nowrap;
 }
 
 /* Spinner / skeleton / divider ------------------------------------------- */

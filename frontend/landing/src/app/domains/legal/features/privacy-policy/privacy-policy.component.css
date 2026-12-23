@@ -3,7 +3,6 @@
 }
 
 .header-shell,
-.brand,
 .header-actions {
   display: flex;
   align-items: center;
@@ -13,11 +12,6 @@
 .header-shell {
   height: 60px;
   justify-content: space-between;
-}
-
-.brand {
-  font-size: var(--kf-font-size-16);
-  font-weight: var(--kf-font-weight-semibold);
 }
 
 .privacy {
@@ -36,4 +30,10 @@ p {
   margin: 0;
   color: var(--muted-foreground);
   line-height: 1.7;
+}
+
+@media (max-width: 420px) {
+  .app-brand small {
+    display: none;
+  }
 }

@@ -1,6 +1,6 @@
 # AGENTS.md — Protocolo Agents-First, Human-Friendly (KronFlow)
 
-Fuente única de contexto, reglas operativas y validación para agentes de IA y desarrolladores humanos en **KronFlow — Intelligent CRM** (*By BLANDSKRON*, Apache-2.0, `tenant_schema_v22`).
+Fuente única de contexto, reglas operativas y validación para agentes de IA y desarrolladores humanos en **KronFlow — Intelligent CRM** (*by Blandskron*, Apache-2.0, `tenant_schema_v22`).
 
 > **Regla de oro:** El código ejecutable, los esquemas OpenAPI/SQLAlchemy/Django y `.github/workflows/validate.yml` prevalecen siempre sobre cualquier resumen textual. No asumas capacidades no verificadas en el código.
 

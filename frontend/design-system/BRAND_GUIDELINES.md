@@ -1,6 +1,6 @@
 # Guía de marca (interfaz)
 
-Complementa [assets/brand/README.md](../../assets/brand/README.md), que custodia los archivos del logo. **El logo y el isotipo no se modifican**: se usan tal cual (`kronflow-icon.svg`, `kronflow-logo.svg`).
+Complementa [assets/brand/README.md](../../assets/brand/README.md), que custodia los archivos del logo. **La forma del logo y del isotipo no se modifica.** Son de un solo color: en la interfaz toman el del texto del tema (`.app-logo`, `.app-logo-full`).
 
 ## Dirección
 
@@ -16,7 +16,7 @@ KronFlow se presenta como una herramienta de trabajo seria y abierta: interfaz n
 ## Proporción de color
 
 - **≈ 85 % neutros:** fondos, texto, bordes y acción primaria (negro en claro, blanco en oscuro).
-- **≈ 10 % marca:** el teal (`--kf-accent`) en foco, el indicador de navegación activa, viñetas y detalles del isotipo.
+- **≈ 10 % marca:** el teal (`--kf-accent`) en foco, el indicador de navegación activa, y viñetas. El logo no lleva teal.
 - **≈ 5 % semántico:** éxito, aviso, error e información, siempre acompañados de texto o icono.
 
 ## Paleta obligatoria
@@ -39,3 +39,4 @@ KronFlow se presenta como una herramienta de trabajo seria y abierta: interfaz n
 - Español neutro y directo, en segunda persona («Conecta tu WhatsApp»).
 - Solo se afirman capacidades verificadas en el código. Nada de estadísticas, testimonios, precios ni clientes inventados.
 - El eslogan en inglés «Smart conversations. Seamless automation.» se mantiene como firma de marca.
+- El nombre completo es «KronFlow by Blandskron» y la frase de respaldo, «Un producto open source de Blandskron». «Blandskron» se escribe con mayúscula solo en la inicial.

@@ -4,6 +4,7 @@ All notable changes to KronFlow. Versions follow [SemVer 2.0.0](https://semver.o
 
 ## Unreleased
 
+- **New logo and Blandskron endorsement.** The CRM, the landing page, the project page and the social image use the single-color KronFlow logo, which follows the light or dark theme, and sign as "KronFlow by Blandskron". The files `kronflow-horizontal-*`, `kronflow-stacked-*` and `kronflow-icon*` keep their names.
 - **KronIAM starts with the stack** (`blandskron/kroniam:latest`, console on port 8090, `KRONIAM_PORT` and `KRONIAM_OWNER_EMAIL`), in both the standard and the demo Compose. It does not handle sign-in yet: `backend/auth` remains the only identity authority.
 - **Security: one outbound HTTP client in Operational.** Webhooks, connectors and remote MCP servers now share the same rules: HTTPS to public addresses only, connecting to the address that was checked, no redirects, and a limit on total time and response size. Destinations that relied on a redirect or on a private address are refused. `HTTP_PROXY`/`HTTPS_PROXY` are not used for these calls.
 - **Fix:** a webhook receiver that answered `200` with a non-JSON body interrupted the tenant's worker cycle. The delivery is now recorded as completed.

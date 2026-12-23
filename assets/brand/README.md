@@ -1,60 +1,30 @@
-# KronFlow Brand Assets
+# Marca KronFlow
 
-**KronFlow — Intelligent CRM** — *Smart conversations. Seamless automation.* — Open Source · By **BLANDSKRON**
+**KronFlow by Blandskron** — *Smart conversations. Seamless automation.* — Un producto open source de Blandskron.
 
----
+## Logo
 
-## 1. Concepto del Isotipo ("Conversational Intelligence Nexus")
+El isotipo es una **K** de un solo trazo dentro de un disco, de la misma familia que el de Blandskron. El logo completo le añade el nombre «KronFlow». Es de un solo color y la K deja ver el fondo.
 
-El isotipo de KronFlow combina:
-- **Contenedor arquitectónico obsidiana-teal** (`rx="18"`), heredado de la estética técnica de BLANDSKRON.
-- **Columna vertebral vertical (`K`)**, que simboliza estabilidad, gobernanza multi-tenant y trazabilidad.
-- **Trayectoria conversacional fluida** en gradiente Teal → Verde Esmeralda → Cyan, conectando 3 nodos de automatización inteligente (ingreso conversacional, núcleo RAG/HITL y ejecución en pipeline).
+## Archivos
 
----
-
-## 2. Archivos Incluidos
-
-| Archivo | Uso recomendado |
+| Archivo | Uso |
 |---|---|
-| [`kronflow-icon.svg`](kronflow-icon.svg) | Favicon (`16×16`–`64×64`), app icon, PWA manifest y sidebar del CRM |
-| [`kronflow-icon-monochrome.svg`](kronflow-icon-monochrome.svg) | Watermarks, badges monocromos e íconos con herencia `currentColor` |
-| [`kronflow-horizontal-dark.svg`](kronflow-horizontal-dark.svg) | Headers, README y documentación sobre fondos oscuros |
-| [`kronflow-horizontal-light.svg`](kronflow-horizontal-light.svg) | Headers y documentación sobre fondos claros |
-| [`kronflow-stacked-dark.svg`](kronflow-stacked-dark.svg) | Portadas, presentaciones y vistas centradas sobre fondos oscuros |
-| [`kronflow-stacked-light.svg`](kronflow-stacked-light.svg) | Portadas y vistas centradas sobre fondos claros |
-| [`kronflow-og-card.svg`](kronflow-og-card.svg) | Tarjeta Open Graph SVG histórica; la landing publica `frontend/landing/public/kronflow-og.png` (1200×630, PNG neutro con el isotipo oficial) |
-| [`kronflow-hero-flow.svg`](kronflow-hero-flow.svg) | Diagrama arquitectónico SVG de orquestación conversacional |
+| [`kronflow-horizontal-light.svg`](kronflow-horizontal-light.svg) | Logo completo sobre fondos claros |
+| [`kronflow-horizontal-dark.svg`](kronflow-horizontal-dark.svg) | Logo completo sobre fondos oscuros |
+| [`kronflow-stacked-light.svg`](kronflow-stacked-light.svg) · [`kronflow-stacked-dark.svg`](kronflow-stacked-dark.svg) | Versión apilada para portadas, en claro y en oscuro |
+| [`kronflow-icon.svg`](kronflow-icon.svg) | Favicon y manifiesto PWA. Cambia con el tema **del sistema**, así que no se usa dentro de una página |
+| [`kronflow-icon-monochrome.svg`](kronflow-icon-monochrome.svg) · [`kronflow-logo-monochrome.svg`](kronflow-logo-monochrome.svg) | Isotipo y logo completo en `currentColor`, para usarlos como máscara CSS con el color del tema |
+| [`kronflow-og-card.svg`](kronflow-og-card.svg) | Origen de `frontend/landing/public/kronflow-og.png` (1200×630) |
+| [`kronflow-hero-flow.svg`](kronflow-hero-flow.svg) | Diagrama de orquestación conversacional |
 
-Las copias en `frontend/app/public/kronflow-icon.svg` y `frontend/landing/public/kronflow-icon.svg` reflejan exactamente `kronflow-icon.svg` para que cada aplicación compile de forma independiente.
+Cada frontend lleva copias en `public/` para compilar por separado: `kronflow-icon.svg` es idéntico; `kronflow-mark.svg` y `kronflow-logo.svg` son las dos versiones monocromas.
 
----
+## Reglas de uso
 
-## 3. Color
+1. Colores del logo: `#151515` sobre fondo claro y `#FFFFFF` sobre fondo oscuro. En la interfaz, `--kf-text`.
+2. No deformarlo, girarlo ni aplicarle degradados, sombras u otros colores.
+3. Dejar alrededor un margen de al menos el 25 % del ancho del isotipo.
+4. Firmar como «KronFlow by Blandskron». Frase de respaldo: «Un producto open source de Blandskron».
 
-El **logo y el isotipo conservan su gradiente oficial** Teal → Esmeralda → Cyan, que no se modifica.
-
-La **interfaz** (CRM y landing) usa desde el Design System v1 una paleta neutra con el teal como acento (aproximadamente 85 % neutros, 10 % marca y 5 % semánticos), en claro y en oscuro. Los valores, tokens y contrastes medidos están en [frontend/design-system/DESIGN_TOKENS.md](../../frontend/design-system/DESIGN_TOKENS.md) y la dirección de marca en [frontend/design-system/BRAND_GUIDELINES.md](../../frontend/design-system/BRAND_GUIDELINES.md).
-
-| Color de marca | Valor | Uso en la interfaz |
-|---|---|---|
-| Teal 700 / 400 | `#0F766E` / `#2DD4BF` | Acento (`--kf-accent`) en claro / oscuro: foco, indicador activo, detalles |
-| Esmeralda | `#10B981` | Solo en el isotipo |
-| Cyan | `#06B6D4` | Solo en el isotipo |
-
----
-
-## 4. Tipografía
-
-- **Interfaz, cuerpo y titulares:** `Inter` (pesos `400`, `500`, `600`, `700`)
-- **Código, identificadores y cifras:** `JetBrains Mono` (pesos `400`, `500`)
-
-`Sora` se retiró en el Design System v1.
-
----
-
-## 5. Reglas de Uso
-
-1. Mantener un margen de seguridad (*clearspace*) mínimo equivalente al `25%` del ancho del isotipo alrededor de cualquier lockup.
-2. No distorsionar proporciones, no rotar el isotipo ni reemplazar el gradiente oficial por colores fuera de la paleta Teal/Esmeralda/Cyan.
-3. Usar `kronflow-horizontal-dark.svg` sobre fondos oscuros (`#060D10`–`#102027`) y `kronflow-horizontal-light.svg` sobre fondos claros (`#F1F8F7`–`#FFFFFF`).
+La paleta y la tipografía de la interfaz están en [BRAND_GUIDELINES.md](../../frontend/design-system/BRAND_GUIDELINES.md).

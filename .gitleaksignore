@@ -11,3 +11,5 @@ d0c0deb67f99bbb8feb1e438a226ecb27840495c:backend/operational-service/tests/test_
 73cd15f517cc6146e6dea64ad2acaf258e8600ee:deploy/bootstrap/iam_baseline.json:generic-api-key:265
 # Synthetic password of a Django test user, created in a disposable test database.
 f4d5cef4ef222937659144b005cb609d2db877b9:backend/auth/apps/security/test_usage_report.py:generic-api-key:25
+# The same line in the squash commit of pull request 21.
+83be9832143a9eae6e57aa07ab614a91c2364e03:backend/auth/apps/security/test_usage_report.py:generic-api-key:25

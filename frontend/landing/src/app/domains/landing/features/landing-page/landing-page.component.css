@@ -28,14 +28,6 @@ main:focus {
   height: 60px;
 }
 
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--kf-space-2);
-  font-weight: var(--kf-font-weight-semibold);
-  font-size: var(--kf-font-size-16);
-}
-
 .site-nav {
   display: flex;
   gap: var(--kf-space-1);
@@ -46,6 +38,7 @@ main:focus {
   border-radius: var(--kf-radius-6);
   color: var(--kf-text-secondary);
   font-size: var(--kf-font-size-14);
+  white-space: nowrap;
   transition: color var(--kf-duration-150) var(--kf-ease-out);
 }
 
@@ -476,6 +469,13 @@ button.link {
       animation-timeline: view();
       animation-range: entry 0% entry 40%;
     }
+  }
+}
+
+/* The endorsement gives way when the header has no room for it */
+@media (max-width: 420px), (min-width: 1025px) and (max-width: 1160px) {
+  .app-brand small {
+    display: none;
   }
 }
 

@@ -4,8 +4,8 @@
   "lang": "es",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#060d10",
-  "theme_color": "#0f766e",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "kronflow-icon.svg",

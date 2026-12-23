@@ -38,10 +38,12 @@ class Settings(BaseSettings):
     jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
     redis_url: str = ""
     jwt_revocation_required: bool = False
-    # KronIAM pilot. Disabled by default and not wired in Compose: Auth is the only authority.
+    # KronIAM pilot. Disabled by default, and Compose does not enable it: Auth is the only authority.
     external_identity_enabled: bool = False
     external_identity_issuer: str = ""
     external_identity_introspection_url: str = ""
+    # Names, separated by commas, that may be called over HTTP inside a private network.
+    external_identity_private_hosts: str = ""
     external_identity_resource: str = ""
     external_identity_client_id: str = ""
     external_identity_client_secret: SecretStr = SecretStr("")

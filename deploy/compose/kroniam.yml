@@ -1,20 +1,53 @@
-# KronIAM, the identity provider KronFlow is migrating to. Auth remains the only authority:
-# no service depends on this one yet. SQLite over HTTP, for this machine only.
+# KronIAM, the identity provider KronFlow is migrating to, in its production profile: its own
+# PostgreSQL, secrets in files and the gateway as the only way in. Auth remains the only authority:
+# no service needs this one to start. For a remote KronIAM, see deploy/README.md.
 x-kroniam: &kroniam
-  image: blandskron/kroniam:latest
-  volumes:
-    - kroniam-data:/data
+  image: ${KRONIAM_IMAGE:-blandskron/kroniam:latest}
+  # 0 when KronIAM is remote. It does not support more than one.
+  scale: ${KRONIAM_REPLICAS:-1}
   read_only: true
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
+x-settings: &settings
+  KRONIAM_PROFILE: production
+  # Opened by the browser and also the issuer: changing it later breaks every registered client.
+  KRONIAM_PUBLIC_URL: https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}
+  # For Operational, Agent and the BFF. The issuer they see is still the public one.
+  KRONIAM_INTERNAL_URL: http://kroniam:8000
+  KRONIAM_DATABASE_URL_FILE: /run/kronflow/database_url
+  KRONIAM_MASTER_KEY_FILE: /run/kronflow/master_key
+  KRONIAM_SECRET_KEY_FILE: /run/kronflow/secret_key
+
 services:
+  kroniam-postgres:
+    image: postgres:18
+    scale: ${KRONIAM_REPLICAS:-1}
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/kronflow/operator_password
+    volumes:
+      - kroniam-postgres-18-cluster:/var/lib/postgresql
+      - kronflow-kroniam-postgres-config:/run/kronflow:ro
+      # On the first start only. KronIAM owns its database and is not a superuser.
+      - ../bootstrap/kroniam_database.sql:/docker-entrypoint-initdb.d/kroniam.sql:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      # By TCP: while it creates the database, the server only listens on its socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kroniam", "-d", "kroniam"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [identity-data]
+
+  # Database, owner and the clients of KronFlow. Repeating it changes nothing.
   kroniam-init:
     <<: *kroniam
-    network_mode: none
     environment:
-      KRONIAM_PUBLIC_URL: http://localhost:${KRONIAM_PORT:-8090}
+      <<: *settings
       OWNER_EMAIL: ${KRONIAM_OWNER_EMAIL:-admin@example.com}
     # Nobody sees this random password. The owner chooses theirs with a one-time link:
     # docker compose exec kroniam kroniam recover owner --email admin@example.com
@@ -25,23 +58,79 @@ services:
         kroniam migrate
         python -c 'import secrets; print(secrets.token_urlsafe(32))' > /tmp/password
         kroniam create-owner --exists-ok --email "$$OWNER_EMAIL" --password-file /tmp/password
+        exec python /register_clients.py
+    volumes:
+      - kroniam-instance:/data
+      - kronflow-kroniam-config:/run/kronflow:ro
+      - kronflow-kroniam-clients:/clients
+      - ../bootstrap/register_clients.py:/register_clients.py:ro
+    depends_on:
+      kroniam-postgres:
+        condition: service_healthy
     healthcheck:
       disable: true
+    networks: [identity-data]
 
-  kroniam:
-    <<: *kroniam
+  # Gives the BFF and the APIs the identifiers that KronIAM assigned to their clients.
+  kroniam-clients:
+    extends:
+      file: bootstrap.yml
+      service: init
+    scale: ${KRONIAM_REPLICAS:-1}
+    command: ["python", "/initialize.py", "clients"]
     depends_on:
       kroniam-init:
         condition: service_completed_successfully
+
+  kroniam:
+    <<: *kroniam
     environment:
-      # Opened by the browser and also the issuer: changing it later breaks every registered client.
-      KRONIAM_PUBLIC_URL: http://localhost:${KRONIAM_PORT:-8090}
-      KRONIAM_INTERNAL_URL: http://kroniam:8000
-    ports:
-      # Always loopback: plain HTTP is only acceptable inside this machine.
-      - "127.0.0.1:${KRONIAM_PORT:-8090}:8000"
+      <<: *settings
+      KRONIAM_AUTO_MIGRATE: "false"
+    # It believes the forwarded address and scheme only from the network it shares with the gateway.
+    # Without this, everybody would count as one client in its limits.
+    entrypoint: ["sh", "-euc"]
+    command:
+      - |
+        KRONIAM_TRUSTED_PROXIES="$$(python /trusted_proxies.py)"
+        export KRONIAM_TRUSTED_PROXIES
+        exec kroniam serve
+    volumes:
+      - kroniam-instance:/data
+      - kronflow-kroniam-config:/run/kronflow:ro
+      - ../bootstrap/trusted_proxies.py:/trusted_proxies.py:ro
+    depends_on:
+      kroniam-clients:
+        condition: service_completed_successfully
     restart: unless-stopped
-    networks: [kroniam-network]
+    networks:
+      kroniam-network:
+        aliases: [kroniam-behind-gateway]
+      identity:
+      identity-data:
+
+  # KronIAM does not delete its expired sessions, tokens and audit records by itself.
+  kroniam-maintenance:
+    <<: *kroniam
+    init: true
+    environment:
+      <<: *settings
+      KRONIAM_AUTO_MIGRATE: "false"
+    entrypoint: ["sh", "-euc"]
+    # After a failure the container ends and Docker starts it again.
+    command: ["while kroniam maintenance run; do sleep 86400; done; exit 1"]
+    volumes:
+      - kroniam-instance:/data
+      - kronflow-kroniam-config:/run/kronflow:ro
+    depends_on:
+      kroniam-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    networks: [identity-data]
 
 volumes:
-  kroniam-data:
+  # The instance of before, with SQLite and another issuer, stays untouched in kroniam-data.
+  kroniam-instance:
+  kroniam-postgres-18-cluster:

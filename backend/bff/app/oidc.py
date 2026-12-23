@@ -15,9 +15,9 @@ import jwt
 from app.transport import MAX_RESPONSE_BYTES, TRANSPORT_ERRORS, is_opaque, opener
 
 ALGORITHMS = {"RS256", "PS256", "ES256", "EdDSA"}
-ENDPOINTS = (
-    "authorization_endpoint", "token_endpoint", "jwks_uri", "revocation_endpoint", "end_session_endpoint"
-)
+# Those the browser opens and those this service calls.
+BROWSER_ENDPOINTS = ("authorization_endpoint", "end_session_endpoint")
+SERVER_ENDPOINTS = ("token_endpoint", "jwks_uri", "revocation_endpoint")
 CACHE_SECONDS = 3600
 
 
@@ -57,19 +57,20 @@ def request(url, data=None, headers=None):
 
 
 class Provider:
-    def __init__(self, issuer: str, clients: dict[str, Client], callback: str, send=request):
+    def __init__(self, issuer: str, clients: dict[str, Client], callback: str, send=request, internal: str = ""):
         self.issuer, self.clients, self.callback, self.send = issuer, clients, callback, send
+        self.internal = internal or issuer
         self._metadata = self._keys = None
         self._metadata_until = 0.0
 
     def metadata(self):
         if self._metadata is None or time.monotonic() > self._metadata_until:
-            status, data = self.send(self.issuer + "/.well-known/openid-configuration")
+            status, data = self.send(self.internal + "/.well-known/openid-configuration")
             if status != 200 or not isinstance(data, dict) or data.get("issuer") != self.issuer:
                 raise Unavailable
-            origin = urlsplit(self.issuer)[:2]
-            if any(urlsplit(str(data.get(name)))[:2] != origin for name in ENDPOINTS):
-                raise Unavailable
+            for base, names in ((self.issuer, BROWSER_ENDPOINTS), (self.internal, SERVER_ENDPOINTS)):
+                if any(urlsplit(str(data.get(name)))[:2] != urlsplit(base)[:2] for name in names):
+                    raise Unavailable
             if "S256" not in (data.get("code_challenge_methods_supported") or ()):
                 raise Unavailable
             self._metadata, self._metadata_until = data, time.monotonic() + CACHE_SECONDS

@@ -9,7 +9,7 @@ Use this skill whenever editing `deploy/`, `compose.yaml`, `compose.demo.yaml`, 
 
 ## 1. Deployment Topology Rules
 
-- **Modular Compose:** Root `compose.yaml` and `compose.demo.yaml` include modular definitions under `deploy/compose/` (`networks`, `bootstrap`, `infrastructure`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `bff`, `gateway`). KronIAM is always `blandskron/kroniam:latest`, named only in `kroniam.yml`, and no service may depend on it yet. Do not add Railway or PaaS-specific config files.
+- **Modular Compose:** Root `compose.yaml` and `compose.demo.yaml` include modular definitions under `deploy/compose/` (`networks`, `bootstrap`, `infrastructure`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `bff`, `gateway`). The KronIAM image is named only in `kroniam.yml` (`KRONIAM_IMAGE` pins it), and no service may depend on it to start. Its clients are declared in `initialize.py` (`MANIFEST`, `CLIENTS`): never register one by hand. Do not add Railway or PaaS-specific config files.
 - **Zero-config fresh start:** A clean checkout must boot without a `.env` file; `deploy/compose/bootstrap.yml` (`init`) generates persistent project-scoped secrets in Docker volumes (`/bootstrap/*`, `/run/kronflow/*`).
 - **Private vs Public mounts:** Never mount the IAM private JWT PEM into verification services (`operational`, `agent`); share only the read-only public key volume.
 - **Browser-reachable frontend URLs:** Frontend build args (`API_PUBLIC_URL`, `OPERATIONAL_API_PUBLIC_URL`, `AGENT_CORE_API_PUBLIC_URL`, `APP_PUBLIC_URL`, `LANDING_PUBLIC_URL`, `CONTACT_API_BASE_URL`) must be reachable from the user's browser — never use internal Docker DNS names for them. In Compose the three API ones are paths of the CRM origin.

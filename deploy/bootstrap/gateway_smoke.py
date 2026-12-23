@@ -211,19 +211,19 @@ for profile in UserProfile.objects.exclude(avatar_url=""):
     assert gateway.request(CRM, path, "DELETE")[0].status == 403
 
 
-def check_bff(gateway):
+def check_bff(gateway, check_sign_in):
     """Off by default. One variable starts it and opens its route, and removing it closes both."""
     assert answered_by_gateway(gateway.request(CRM, "/bff/health")[1])
-    names = ("BFF_ISSUER", "BFF_CONTEXT_URL", "BFF_CONTEXT_TOKEN", *(
-        f"BFF_{api}_{name}" for api in ("OPERATIONAL", "AGENT") for name in ("URL", "RESOURCE", "CLIENT_ID", "CLIENT_SECRET")
-    ))
-    # Nothing answers there: it starts, but nobody can sign in.
-    os.environ.update({name: f"https://{name.lower().replace('_', '-')}.example.test" for name in names}, COMPOSE_PROFILES="bff")
+    # Compose gives it everything except the context of the person, which no service serves yet (F3-02).
+    # Nothing answers there: a sign in starts, but nobody can finish it.
+    os.environ.update(BFF_CONTEXT_URL="https://context.example.test", BFF_CONTEXT_TOKEN="synthetic-context", COMPOSE_PROFILES="bff")
     code = "smoke-code-that-must-not-be-logged"
     try:
         gateway.docker("up", "-d", "--wait", "--no-deps", "bff", "gateway")
         assert json.loads(gateway.wait(CRM, "/bff/health")) == {"status": "ok"}
         assert gateway.request(CRM, "/bff/session")[0].status == 204
+        response, _ = gateway.request(CRM, "/bff/login")
+        check_sign_in(gateway, response.headers["Location"])
         response, _ = gateway.request(CRM, f"/bff/callback?code={code}&state={code}")
         assert response.status == 303 and response.headers["Location"].startswith("/login?identity="), response.status
         response, _ = gateway.request(CRM, "/bff/api/operational/leads", headers={"Cookie": "__Host-kronflow_session=unknown"})

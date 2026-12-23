@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from app.json_logs import configure_json_logs
 from app.oidc import Client, Provider, Rejected, Unavailable, request as send_json
 from app.store import Store, fingerprint
-from app.transport import TRANSPORT_ERRORS, opener as api_opener
+from app.transport import TRANSPORT_ERRORS, is_trusted_address, opener as api_opener
 
 APIS = ("operational", "agent")
 MAX_BODY_BYTES = 11 * 1024 * 1024
@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     )
     public_origin: str
     issuer: str
+    # Where this service calls KronIAM, when it is not by its public address.
+    internal_issuer_url: str = ""
+    # Names, separated by commas, that may be called over HTTP inside a private network.
+    private_hosts: str = ""
     redis_url: SecretStr
     # Comma separated Fernet keys. The first one encrypts and the rest only decrypt.
     session_keys: SecretStr
@@ -64,13 +68,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check(self):
-        for name in ("public_origin", "issuer", "context_url", "operational_url", "agent_url"):
+        self.internal_issuer_url = self.internal_issuer_url or self.issuer
+        public = ("public_origin", "issuer")
+        for name in (*public, "internal_issuer_url", "context_url", "operational_url", "agent_url"):
             value = getattr(self, name)
-            url = urlsplit(value)
-            loopback = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"}
-            if not url.hostname or url.username or url.query or url.fragment or not (url.scheme == "https" or loopback):
-                raise ValueError(f"BFF_{name} must be HTTPS or loopback")
-            if value.endswith("/") or (name == "public_origin" and url.path):
+            if not is_trusted_address(value, "" if name in public else self.private_hosts):
+                raise ValueError(f"BFF_{name} must be HTTPS, loopback or a listed private host")
+            if value.endswith("/") or (name == "public_origin" and urlsplit(value).path):
                 raise ValueError(f"BFF_{name} must not end in a path separator")
         if self.operational_resource == self.agent_resource or self.operational_client_id == self.agent_client_id:
             raise ValueError("each API needs its own audience and client")
@@ -115,6 +119,7 @@ class Bff:
             },
             settings.public_origin + "/bff/callback",
             send,
+            settings.internal_issuer_url,
         )
         keys = settings.session_keys.get_secret_value().split(",")
         self.store = Store(redis, keys, settings.idle_seconds, settings.session_seconds)

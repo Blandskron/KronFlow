@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import json
 import os
 import secrets
 import sys
@@ -125,6 +126,83 @@ def initialize_pairs(root: Path):
         credential(root / service / "operator_token")
 
 
+# KronFlow in KronIAM: one application, with its own audience, for each API. In each one, a client
+# for the browser session and another to introspect. A client only serves its application.
+MANIFEST = """code = "kronflow-{api}"
+name = "{name}"
+resource = "https://{api}.kronflow.internal"
+first_party = true
+
+[[clients]]
+name = "web"
+kind = "web"
+redirect_uris = [{callback}]
+post_logout_redirect_uris = [{logout}]
+secret_file = "{api}-web.secret"
+
+[[clients]]
+name = "api"
+kind = "api"
+secret_file = "{api}-api.secret"
+"""
+APPLICATIONS = {"operational": "KronFlow", "agent": "KronFlow Agentes"}
+# Client: where its service reads the identifier (_id) and the secret (_secret).
+CLIENTS = {
+    "operational-web": "bff/bff_operational_client",
+    "agent-web": "bff/bff_agent_client",
+    "operational-api": "operational/external_identity_client",
+    "agent-api": "agent/external_identity_client",
+}
+
+
+def initialize_kroniam(root: Path):
+    postgres, kroniam, clients = root / "kroniam-postgres", root / "kroniam", root / "kroniam/clients"
+    # Of the server. KronIAM never receives it.
+    credential(postgres / "operator_password")
+    password = credential(postgres / "password")
+    write(kroniam / "database_url", f"postgresql://kroniam:{quote(password, safe='')}@kroniam-postgres:5432/kroniam")
+    # Without it, the signing keys and second factors in the database cannot be read.
+    if not (kroniam / "master_key").is_file():
+        write(kroniam / "master_key", base64.b64encode(secrets.token_bytes(32)).decode())
+    # It asks for 50 characters or more.
+    if not (kroniam / "secret_key").is_file():
+        write(kroniam / "secret_key", secrets.token_urlsafe(48))
+
+    clients.mkdir(exist_ok=True)
+    origin = os.environ.get("BFF_PUBLIC_ORIGIN") or "https://crm.kronflow.localhost:8443"
+    for api, name in APPLICATIONS.items():
+        write(clients / f"{api}.toml", MANIFEST.format(
+            api=api, name=name, callback=json.dumps(origin + "/bff/callback"), logout=json.dumps(origin + "/login"),
+        ))
+    for client, path in CLIENTS.items():
+        write(clients / f"{client}.secret", credential(root / f"{path}_secret"))
+    # KronIAM leaves the public identifiers here, and it runs as another user.
+    (root / "kroniam-clients").chmod(0o777)
+    remote = os.environ.get("KRONIAM_CLIENT_IDS", "").strip()
+    if remote:
+        write_identifiers(root, dict(item.strip().partition("=")[::2] for item in remote.split(",")))
+
+
+def write_identifiers(root: Path, identifiers: dict[str, str]):
+    if set(identifiers) != set(CLIENTS) or not all(identifiers.values()):
+        raise SystemExit(f"KronIAM must give one identifier to each client: {', '.join(CLIENTS)}")
+    for client, path in CLIENTS.items():
+        write(root / f"{path}_id", identifiers[client])
+
+
+def connect_clients(root: Path = Path("/bootstrap")):
+    """After the registration in the local KronIAM."""
+    write_identifiers(root, {path.name: path.read_text(encoding="utf-8") for path in (root / "kroniam-clients").iterdir()})
+
+
+def rotate_client(client: str, root: Path = Path("/bootstrap")):
+    if client not in CLIENTS:
+        raise SystemExit(f"Usage: rotate client name. Names: {', '.join(CLIENTS)}")
+    (root / f"{CLIENTS[client]}_secret").unlink(missing_ok=True)
+    initialize_kroniam(root)
+    print(f"rotate client {client}: done. KronIAM accepts it after kroniam-init")
+
+
 def change_pair(action: str, caller: str, receiver: str, root: Path = Path("/bootstrap")):
     if action not in ("rotate", "retire") or (caller, receiver) not in PAIRS:
         raise SystemExit(f"Usage: rotate|retire caller receiver. Pairs: {', '.join(' '.join(pair) for pair in PAIRS)}")
@@ -170,10 +248,15 @@ def initialize(root: Path = Path("/bootstrap")):
     if not keys.is_file():
         write(keys, base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
     initialize_pairs(root)
+    initialize_kroniam(root)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4:
+    if sys.argv[1:] == ["clients"]:
+        connect_clients()
+    elif sys.argv[1:3] == ["rotate", "client"] and len(sys.argv) == 4:
+        rotate_client(sys.argv[3])
+    elif len(sys.argv) == 4:
         change_pair(*sys.argv[1:])
     else:
         initialize()

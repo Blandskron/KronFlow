@@ -4,7 +4,7 @@ El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. 
 
 ## KronIAM
 
-[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo. Usa `blandskron/kroniam:latest`, indicada solo en ese archivo, y no requiere pasos previos. **Auth sigue siendo la única autoridad:** ningún servicio usa KronIAM todavía y su cuenta no sirve para entrar al CRM. El cambio sigue el [roadmap](../ARCHITECTURE.md#fases-y-tareas).
+[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo, en su perfil de producción: PostgreSQL propio, secretos en archivos y el gateway como única puerta. No requiere pasos previos. **Auth sigue siendo la única autoridad:** la cuenta de KronIAM no sirve para entrar al CRM y KronFlow arranca y atiende aunque esté apagado. El cambio sigue el [roadmap](../ARCHITECTURE.md#fases-y-tareas).
 
 El primer arranque crea al propietario `admin@example.com`, o el de `KRONIAM_OWNER_EMAIL`, sin contraseña conocida. Para elegirla, pedir un enlace de un solo uso, válido 15 minutos, y abrirlo. En la demo, añadir `-f compose.demo.yaml` después de `docker compose`.
 
@@ -12,11 +12,52 @@ El primer arranque crea al propietario `admin@example.com`, o el de `KRONIAM_OWN
 docker compose exec kroniam kroniam recover owner --email admin@example.com
 ```
 
-- La consola está en `http://localhost:8090`. `KRONIAM_PORT` cambia el puerto, que forma parte del issuer: elegirlo antes del primer arranque.
-- Los datos están en el volumen `kroniam-data`. El puerto solo escucha en 127.0.0.1 y su red no alcanza PostgreSQL, Redis ni las rutas internas.
-- Es una configuración de desarrollo, con HTTP y SQLite. No registrar personas reales.
-- `latest` sigue la rama principal de KronIAM. Docker conserva la que ya descargó: para actualizarla, copiar antes el volumen y ejecutar `docker compose pull kroniam kroniam-init` y `docker compose up --wait`. La CI descarga siempre la más reciente, así que puede fallar por un cambio de KronIAM. Para producción, KronIAM recomienda fijar una versión estable.
-- Para copiar y restaurar, seguir la [guía de KronIAM](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/copia.md) con un volumen nuevo como destino. Una versión posterior migra la base al arrancar: hacer antes una copia.
+| Servicio | Qué hace |
+| --- | --- |
+| `kroniam-postgres` | Base propia, en una red que solo comparte con KronIAM. Este entra con un rol sin privilegios de administración |
+| `kroniam-init` | Migra, crea al propietario y [registra los clientes](#clientes-de-kronflow). Repetirlo no cambia nada |
+| `kroniam-clients` | Entrega al BFF y a las API los identificadores de sus clientes |
+| `kroniam` | Consola y OpenID Connect. Solo cree la dirección del cliente que le da el gateway |
+| `kroniam-maintenance` | Borra una vez al día sesiones, tokens y auditoría caducados |
+
+- **Dirección:** `https://id.kronflow.localhost:8443`, provisional hasta elegir el dominio definitivo. Sale de `GATEWAY_IDENTITY_HOST` y `GATEWAY_PORT` y es también el issuer: **cambiarla después obliga a crear otra instancia.** Elegirla antes del primer arranque.
+- **Dirección interna:** Operational, Agent y el BFF usan `http://kroniam:8000`, dentro de la red `identity`, y ven el mismo issuer público. Solo admiten HTTP hacia los nombres que Compose les indica.
+- **Datos:** volúmenes `kroniam-postgres-18-cluster` y `kroniam-instance`. Las claves están en `kronflow-kroniam-config`: **sin su `master_key`, una copia de la base no sirve.** Copiar los tres y guardar esa clave aparte. La restauración se ensaya en la tarea F2-04.
+- **Versión:** `latest` sigue la rama principal de KronIAM y puede fallar por un cambio suyo. `KRONIAM_IMAGE=blandskron/kroniam:1.0.1` la fija. **Fijarla es obligatorio antes de la primera persona real.** Para actualizar, copiar antes los volúmenes y ejecutar `docker compose pull` y `docker compose up --wait`: migra la base y no hay vuelta atrás sin la copia.
+
+### Clientes de KronFlow
+
+`init` escribe dos manifiestos y KronIAM los aplica en cada arranque. Cada API es una aplicación con su propia audiencia, y cada cliente tiene su secreto.
+
+| Cliente | Quién lo usa | Para qué |
+| --- | --- | --- |
+| `operational-web`, `agent-web` | BFF | Entrada y renovación. Retorno exacto: `<CRM>/bff/callback` y, al salir, `<CRM>/login` |
+| `operational-api` | Operational | Comprobar los tokens de `https://operational.kronflow.internal` |
+| `agent-api` | Agent | Comprobar los tokens de `https://agent.kronflow.internal` |
+
+Las audiencias son nombres, no direcciones. Si cambia el host del CRM, los retornos se actualizan en el siguiente arranque.
+
+Rotar un secreto, por ejemplo `operational-api`:
+
+1. `docker compose run --rm init python /initialize.py rotate client operational-api`
+2. `docker compose run --rm kroniam-init`. Desde aquí solo vale el nuevo.
+3. Reiniciar a quien lo usa: `docker compose restart operational` (`agent` o `bff` en los demás).
+
+KronIAM no admite dos secretos a la vez. Entre los pasos 2 y 3 ese servicio no puede comprobar ni renovar tokens: fueron unos 8 segundos en Operational. Las sesiones y los tokens emitidos siguen valiendo.
+
+### KronIAM remoto
+
+Para usar otra instancia, con HTTPS y un certificado de confianza:
+
+1. En `.env`, `KRONIAM_ISSUER=https://id.example.org`, sin barra final, y `KRONIAM_REPLICAS=0`. Ejecutar `docker compose run --rm init`.
+2. Llevar por un canal cifrado la carpeta `clients` del volumen `kronflow-kroniam-config`, que contiene secretos, y registrar allí cada manifiesto: `kroniam register-application operational.toml` y lo mismo con `agent.toml`. Borrarla del servidor al terminar.
+3. Con los cuatro `client_id` que responde, `KRONIAM_CLIENT_IDS=operational-web=…,operational-api=…,agent-web=…,agent-api=…` y `docker compose up --wait`.
+
+Una instancia de KronIAM sirve a un solo KronFlow: los códigos y las audiencias son únicos.
+
+### Actualizar desde el KronIAM de `localhost:8090`
+
+`docker compose up --build --wait --remove-orphans`. La instancia anterior usaba SQLite y su issuer no se puede cambiar, así que **se crea otra**: pedir de nuevo el enlace del propietario. El volumen `kroniam-data` queda intacto. `KRONIAM_PORT` ya no se usa. Para volver, desplegar la versión anterior: recupera aquella instancia y los volúmenes nuevos se conservan.
 
 ## Gateway
 
@@ -27,7 +68,7 @@ docker compose exec kroniam kroniam recover owner --email admin@example.com
 | `https://kronflow.localhost:8443` | Landing y formulario de contacto |
 | `https://crm.kronflow.localhost:8443` | CRM, sus imágenes en `/media/` y las tres API bajo `/auth`, `/operational` y `/agent` |
 | `https://api.kronflow.localhost:8443` | Webhooks, formularios, webchat, MCP, ingesta y voz |
-| `https://id.kronflow.localhost:8443` | KronIAM, solo sus rutas de salud hasta F2-02 |
+| `https://id.kronflow.localhost:8443` | [KronIAM](#kroniam) |
 
 - **Certificado:** `gateway-cert` crea uno propio, válido un año, y lo renueva al arrancar cuando le quedan menos de 30 días o cambian los hosts. Si el gateway ya estaba en marcha, reiniciarlo para que lo use. El navegador avisará de que no lo conoce: aceptarlo en cada dirección la primera vez. Solo sirve en este equipo.
 - **Certificado propio:** poner `tls.crt` y `tls.key` en una carpeta, legibles por el usuario 101, e indicarla en `KRONFLOW_TLS_MOUNT`. Nunca se sustituye. Tras renovarlo, `docker compose exec gateway nginx -s reload -c /etc/nginx/conf.d/nginx.conf`.
@@ -73,18 +114,21 @@ TRUSTED_PROXY_COUNT=0
 
 [networks.yml](compose/networks.yml) define quién puede hablar con quién. Una red interna no tiene salida a Internet ni publica puertos.
 
-| Servicio | `edge` | `services` | `data` (PostgreSQL) | `cache` (Redis) | `egress` (Internet) |
-| --- | --- | --- | --- | --- | --- |
-| `gateway` | Sí, y publica por `public` | — | — | — | — |
-| `app`, `landing` | Sí | — | — | — | — |
-| `auth`, `operational` | Sí | Sí | Sí | Sí | Sí |
-| `operational-worker` | — | Sí | Sí | Sí | Sí |
-| `agent`, `mail`, `bff` | Sí | Sí | — | Sí | Sí |
-| `baileys` | — | Sí | — | — | Sí |
-| `postgres` | — | — | Sí | — | — |
-| `redis` | — | — | — | Sí | — |
+| Servicio | `edge` | `services` | `data` (PostgreSQL) | `cache` (Redis) | `identity` (KronIAM) | `egress` (Internet) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `gateway` | Sí, y publica por `public` | — | — | — | — | — |
+| `app`, `landing` | Sí | — | — | — | — | — |
+| `auth` | Sí | Sí | Sí | Sí | — | Sí |
+| `operational` | Sí | Sí | Sí | Sí | Sí | Sí |
+| `operational-worker` | — | Sí | Sí | Sí | — | Sí |
+| `agent`, `bff` | Sí | Sí | — | Sí | Sí | Sí |
+| `mail` | Sí | Sí | — | Sí | — | Sí |
+| `baileys` | — | Sí | — | — | — | Sí |
+| `postgres` | — | — | Sí | — | — | — |
+| `redis` | — | — | — | Sí | — | — |
+| `kroniam` | — | — | — | — | Sí | Por `kroniam-network` |
 
-KronIAM vive en su propia red, que solo comparte con el gateway. El smoke comprueba la matriz desde dentro de cada contenedor.
+KronIAM tiene dos redes más: `kroniam-network`, con el gateway, e `identity-data`, con `kroniam-postgres` y `kroniam-maintenance`. Por `identity` alcanza los puertos de Operational, Agent y el BFF, cuyas rutas piden credencial. El smoke comprueba la matriz desde dentro de cada contenedor.
 
 ## Referencia de Auth y restauración
 
@@ -227,7 +271,7 @@ python deploy/bootstrap/oidc-lab/run.py
 Con `local` se ejecuta solo la prueba de loopback. Con `tls` se ejecutan el escenario HTTPS y una segunda conexión de cliente independiente. Los dos manifiestos [KronFlow](bootstrap/oidc-lab/kronflow.toml) y [Agent](bootstrap/oidc-lab/agent.toml) declaran recursos distintos, un cliente web confidencial y dos clientes de introspección. Cada registro se repite en una instancia nueva. La CLI genera secretos separados en tmpfs. Solo el proceso servidor del cliente los recibe por entrada estándar. El navegador usa un formulario de acceso de laboratorio y el callback de loopback escucha únicamente en 127.0.0.1.
 
 - Local usa `http://localhost:8000` en una red compartida exclusivamente por los contenedores del ensayo. El puerto no se publica en el host.
-- TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia de 8090.
+- TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia del stack.
 - Solo el ejecutor de las instancias efímeras ordena rotaciones. Primero comprueba el solapamiento. Para verificar un cambio de firma en la misma ejecución usa el procedimiento de reemplazo inmediato en esa misma instancia desechable y vuelve a descubrir las claves. No ejecutar el procedimiento de emergencia en una instancia compartida.
 
 Al final, [contract.mjs](bootstrap/oidc-lab/contract.mjs) comprueba `amr`, `acr`, `auth_time`, `organization`, la política de segundo factor y la salida por `POST`. Maneja la consola de KronIAM por sus textos visibles: si falla tras actualizar la imagen, revisar primero si cambiaron.
@@ -252,12 +296,13 @@ La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo
 | Variable del perfil en Operational y Agent | Uso |
 | --- | --- |
 | `EXTERNAL_IDENTITY_ENABLED` | `false` por defecto. Con `true` el servicio no arranca si falta un valor o si `JWT_REVOCATION_REQUIRED` no está activo. |
-| `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL`, `EXTERNAL_IDENTITY_CONTEXT_URL` | HTTPS, o HTTP solo en loopback. |
+| `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL`, `EXTERNAL_IDENTITY_CONTEXT_URL` | HTTPS o loopback. Las dos últimas, también HTTP hacia un nombre de `EXTERNAL_IDENTITY_PRIVATE_HOSTS`. |
+| `EXTERNAL_IDENTITY_PRIVATE_HOSTS` | Nombres de una red privada, separados por comas y sin espacios. Nunca direcciones IP ni nombres con dominio. |
 | `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |
 | `EXTERNAL_IDENTITY_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`, distinto de `INTERNAL_TOKEN`. |
 | `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en KronIAM 1.0.0. Una vida mayor se rechaza. |
 
-En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose no propaga estas variables.
+En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose ya indica dónde está KronIAM, la audiencia y el cliente de cada API, pero no ofrece el interruptor ni el contexto (F3-02).
 
 Para revertir antes de un piloto, desactivar el perfil en ambas API y después el control en Auth. Si ya hubo personas con autoridad externa, aplicar antes la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia): bloquear, comprobar bajas y MFA, volver a `legacy` y exigir una entrada nueva. Ante una interrupción, retirar solo los recursos con prefijo kf22.
 

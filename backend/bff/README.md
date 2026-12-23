@@ -33,7 +33,10 @@ No arranca si falta un valor. Cada variable puede venir de un archivo con su nom
 | Variable | Uso |
 | --- | --- |
 | `BFF_PUBLIC_ORIGIN` | Origen del CRM, sin ruta. Registrar en KronIAM `<origen>/bff/callback` y `<origen>/login` como retorno de salida |
-| `BFF_ISSUER`, `BFF_CONTEXT_URL`, `BFF_OPERATIONAL_URL`, `BFF_AGENT_URL` | HTTPS, o HTTP solo en loopback. Sin barra final |
+| `BFF_ISSUER` | Dirección pública de KronIAM. HTTPS, o HTTP solo en loopback. Sin barra final, como las siguientes |
+| `BFF_INTERNAL_ISSUER_URL` | Opcional: por dónde llama este servicio a KronIAM. El navegador siempre va a la pública |
+| `BFF_CONTEXT_URL`, `BFF_OPERATIONAL_URL`, `BFF_AGENT_URL` | HTTPS o loopback |
+| `BFF_PRIVATE_HOSTS` | Nombres de una red privada, separados por comas y sin espacios, a los que también puede llamar por HTTP. Nunca direcciones IP ni nombres con dominio |
 | `BFF_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN` de Operational |
 | `BFF_OPERATIONAL_*`, `BFF_AGENT_*` | `RESOURCE`, `CLIENT_ID` y `CLIENT_SECRET` del cliente web de cada aplicación. Distintos entre sí y de los clientes de introspección |
 | `BFF_REDIS_URL` | Redis 6.2 o posterior, con una base propia. En Compose la genera `init` |
@@ -44,7 +47,7 @@ No arranca si falta un valor. Cada variable puede venir de un archivo con su nom
 
 `COMPOSE_PROFILES=bff` en `.env` arranca el servicio y abre `/bff/` en el gateway. Sin ella no existe ninguno de los dos y la ruta responde `404`. Para mostrar «Continuar con KronIAM», construir además el CRM con `BFF_PUBLIC_PATH=/bff`.
 
-**Todavía no permite entrar dentro de Compose:** las direcciones internas usan HTTP y este servicio, como las API, solo admite HTTPS o loopback ([K4](../../ARCHITECTURE.md#kroniam-100-capacidades-y-brechas), F2-02). El recorrido completo se prueba en su [laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+Compose ya le da KronIAM, las dos API y sus [dos clientes](../../deploy/README.md#clientes-de-kronflow). **Todavía no permite entrar:** faltan `BFF_CONTEXT_URL` y `BFF_CONTEXT_TOKEN`, porque ningún servicio de Compose ofrece aún el contexto de la persona (F3-02). La entrada empieza en KronIAM y vuelve con `identity=unavailable`. El recorrido completo se prueba en su [laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
 
 - **Rotar la clave de sesión:** en el archivo `bff_session_keys` del volumen `kronflow-bff-config`, poner la nueva delante, una coma y la anterior. Reiniciar `bff` y retirar la anterior pasadas ocho horas.
 - **Desactivar:** vaciar `COMPOSE_PROFILES`, ejecutar `docker compose rm -sf bff` y `docker compose up --wait`. Las sesiones de Auth no cambian. Las claves `kronflow:bff:*` caducan solas.
@@ -57,6 +60,6 @@ python -m unittest discover -s tests
 uvicorn --factory app.main:create_app --port 8003 --no-access-log
 ```
 
-Las 29 pruebas usan un KronIAM y un Redis simulados. [test_identity_bff.py](../operational/tests/test_identity_bff.py) comprueba que la validación coincide con la de Operational, y el smoke estándar arranca la imagen con su usuario real de Redis.
+Las 30 pruebas usan un KronIAM y un Redis simulados. [test_identity_bff.py](../operational/tests/test_identity_bff.py) comprueba que la validación coincide con la de Operational, y el smoke estándar arranca la imagen con su usuario real de Redis.
 
 Las direcciones de retorno llevan códigos: ningún proxy debe registrarlas. El gateway no escribe direcciones ni consultas.

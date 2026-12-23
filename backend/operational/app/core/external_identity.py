@@ -20,6 +20,7 @@ from fastapi import HTTPException, Request
 MAX_RESPONSE_BYTES = 262_144
 _TRANSPORT_ERRORS = (OSError, ValueError, http.client.HTTPException)
 _OPAQUE_TOKEN = re.compile(r"[A-Za-z0-9_~+/-]{16,512}=*")
+_PRIVATE_HOST = re.compile(r"[a-z][a-z0-9-]*")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -30,15 +31,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
+def is_trusted_address(value: str, private_hosts: str = "") -> bool:
+    """HTTPS, or HTTP on this machine or to a name that the operator listed for a private network."""
+    url = urlsplit(value)
+    if not url.hostname or url.username or url.query or url.fragment:
+        return False
+    # Never an IP address nor a name with a domain: those could leave the private network.
+    listed = _PRIVATE_HOST.fullmatch(url.hostname) and url.hostname in private_hosts.split(",")
+    return url.scheme == "https" or url.scheme == "http" and (url.hostname in {"localhost", "127.0.0.1"} or bool(listed))
+
+
 def validate_settings(settings) -> None:
     """Refuse to start with a partial or ambiguous trust configuration."""
     if not settings.external_identity_enabled:
         return
     for name in ("issuer", "introspection_url", "context_url"):
-        url = urlsplit(getattr(settings, f"external_identity_{name}"))
-        loopback = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"}
-        if not url.hostname or url.username or url.query or url.fragment or not (url.scheme == "https" or loopback):
-            raise ValueError(f"external_identity_{name} must be HTTPS or loopback")
+        # The issuer is the public address, and what the browser opens.
+        private = "" if name == "issuer" else settings.external_identity_private_hosts
+        if not is_trusted_address(getattr(settings, f"external_identity_{name}"), private):
+            raise ValueError(f"external_identity_{name} must be HTTPS, loopback or a listed private host")
     secrets = [
         settings.external_identity_client_secret.get_secret_value(),
         settings.external_identity_context_token.get_secret_value(),

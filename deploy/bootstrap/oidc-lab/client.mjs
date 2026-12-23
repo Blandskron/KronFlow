@@ -1,5 +1,6 @@
 // Independent relying party. No KronFlow database, JWT keys or provider SDK.
 import './fetch.mjs';
+import { checkContract } from './contract.mjs';
 import * as oidc from 'openid-client';
 import { chromium } from 'playwright';
 import {createServer} from 'node:http';
@@ -76,14 +77,42 @@ async function run() {
   });
   await new Promise((resolve,reject) => receiver.once('error',reject).listen(Number(target.port),'127.0.0.1',resolve));
 
-  async function authorize(login, negative = false) {
+  // Each one spoils a single value of an otherwise valid answer of the provider.
+  const denied = (url,checks,expected) =>
+    assert.rejects(oidc.authorizationCodeGrant(web,url,checks,{resource}),expected);
+  const rejects = {
+    async response(url,checks) {
+      const forged = new URL(url);
+      forged.searchParams.set('iss','https://other.example.test');
+      await denied(forged,checks,{code:'OAUTH_INVALID_RESPONSE'});
+      await denied(url,{...checks,expectedState:oidc.randomState()},{code:'OAUTH_INVALID_RESPONSE'});
+    },
+    nonce:(url,checks) => denied(url,{...checks,expectedNonce:oidc.randomNonce()},
+      {code:'OAUTH_JWT_CLAIM_COMPARISON_FAILED'}),
+    async signature(url,checks) {
+      web[oidc.customFetch] = async (...request) => {
+        const response = await fetch(...request);
+        if (request[0] !== meta.token_endpoint) return response;
+        const body = await response.json();
+        const [header,payload,signature] = body.id_token.split('.');
+        body.id_token = [header,payload,(signature[0] === 'A' ? 'B' : 'A') + signature.slice(1)].join('.');
+        return Response.json(body);
+      };
+      try {
+        await denied(url,checks,err => /signature/i.test(err.message + err.cause?.message));
+      } finally { web[oidc.customFetch] = undefined; }
+    },
+    pkce:(url,checks) => denied(url,{...checks,pkceCodeVerifier:oidc.randomPKCECodeVerifier()},
+      {error:'invalid_grant'}),
+  };
+  async function authorize({login = false, negative, confirm = false, otp, params = {}} = {}) {
     const verifier = oidc.randomPKCECodeVerifier();
     const nonce = oidc.randomNonce();
     const state = oidc.randomState();
     const auth = oidc.buildAuthorizationUrl(web, {
       redirect_uri:callback, scope:'openid profile email', resource, nonce, state,
       prompt:'consent', code_challenge_method:'S256',
-      code_challenge:await oidc.calculatePKCECodeChallenge(verifier)
+      code_challenge:await oidc.calculatePKCECodeChallenge(verifier), ...params
     });
     step = 'authorize';
     await page.goto(auth.href);
@@ -93,28 +122,35 @@ async function run() {
       await page.fill('[name=email]',email);
       await page.fill('[name=password]',password);
       await page.press('[name=password]', 'Enter');
+      if (otp) {
+        step = 'second factor';
+        await page.fill('[name=code]',otp());
+        await page.press('[name=code]', 'Enter');
+      }
+    }
+    if (confirm) {
+      step = 'password again';
+      await page.fill('[name=confirm_password]',password);
+      await page.press('[name=confirm_password]', 'Enter');
     }
     step = 'consent';
     await page.getByRole('button', {name:'Permitir',exact:true}).click();
     step = 'callback';
     await page.waitForURL(u => u.origin + u.pathname === callback, {waitUntil:'commit'});
     step = 'authorization code and signed ID token';
+    const returned = new URL(page.url());
+    const checks = {pkceCodeVerifier:verifier, expectedState:state, expectedNonce:nonce, idTokenExpected:true};
     if (negative) {
-      step = 'invalid PKCE verifier';
-      await assert.rejects(oidc.authorizationCodeGrant(web,new URL(page.url()),{
-        pkceCodeVerifier:oidc.randomPKCECodeVerifier(), expectedState:state, expectedNonce:nonce, idTokenExpected:true
-      },{resource}), {error:'invalid_grant'});
-      console.log('OK wrong PKCE verifier rejected');
+      step = 'negative ' + negative;
+      await rejects[negative](returned,checks);
       return;
     }
-    const result = await oidc.authorizationCodeGrant(web,new URL(page.url()),{
-      pkceCodeVerifier:verifier, expectedState:state, expectedNonce:nonce, idTokenExpected:true
-    },{resource});
+    const result = await oidc.authorizationCodeGrant(web,returned,checks,{resource});
     assert(result.claims().sub && result.refresh_token);
     assert.equal(result.claims().iss,issuer);
     return result;
   }
-  const first = await authorize(true);
+  const first = await authorize({login:true});
   step = 'introspection';
   const active = await oidc.tokenIntrospection(api, first.access_token);
   assert.equal(active.active,true);
@@ -123,7 +159,10 @@ async function run() {
   assert.equal((await oidc.tokenIntrospection(other,first.access_token)).active,false);
   console.log('OK Chromium login, PKCE S256, state, nonce, signature, audience and cross-API denial');
 
-  if (rotate) await authorize(false,true);
+  if (rotate) {
+    for (const negative of Object.keys(rejects)) await authorize({negative});
+    console.log('OK wrong issuer, state, nonce, ID token signature and PKCE verifier rejected');
+  }
   step = 'refresh rotation';
   const next = await oidc.refreshTokenGrant(web,first.refresh_token);
   assert(next.refresh_token && next.refresh_token !== first.refresh_token);
@@ -149,7 +188,7 @@ async function run() {
     assert(before.every(k => !fresh.includes(k)));
     web = await discover(clients.browser);
   }
-  const second = await authorize(false);
+  const second = await authorize();
   if (rotate) {
     step = 'replacement signing key';
     const kid = JSON.parse(Buffer.from(second.id_token.split('.')[0],'base64url')).kid;
@@ -173,6 +212,13 @@ async function run() {
   assert.equal(new URL(page.url()).searchParams.get('error'),'login_required');
   assert.equal(new URL(page.url()).searchParams.get('state'),state);
   console.log('OK RP logout and login_required');
+  if (rotate) {
+    // It changes the access policy, so other consumers must have finished.
+    console.log('CONTRACT');
+    assert.equal((await lines.next()).value,'ready');
+    await checkContract({page, web, api, issuer, callback, logout, clients, authorize,
+      mark:name => { step = name; }});
+  }
 }
 
 try { await run(); }

@@ -145,7 +145,7 @@ KronIAM es independiente de PRODUCT_PRIVACY_MODE. No configurar su issuer en las
 
 ## Laboratorio OIDC de la tarea 21
 
-El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial fijada por digest en [kroniam.yml](compose/kroniam.yml). Usa una instancia desechable, no la del stack. Desde la raíz del repositorio, con Docker activo, ejecutar lo siguiente.
+El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial indicada en [kroniam.yml](compose/kroniam.yml). Usa una instancia desechable, no la del stack. Desde la raíz del repositorio, con Docker activo, ejecutar lo siguiente.
 
 ```sh
 docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
@@ -157,6 +157,8 @@ Con `local` se ejecuta solo la prueba de loopback. Con `tls` se ejecutan el esce
 - Local usa `http://localhost:8000` en una red compartida exclusivamente por los contenedores del ensayo. El puerto no se publica en el host.
 - TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia de 8090.
 - Solo el ejecutor de las instancias efímeras ordena rotaciones. Primero comprueba el solapamiento. Para verificar un cambio de firma en la misma ejecución usa el procedimiento de reemplazo inmediato en esa misma instancia desechable y vuelve a descubrir las claves. No ejecutar el procedimiento de emergencia en una instancia compartida.
+
+Al final, [contract.mjs](bootstrap/oidc-lab/contract.mjs) comprueba `amr`, `acr`, `auth_time`, `organization`, la política de segundo factor y la salida por `POST`. Maneja la consola de KronIAM por sus textos visibles: si falla tras actualizar la imagen, revisar primero si cambiaron.
 
 ### Consumidor remoto independiente
 

@@ -219,13 +219,16 @@ def exercise(tls):
                     docker("exec", name, "kroniam", "keys", "rotate", *options)
                     proc.stdin.write("rotated\n")
                     proc.stdin.flush()
+                elif line.strip() == "CONTRACT":
+                    if tls:
+                        print("START independent remote consumer", flush=True)
+                        remote(cfg, network, pem)
+                    proc.stdin.write("ready\n")
+                    proc.stdin.flush()
                 else:
                     print(line.strip(), flush=True)
             if proc.wait():
                 raise RuntimeError("OIDC check failed")
-        if tls:
-            print("START independent remote consumer", flush=True)
-            remote(cfg, network, pem)
 
 
 if __name__ == "__main__":

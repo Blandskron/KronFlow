@@ -409,8 +409,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 1. Cimientos seguros
 
 - **Objetivo y alcance:** Reducir lo que un fallo puede alcanzar y poder medir, sin cambiar el comportamiento del producto.
-- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha), A-04 (hecha), F7-02 (hecha), F1-02 (hecha) · F1-03 B · F2-03 M
-- **Orden:** F1-03 y F2-03, en paralelo.
+- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha), A-04 (hecha), F7-02 (hecha), F1-02 (hecha), F2-03 (hecha) · F1-03 B
+- **Orden:** Solo queda F1-03.
 - **Prioridad:** P0
 - **Riesgos:** Perder el acceso a la base al cambiar de rol, o cortar un servicio al rotar. Se ensaya sobre una copia y con doble credencial.
 - **Validación funcional:** El CRM, WhatsApp simulado, campañas y correo dan el mismo resultado que antes.
@@ -736,11 +736,11 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | --- | --- | --- |
 | Código con PKCE S256, descubrimiento, JWKS, `iss` en la respuesta | Sí, PKCE obligatorio para todo cliente | 1.0.0 |
 | Tokens de acceso | [Opacos](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/contrato.md), 10 minutos. Su forma no es contrato | 1.0.0 |
-| Renovación, revocación, introspección y salida | Sí. Renovación de 30 días con rotación. La salida también por `POST`, nuevo en 1.0 | 1.0.0, sin la salida por `POST` |
+| Renovación, revocación, introspección y salida | Sí. Renovación de 30 días con rotación. La salida también por `POST`, nuevo en 1.0 | 1.0.0. Salida por `POST` con `latest` |
 | Rotación de la clave de firma | Sí, con solapamiento y `--compromised` | 1.0.0 |
 | Correo SMTP, verificación, recuperación, registro abierto y código | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/correo.md), desactivados por defecto. KronIAM los probó con un servidor simulado | No |
-| TOTP, códigos de recuperación, passkeys, Google, Microsoft, GitHub y OIDC | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/acceso.md). Los proveedores se probaron con simulaciones | No |
-| Organizaciones, grupos, invitaciones y políticas de acceso | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/organizaciones.md), desde la consola | No |
+| TOTP, códigos de recuperación, passkeys, Google, Microsoft, GitHub y OIDC | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/acceso.md). Los proveedores se probaron con simulaciones | Solo TOTP, con `latest` |
+| Organizaciones, grupos, invitaciones y políticas de acceso | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/organizaciones.md), desde la consola | Solo `organization` y la política de segundo factor, con `latest` |
 | Importación de personas | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/importar.md): repetible, con ensayo y correspondencia de `sub`. Sin contraseñas, roles ni factores | No |
 | Exportar y borrar la propia cuenta | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/personas.md#tus-datos), por la persona en su cuenta | No |
 | PostgreSQL, TLS, copia y actualización | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/produccion.md), con Compose de producción | Solo copia y restauración con SQLite |
@@ -958,10 +958,17 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F2-03 · Contrato verificado con 1.0.0
 
-- **Prioridad y estado:** P0 · `En curso`
+- **Prioridad y estado:** P0 · `Hecha`
 - **Objetivo y alcance:** Repetir con 1.0.0 los ensayos de las tareas 21, 22 y 23, y añadir lo nuevo: salida por `POST`, claim `organization`, `amr` y `acr`, y políticas de acceso.
 - **Dependencias:** F2-01.
-- **Avance:** `run.py`, `run_apis.py` y `run_bff.py` pasan completos con 1.0.0 en local, sin cambiar el código de KronFlow. Faltan la salida por `POST`, `organization`, `amr` y `acr`, las políticas de acceso y la ejecución en CI.
+- **Evidencia del 22 de diciembre de 2026**, con `latest` (commit `58c456b`), por HTTP local y por HTTPS, en [contract.mjs](deploy/bootstrap/oidc-lab/contract.mjs) y [client.mjs](deploy/bootstrap/oidc-lab/client.mjs):
+  - `run.py`, `run_apis.py` y `run_bff.py` completos. Se rechazan issuer, `state`, `nonce`, firma del ID Token, verificador PKCE y audiencia incorrectos.
+  - Solo con contraseña, `amr` es `["pwd"]` y `acr`, `"1"`. Con TOTP, `amr` incluye `otp` y `mfa`, `acr` es `"2"` y el `sub` no cambia.
+  - Pedir `acr_values=2` no exige el segundo factor. `prompt=login` vuelve a pedir la contraseña y renueva `auth_time`.
+  - `organization` coincide en el ID Token, `userinfo` y la introspección. Esta última sigue sin dar `iat`, `amr`, `acr` ni `auth_time` (B3).
+  - Exigir segundo factor en la organización deja inactivos en el acto los tokens abiertos y rechaza su renovación.
+  - La salida por `POST` pide confirmación y vuelve con su `state`. Un retorno no registrado no se sigue ni cierra la sesión.
+- **Límites:** Sin probar passkeys, códigos de recuperación, antigüedad máxima del acceso ni varias organizaciones. La CI ejecuta los tres laboratorios en cada push. Las comprobaciones nuevas aún no han pasado por ella. El laboratorio usa textos de la consola de KronIAM, que no son contrato y pueden cambiar con `latest`.
 - **Componentes:** `deploy/bootstrap/oidc-lab`, CI `oidc-lab`.
 - **Riesgos y mitigación:** Dar por buenas pruebas de otra versión. Un fallo del proveedor se anota y se comunica: no se compensa con interfaces internas.
 - **Aceptación:** Pasan todas las comprobaciones de `run.py`, `run_apis.py` y `run_bff.py`. Cada diferencia con la tabla de capacidades abre una brecha.

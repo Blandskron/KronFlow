@@ -149,7 +149,7 @@ def credential_matches(presented: str | None, accepted: str) -> bool:
     return any(hmac.compare_digest((presented or "").encode(), token.encode()) for token in accepted.split())
 
 
-CALLER_SETTINGS = {"auth": "internal_token", "agent": "agent_caller_token", "operator": "operator_token"}
+CALLER_SETTINGS = {"auth": "internal_token", "agent": "agent_caller_token", "mail": "mail_caller_token", "operator": "operator_token"}
 
 
 def internal_caller(*allowed: str):

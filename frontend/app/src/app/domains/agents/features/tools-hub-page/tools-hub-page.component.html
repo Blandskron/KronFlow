@@ -227,10 +227,10 @@
         </form>
 
         @if (selectedWidget(); as current) {
-          <article class="card glass-surface panel-card" aria-label="Snippet de integración">
-            <h3>Código de inserción (iframe / orígenes fijados)</h3>
-            <p class="muted">Orígenes permitidos: {{ current.allowed_origins.join(', ') }}</p>
-            <pre class="result-pre">{{ embedSnippet(current) }}</pre>
+          <article class="card glass-surface panel-card" aria-label="Dirección pública del webchat">
+            <h3>Dirección pública del webchat</h3>
+            <p class="muted">Tu sitio llama a <code>/sessions</code> y <code>/messages</code> de esta dirección desde los orígenes permitidos: {{ current.allowed_origins.join(', ') }}</p>
+            <pre class="result-pre">{{ webchatAddress(current) }}</pre>
           </article>
         }
       </div>

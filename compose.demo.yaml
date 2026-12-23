@@ -1,6 +1,7 @@
 name: kronflow-demo
 
 include:
+  - ./deploy/compose/networks.yml
   - ./deploy/compose/bootstrap.yml
   - ./deploy/compose/infrastructure.yml
   - path:
@@ -10,4 +11,5 @@ include:
   - ./deploy/compose/email.yml
   - ./deploy/compose/whatsapp.yml
   - ./deploy/compose/kroniam.yml
+  - ./deploy/compose/bff.yml
   - ./deploy/compose/gateway.yml

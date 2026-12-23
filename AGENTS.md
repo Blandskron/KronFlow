@@ -10,18 +10,19 @@ Fuente única de contexto, reglas operativas y validación para agentes de IA y 
 
 Cada microservicio backend, cada frontend y el stack de despliegue mantienen **un único `README.md` canónico**. La documentación transversal vive únicamente en la raíz.
 
-| Dominio | Ruta | Stack | Puerto local | Documentación |
+| Dominio | Ruta | Stack | Puerto | Documentación |
 | --- | --- | --- | --- | --- |
 | Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
-| IAM & Tenants | `backend/auth` | Django 5 / DRF / PG / Redis | `8000` | [backend/auth/README.md](backend/auth/README.md) |
-| CRM & Operaciones | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` | [backend/operational/README.md](backend/operational/README.md) |
-| Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` | [backend/agent/README.md](backend/agent/README.md) |
+| IAM & Tenants | `backend/auth` | Django 5 / DRF / PG / Redis | `8000` (interno) | [backend/auth/README.md](backend/auth/README.md) |
+| CRM & Operaciones | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` (interno) | [backend/operational/README.md](backend/operational/README.md) |
+| Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` (interno) | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
+| Sesión de KronIAM | `backend/bff` | FastAPI / Redis; apagado salvo con `COMPOSE_PROFILES=bff` | `8003` (interno) | [backend/bff/README.md](backend/bff/README.md) |
 | KronIAM (en transición) | `deploy/compose/kroniam.yml` | Imagen externa `blandskron/kroniam:latest`; Auth sigue siendo la única autoridad | `8090` | [deploy/README.md](deploy/README.md#kroniam) |
-| Gateway (en paralelo) | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas; nadie depende de él todavía | `8443` | [deploy/README.md](deploy/README.md#gateway) |
-| CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `8081` (`4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
-| Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `8080` (`4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
+| Gateway | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas. Única entrada: el resto no publica puertos | `8443` | [deploy/README.md](deploy/README.md#gateway) |
+| CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
+| Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
 | Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) · [Auditoría frontend](frontend/audit/FINAL_REPORT.md) |
 | Despliegue local | `deploy/` | Docker Compose modular + smoke E2E | — | [deploy/README.md](deploy/README.md) |
 
@@ -63,7 +64,7 @@ Carga la skill correspondiente antes de editar cada dominio:
 | Skill | Ruta | Cuándo usarla |
 | --- | --- | --- |
 | `ui-ux-pro-max` | [.agents/skills/ui-ux-pro-max/SKILL.md](.agents/skills/ui-ux-pro-max/SKILL.md) | Diseño visual, accesibilidad WCAG 2.2 AA, layout y componentes UI (siempre sobre el KronFlow Design System existente) |
-| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational`, `auth`, `agent`, `mail`, schemas y migraciones |
+| `backend-multitenant` | [.agents/skills/backend-multitenant/SKILL.md](.agents/skills/backend-multitenant/SKILL.md) | Cambios en `operational`, `auth`, `agent`, `mail`, `bff`, schemas y migraciones |
 | `angular-frontend` | [.agents/skills/angular-frontend/SKILL.md](.agents/skills/angular-frontend/SKILL.md) | Cambios en `frontend/app` o `frontend/landing`, rutas, servicios HTTP, Vitest y ESLint |
 | `compose-deploy-and-ci` | [.agents/skills/compose-deploy-and-ci/SKILL.md](.agents/skills/compose-deploy-and-ci/SKILL.md) | Cambios en `deploy/`, `compose*.yaml`, smoke tests, CI (`validate.yml`) y `gitleaks` |
 | `docs-and-agents-protocol` | [.agents/skills/docs-and-agents-protocol/SKILL.md](.agents/skills/docs-and-agents-protocol/SKILL.md) | Actualizar `README.md`, `ARCHITECTURE.md`, `AGENTS.md` o skills manteniendo estructura minimalista |
@@ -89,6 +90,7 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 | `backend/operational` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
 | `backend/agent` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
+| `backend/bff` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests` |
 | `backend/baileys` | `npm test` |
 | `frontend/app` / `frontend/landing` / `frontend/design-system` | `npm run lint` (incluye la comprobación de sincronización del Design System) · `npm test` · `npm run build` |
 | `deploy/` o `compose*.yaml` | `docker compose --env-file .env.example config --quiet` · `docker compose -f compose.demo.yaml --env-file .env.example config --quiet` |

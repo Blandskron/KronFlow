@@ -70,7 +70,13 @@ async def lifespan(app: FastAPI):
     )
     if store.backend == "memory":
         logger.warning("idempotency_store=memory: not shared between replicas nor kept across restarts")
+    # Its own client: the provider's credentials and this one never share a request.
+    operational = httpx.AsyncClient(
+        base_url=settings.operational_service_url.rstrip("/"), timeout=10, trust_env=False,
+        headers={"X-Internal-Token": settings.operational_internal_token},
+    )
     app.state.settings = settings
+    app.state.operational = operational
     app.state.provider = ResendEmailProvider(settings, client)
     app.state.idempotency = store
     app.state.webhook_store = webhook_store
@@ -82,6 +88,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await client.aclose()
+        await operational.aclose()
         for resource in (store, webhook_store):
             if hasattr(resource, "close"):
                 await resource.close()
@@ -290,7 +297,7 @@ async def send_email_endpoint(request: Request, payload: EmailSendRequest, ident
         400: {"model": ErrorResponse, "description": "`WEBHOOK_PAYLOAD_INVALID`"},
         401: {"model": ErrorResponse, "description": "`WEBHOOK_SIGNATURE_INVALID`"},
         413: {"model": ErrorResponse, "description": "`PAYLOAD_TOO_LARGE`"},
-        503: {"model": ErrorResponse, "description": "`WEBHOOK_NOT_CONFIGURED` o `STORE_UNAVAILABLE`"},
+        503: {"model": ErrorResponse, "description": "`WEBHOOK_NOT_CONFIGURED`, `STORE_UNAVAILABLE` o `EVENT_NOT_DELIVERED`"},
     },
 )
 async def resend_webhook(request: Request):

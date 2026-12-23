@@ -4,12 +4,10 @@ services:
       context: ../../frontend/landing
       dockerfile: Dockerfile
       args:
-        APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:${APP_PORT:-8081}}
+        APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
         CONTACT_API_BASE_URL: ${CONTACT_API_BASE_URL:-/product}
         SALES_WHATSAPP_NUMBER: ${SALES_WHATSAPP_NUMBER:-}
-        LANDING_PUBLIC_URL: ${LANDING_PUBLIC_URL:-http://localhost:${LANDING_PORT:-8080}}
-    ports:
-      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${LANDING_PORT:-8080}:80"
+        LANDING_PUBLIC_URL: ${LANDING_PUBLIC_URL:-https://${GATEWAY_LANDING_HOST:-kronflow.localhost}:${GATEWAY_PORT:-8443}}
     depends_on:
       auth:
         condition: service_healthy
@@ -20,21 +18,21 @@ services:
       retries: 10
       start_period: 10s
     restart: unless-stopped
-    networks:
-      - kronflow-network
+    networks: [edge]
 
   app:
     build:
       context: ../../frontend/app
       dockerfile: Dockerfile
       args:
-        API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:${AUTH_PORT:-8000}/api/v1}
-        OPERATIONAL_API_PUBLIC_URL: ${OPERATIONAL_API_PUBLIC_URL:-http://localhost:${OPERATIONAL_PORT:-8001}/api/v1}
-        AGENT_CORE_API_PUBLIC_URL: ${AGENT_CORE_API_PUBLIC_URL:-http://localhost:${AGENT_CORE_PORT:-8002}/api/v1}
-        LANDING_PUBLIC_URL: ${LANDING_PUBLIC_URL:-http://localhost:${LANDING_PORT:-8080}}
+        # Paths of the same origin, which the gateway sends to each service.
+        API_PUBLIC_URL: ${API_PUBLIC_URL:-/auth/api/v1}
+        OPERATIONAL_API_PUBLIC_URL: ${OPERATIONAL_API_PUBLIC_URL:-/operational/api/v1}
+        AGENT_CORE_API_PUBLIC_URL: ${AGENT_CORE_API_PUBLIC_URL:-/agent/api/v1}
+        LANDING_PUBLIC_URL: ${LANDING_PUBLIC_URL:-https://${GATEWAY_LANDING_HOST:-kronflow.localhost}:${GATEWAY_PORT:-8443}}
+        # Shown in the CRM to connect a site or a provider.
+        PUBLIC_API_URL: ${PUBLIC_API_BASE_URL:-https://${GATEWAY_API_HOST:-api.kronflow.localhost}:${GATEWAY_PORT:-8443}}
         SALES_WHATSAPP_NUMBER: ${SALES_WHATSAPP_NUMBER:-}
-    ports:
-      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${APP_PORT:-8081}:80"
     depends_on:
       auth:
         condition: service_healthy
@@ -49,9 +47,4 @@ services:
       retries: 10
       start_period: 10s
     restart: unless-stopped
-    networks:
-      - kronflow-network
-
-networks:
-  kronflow-network:
-    driver: bridge
+    networks: [edge]

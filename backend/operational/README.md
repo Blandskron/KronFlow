@@ -36,7 +36,9 @@ En product, `change` recibe la versión anterior y la nueva de cada fila. Si la 
 
 **Identidad externa (tarea 22).** El mismo proceso expone `POST /internal/identity/v1/auth` y `/context` con su credencial exclusiva. La tabla `identity_links` vive en el mismo schema `product_admin`. Los cambios de autoridad se hacen con `transition` en [identity_authority.py](app/services/identity_authority.py), sin ruta HTTP. La API pública acepta tokens externos solo con `EXTERNAL_IDENTITY_ENABLED=true`. [Configuración](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
 
-**Sesión del navegador (tarea 23).** [identity_bff.py](app/identity_bff.py) es otro proceso, desactivado por defecto, que se publica en `/bff/` del origen del CRM. Guarda los tokens de KronIAM cifrados en Redis y entrega una cookie opaca. No comparte rutas con la API pública y consulta la autoridad en `POST /internal/identity/v1/session`. [Configuración y reversión](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+**Sesión del navegador (tarea 23).** Es un servicio propio, [backend/bff](../bff/README.md), desactivado por defecto. Consulta la autoridad en `POST /internal/identity/v1/session`. El módulo anterior, [identity_bff.py](app/identity_bff.py), se conserva solo como vuelta atrás: una prueba exige que ambos coincidan.
+
+**Rebotes y quejas de correo.** Mail los entrega en `POST /internal/email-events` con su propia credencial (`mail_caller_token`) y solo el identificador del envío. `email_deliveries`, en el schema común, relaciona ese identificador con su tenant y su trabajo durante 90 días, sin guardar la dirección. Un rebote permanente o una queja actualiza el envío y añade la dirección a `contact_suppressions` de ese tenant y de ningún otro. Las campañas siguientes la excluyen. Un tenant suspendido responde `403` y Resend lo repite. [Qué eventos cuentan](../mail/README.md#rebotes-y-quejas).
 
 ## Capacidades reales
 
@@ -70,6 +72,8 @@ docker compose --env-file .env.local up --build
 ```
 
 ## URLs
+
+En el stack integrado solo se abren con el [archivo de diagnóstico](../../deploy/README.md#diagnóstico-y-vuelta-atrás).
 
 - OpenAPI: `http://localhost:8001/openapi.json`
 - Swagger: `http://localhost:8001/docs`

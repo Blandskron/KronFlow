@@ -101,7 +101,8 @@ class Store:
         return bool(self.redis.eval(SAVE, 2, key, f"{key}:lock:{api}", owner, api, self.seal(key + api, tokens)))
 
     def save_tenant(self, session, tenant_id):
-        return bool(self.redis.eval(SAVE, 2, session["key"], "-", "", "tenant", str(tenant_id)))
+        # No lock to compare. Redis still checks both keys against the prefix of this service.
+        return bool(self.redis.eval(SAVE, 2, session["key"], session["key"], "", "tenant", str(tenant_id)))
 
     def reload(self, session):
         return self._load(session["key"])

@@ -1,0 +1,62 @@
+# KronFlow BFF (`backend/bff`)
+
+Sesión del navegador para KronIAM (FastAPI). El CRM solo recibe una cookie opaca `HttpOnly`: los tokens quedan cifrados en Redis y cada uno se envía únicamente a la API para la que se emitió. No tiene base de datos, reglas de negocio ni código de Operational.
+
+> **Desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Es el piloto de la [tarea 23](../../ARCHITECTURE.md#tarea-23-sesión-del-navegador-con-bff), ahora como servicio propio. Lo completa F3-03.
+
+```text
+navegador ─ cookie ─> gateway ─ /bff/ ─> bff ─ token de cada API ─> operational, agent
+                                          ├─ código y renovación ─> KronIAM
+                                          └─ sesiones cifradas ───> Redis DB 3 (kronflow:bff:*)
+```
+
+## Rutas
+
+| Método | Ruta | Uso | Errores propios |
+| --- | --- | --- | --- |
+| GET | `/bff/health` | Proceso vivo y Redis disponible | `503 IDENTITY_UNAVAILABLE` |
+| GET | `/bff/login?return_to=/app/...` | Redirige a KronIAM con PKCE, `state` y `nonce` | Vuelve a `/login?identity=unavailable` |
+| GET | `/bff/callback` | Canjea el código, comprueba a la persona en Operational y crea la sesión | Vuelve a `/login?identity=failed`, `denied` o `unavailable` |
+| GET | `/bff/session` | Persona, tenants y token CSRF. `204` sin sesión | `401 SESSION_ENDED` |
+| POST | `/bff/tenant` | `{"tenant_id": 1}`. Guarda el tenant elegido | `403 TENANT_DENIED` |
+| POST | `/bff/logout` | `{"everywhere": false}`. Cierra esta sesión o todas y revoca sus tokens | — |
+| GET, POST, PUT, PATCH, DELETE | `/bff/api/{operational\|agent}/{ruta}` | Reenvía a `/api/v1/{ruta}` de esa API. Exige `X-Tenant-ID` | `403 TENANT_REQUIRED`, `400 INVALID_PATH`, `413 BODY_TOO_LARGE`, `502 API_REJECTED`, `503 API_UNAVAILABLE` |
+
+- Toda escritura necesita el origen del CRM y la cabecera `X-KronFlow-CSRF` de `/bff/session`. Si no, `403 ORIGIN_DENIED` o `CSRF_FAILED`.
+- Los errores propios usan `{"success": false, "code", "message", "details"}`. Las respuestas de las API pasan sin cambios.
+- El permiso lo decide siempre la API. El BFF no lo concede ni lo adelanta.
+
+## Configuración
+
+No arranca si falta un valor. Cada variable puede venir de un archivo con su nombre en minúsculas dentro de `KRONFLOW_SETTINGS_DIR`.
+
+| Variable | Uso |
+| --- | --- |
+| `BFF_PUBLIC_ORIGIN` | Origen del CRM, sin ruta. Registrar en KronIAM `<origen>/bff/callback` y `<origen>/login` como retorno de salida |
+| `BFF_ISSUER`, `BFF_CONTEXT_URL`, `BFF_OPERATIONAL_URL`, `BFF_AGENT_URL` | HTTPS, o HTTP solo en loopback. Sin barra final |
+| `BFF_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN` de Operational |
+| `BFF_OPERATIONAL_*`, `BFF_AGENT_*` | `RESOURCE`, `CLIENT_ID` y `CLIENT_SECRET` del cliente web de cada aplicación. Distintos entre sí y de los clientes de introspección |
+| `BFF_REDIS_URL` | Redis 6.2 o posterior, con una base propia. En Compose la genera `init` |
+| `BFF_SESSION_KEYS` | Claves Fernet separadas por comas. La primera cifra y las demás solo descifran. En Compose la genera `init` |
+| `BFF_IDLE_SECONDS`, `BFF_SESSION_SECONDS` | Inactividad, 3600 por defecto. Duración máxima, 28800 |
+
+## Compose
+
+`COMPOSE_PROFILES=bff` en `.env` arranca el servicio y abre `/bff/` en el gateway. Sin ella no existe ninguno de los dos y la ruta responde `404`. Para mostrar «Continuar con KronIAM», construir además el CRM con `BFF_PUBLIC_PATH=/bff`.
+
+**Todavía no permite entrar dentro de Compose:** las direcciones internas usan HTTP y este servicio, como las API, solo admite HTTPS o loopback ([K4](../../ARCHITECTURE.md#kroniam-100-capacidades-y-brechas), F2-02). El recorrido completo se prueba en su [laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+
+- **Rotar la clave de sesión:** en el archivo `bff_session_keys` del volumen `kronflow-bff-config`, poner la nueva delante, una coma y la anterior. Reiniciar `bff` y retirar la anterior pasadas ocho horas.
+- **Desactivar:** vaciar `COMPOSE_PROFILES`, ejecutar `docker compose rm -sf bff` y `docker compose up --wait`. Las sesiones de Auth no cambian. Las claves `kronflow:bff:*` caducan solas.
+
+## Desarrollo y pruebas
+
+```powershell
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests
+uvicorn --factory app.main:create_app --port 8003 --no-access-log
+```
+
+Las 29 pruebas usan un KronIAM y un Redis simulados. [test_identity_bff.py](../operational/tests/test_identity_bff.py) comprueba que la validación coincide con la de Operational, y el smoke estándar arranca la imagen con su usuario real de Redis.
+
+Las direcciones de retorno llevan códigos: ningún proxy debe registrarlas. El gateway no escribe direcciones ni consultas.

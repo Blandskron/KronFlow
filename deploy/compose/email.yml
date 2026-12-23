@@ -8,6 +8,8 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       EMAIL_SENDERS_JSON: ${EMAIL_SENDERS_JSON:-}
       INTERNAL_CLIENTS_JSON: ${INTERNAL_CLIENTS_JSON:-}
+      # Where bounces and complaints go. An empty value turns the delivery off.
+      OPERATIONAL_SERVICE_URL: ${MAIL_OPERATIONAL_SERVICE_URL-http://operational:8001}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       ENABLE_LEGACY_MAIL_ENDPOINT: "false"
     volumes:
@@ -25,7 +27,11 @@ services:
       start_period: 10s
     restart: unless-stopped
     networks:
-      kronflow-network:
+      # In edge for the webhook of Resend. Never in data: it has no business with PostgreSQL.
+      edge:
+      cache:
+      egress:
+      services:
         aliases:
           - kronflow-mail
           # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).

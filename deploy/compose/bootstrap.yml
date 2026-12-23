@@ -25,6 +25,7 @@ services:
       - kronflow-channel-config:/bootstrap/channel
       - kronflow-redis-config:/bootstrap/redis
       - kronflow-mail-config:/bootstrap/mail
+      - kronflow-bff-config:/bootstrap/bff
 
 volumes:
   kronflow-postgres-config:
@@ -34,3 +35,4 @@ volumes:
   kronflow-channel-config:
   kronflow-redis-config:
   kronflow-mail-config:
+  kronflow-bff-config:

@@ -1,6 +1,6 @@
 # Catálogo de componentes
 
-El catálogo navegable está en la ruta pública **`/design-system`** de la app CRM (`domains/design-system/features/catalog-page`). Muestra cada pieza en ambos temas con el botón de tema de la cabecera. En desarrollo: `http://localhost:4200/design-system`; en el contenedor: `http://localhost:8081/design-system`.
+El catálogo navegable está en la ruta pública **`/design-system`** de la app CRM (`domains/design-system/features/catalog-page`). Muestra cada pieza en ambos temas con el botón de tema de la cabecera. En desarrollo: `http://localhost:4200/design-system`; en el contenedor: `https://crm.kronflow.localhost:8443/design-system`.
 
 ## Fundamentos
 

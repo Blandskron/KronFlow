@@ -35,11 +35,11 @@ npm ci
 npm start
 ```
 
-Angular sirve en `http://localhost:4200`. Validación y build de producción:
+Angular sirve en `http://localhost:4200` y llama a los puertos directos de las API: ábrelos con el [archivo de diagnóstico](../../deploy/README.md#diagnóstico-y-vuelta-atrás). Validación y build de producción:
 
 ```sh
 npm run lint      # ESLint + comprobación de sincronización del Design System
-npm test          # Vitest (59 pruebas)
+npm test          # Vitest
 npm run build
 npm run ds:sync   # tras editar frontend/design-system
 ```
@@ -54,15 +54,18 @@ Salida de producción: `dist/app/browser` (presupuestos CSS por componente: `8 k
 docker compose --env-file .env.local up --build
 ```
 
-Nginx endurecido publica la SPA en `http://localhost:8081` con `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` y cache inmutable para assets hasheados. Los literales de `src/environments/environment.ts` se inyectan en tiempo de build:
+Nginx endurecido sirve la SPA, en Compose detrás del gateway, con `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` y cache inmutable para assets hasheados. Los literales de `src/environments/environment.ts` se inyectan en tiempo de build:
 
 | Build arg | Default Docker | Uso |
 | --- | --- | --- |
 | `API_PUBLIC_URL` | `http://localhost:8000/api/v1` | API IAM / tenants |
 | `OPERATIONAL_API_PUBLIC_URL` | `http://localhost:8001/api/v1` | API operacional |
 | `AGENT_CORE_API_PUBLIC_URL` | `http://localhost:8002/api/v1` | Agent (contexto y RAG) |
+| `PUBLIC_API_URL` | `http://localhost:8001` | Dirección pública del webchat que muestra el CRM |
 | `LANDING_PUBLIC_URL` | `http://localhost:8080` | Retorno a portal público |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón comercial opcional (oculto si está vacío) |
+
+El stack integrado usa otros valores: rutas del mismo origen (`/auth/api/v1`, `/operational/api/v1` y `/agent/api/v1`) y las direcciones del [gateway](../../deploy/README.md#gateway).
 
 ## Protocolo y arquitectura
 

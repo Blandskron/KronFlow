@@ -45,7 +45,3 @@ services:
 
 volumes:
   kroniam-data:
-
-networks:
-  # Apart from kronflow-network, so that it cannot reach PostgreSQL, Redis or internal routes.
-  kroniam-network:

@@ -108,7 +108,7 @@ Severidad: **P0** crítico de seguridad/integridad/disponibilidad · **P1** func
 | MAIL-17 | P2 | Código muerto/duplicado: medición de tiempo sin uso en `service.py`, `senders.py` repetía validaciones de `config.py`, imports sin usar, `ErrorDetail` sin usar | ruff (16 avisos) | Terminado |
 | MAIL-18 | P1 | Renombrado pedido: `backend/mail-service` → `backend/mail`, Compose `mail`, URL `http://mail:8000`; `flowkron` → `kronflow` | Petición del usuario | Terminado |
 | MAIL-19 | P3 | auth no propagaba `X-Request-ID`/`X-Correlation-ID` al gateway | `apps/shared/email_backend.py` | Terminado |
-| MAIL-20 | P3 | Los eventos de Resend (rebote, queja) solo se registran; no llegan a `operational` (`contact_suppressions`) | `webhooks.py` | Presentar |
+| MAIL-20 | P3 | Los eventos de Resend (rebote, queja) solo se registraban; no llegaban a `operational` (`contact_suppressions`) | `webhooks.py` | Resuelto el 2026-12-23 (A-10) |
 | MAIL-21 | P3 | Límite de tasa y deduplicación de llamadas concurrentes por réplica (memoria) | `rate_limit.py` | Presentar |
 | MAIL-22 | P3 | Retirar `/mail` legacy y los alias de red antiguos tras 2027-01-31 | `main.py`, `email.yml` | Presentar |
 
@@ -157,7 +157,7 @@ Estados: **Por hacer** · **En progreso** · **Presentar** (propuesta documentad
 | MAIL-16 | P2 | Imagen y dependencias | `Dockerfile`, `requirements*.txt`, `email.yml`, CI | `exec uvicorn`, apagado ordenado 20 s, sin confianza en proxies; `requirements-dev.txt`; healthcheck explícito en Compose | — | PID 1 uvicorn, usuario `app`, parada < 2 s | Contenedor real (`/proc/1/cmdline`, `id`, `docker compose stop`) | Terminado |
 | MAIL-17 | P2 | Código muerto y estilo | `service.py`, `senders.py`, `models.py` | Eliminar `senders.py` (fusionado en `EmailService.resolve_sender`), no-ops e imports; `LegacyMailRequest.to_send_request` | — | ruff completo sin avisos | `ruff check .` | Terminado |
 | MAIL-19 | P3 | Trazas no propagadas desde auth | `backend/auth/apps/shared/email_backend.py` | Enviar `X-Request-ID`/`X-Correlation-ID` de la petición en curso | MAIL-08 | Los logs de mail comparten ids con auth | `test_forwards_request_and_correlation_ids` (auth) | Terminado |
-| MAIL-20 | P3 | Rebotes/quejas no llegan a supresiones | `mail`, `operational` | Ver propuesta en [IMPROVEMENTS.md](#7-mejoras-y-propuestas) §3 | Decisión de producto (mapeo email→tenant) | — | — | Presentar |
+| MAIL-20 | P3 | Rebotes/quejas no llegan a supresiones | `mail`, `operational` | Ver propuesta en [IMPROVEMENTS.md](#7-mejoras-y-propuestas) §3 | — | `test_email_events.py` en ambos servicios | — | Resuelto (A-10) |
 | MAIL-21 | P3 | Límite de tasa por réplica | `rate_limit.py` | Ventana en Redis si se despliega más de una réplica | Plan de escalado | — | — | Presentar |
 | MAIL-22 | P3 | Rutas y alias heredados | `main.py`, `email.yml` | Retirar `/mail` y alias previos tras 2027-01-31 | Confirmar ausencia de consumidores externos | — | — | Presentar |
 
@@ -205,8 +205,8 @@ Inventario completo de rutas registradas en `app.main:app` (comprobado con `app.
 
 - **Propósito:** recibir eventos de entrega de Resend. **Auth:** firma Svix (`svix-id`, `svix-timestamp`, `svix-signature`) con `RESEND_WEBHOOK_SECRET`.
 - **Respuestas:** `200 {"success": true, "duplicate": bool}` · `400 WEBHOOK_PAYLOAD_INVALID` · `401 WEBHOOK_SIGNATURE_INVALID` (firma, antigüedad > 5 min o `svix-id` inválido) · `413` · `503 WEBHOOK_NOT_CONFIGURED|STORE_UNAVAILABLE` (Resend reintenta).
-- **Efectos:** deduplicación por `svix-id` (Redis 7 días) y log `event_type`/`message_id`. No reenvía eventos (MAIL-20, Presentar).
-- **Consumidores:** Resend (externo). En Compose no se publica; requiere un proxy HTTPS propio.
+- **Efectos:** deduplicación por `svix-id` (Redis 7 días) y log `event_type`/`message_id`. Desde A-10 entrega rebotes y quejas a `operational` ([README](README.md#rebotes-y-quejas)).
+- **Consumidores:** Resend (externo). En Compose lo publica el gateway, en el host de la API.
 - **Pruebas:** 9 en `test_webhooks.py` + 1 en `test_webhook_redis_cycle6.py`; E2E firmado con deduplicación que sobrevive a un reinicio.
 
 ### 4.5 `POST /mail` (deprecated)
@@ -398,6 +398,8 @@ Ver [TEST_REPORT.md §3](#63-rendimiento-antesdespués-medido). No se declaran m
 ### 7.3 Propuestas (Presentar)
 
 #### MAIL-20 — Rebotes y quejas hacia supresiones
+
+**Resuelto el 2026-12-23** con [A-10](../../ARCHITECTURE.md#a-10--rebotes-y-quejas-de-correo). La propuesta original:
 
 Hoy el webhook verifica y registra `email.bounced`/`email.complained`, pero `operational` no se entera y puede seguir enviando campañas a direcciones que rebotan (riesgo de reputación del dominio).
 

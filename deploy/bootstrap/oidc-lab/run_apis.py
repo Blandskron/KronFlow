@@ -46,7 +46,7 @@ for entry in pathlib.Path('/proc').iterdir():
 def build():
     names = subprocess.run(
         ["git", "ls-files", "-co", "--exclude-standard", "-z", "backend/auth", "backend/operational",
-         "backend/agent", "deploy/bootstrap"],
+         "backend/agent", "backend/bff", "deploy/bootstrap"],
         cwd=ROOT, stdout=subprocess.PIPE, check=True,
     ).stdout.decode().split("\0")
     context = io.BytesIO()

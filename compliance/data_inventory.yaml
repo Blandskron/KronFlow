@@ -598,6 +598,13 @@ services:
           [id, auth_tenant_id, tenant_slug, schema_name, tenant_code, ingest_key_hash,
            plan, status, provisioned_at, suspended_at, created_at, updated_at]
 
+      email_deliveries:
+        owner_role: processor
+        contains_pii: false
+        retention_policy: "90d"
+        pii_columns: {}
+        non_pii_columns: [message_id, auth_tenant_id, outbox_job_id, created_at]
+
       tenant.action_outbox_jobs:
         owner_role: processor
         contains_pii: true

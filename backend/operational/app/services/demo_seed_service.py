@@ -617,7 +617,7 @@ def seed_demo_tenant_data(
         tenant,
         WebchatWidgetCreateIn(
             name="Widget Webchat Demo BLANDSKRON",
-            allowed_origins=["http://localhost:8080", "http://127.0.0.1:8080"],
+            allowed_origins=["https://kronflow.localhost:8443", "http://localhost:8080", "http://127.0.0.1:8080"],
             agent_id=ag_sales["id"],
             welcome_message="¡Hola! Soy el asistente demo de BLANDSKRON. ¿En qué te ayudo hoy?",
         ),

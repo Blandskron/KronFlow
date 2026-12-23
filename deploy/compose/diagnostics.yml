@@ -1,0 +1,26 @@
+# Optional. Publishes the direct ports, on this machine only, to debug or to run Angular with `ng serve`:
+#   docker compose -f compose.yaml -f deploy/compose/diagnostics.yml up --wait
+# The CRM still works through the gateway. Going back completely also needs the previous addresses: deploy/README.md.
+services:
+  auth:
+    ports: ["127.0.0.1:${AUTH_PORT:-8000}:8000"]
+  operational:
+    ports: ["127.0.0.1:${OPERATIONAL_PORT:-8001}:8001"]
+  agent:
+    ports: ["127.0.0.1:${AGENT_CORE_PORT:-8002}:8002"]
+  landing:
+    ports: ["127.0.0.1:${LANDING_PORT:-8080}:80"]
+    networks: [diagnostics]
+  app:
+    ports: ["127.0.0.1:${APP_PORT:-8081}:80"]
+    networks: [diagnostics]
+  postgres:
+    ports: ["127.0.0.1:${POSTGRES_PORT:-15432}:5432"]
+    networks: [diagnostics]
+  redis:
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
+    networks: [diagnostics]
+
+networks:
+  # The other networks of these four are internal and cannot publish a port.
+  diagnostics:

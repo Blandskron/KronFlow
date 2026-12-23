@@ -39,6 +39,7 @@ from app.services.campaign_service import (
     render_template_preview,
 )
 from app.services.consent_authorization_service import authorize_outbox_delivery
+from app.services.email_event_service import remember_email
 from app.services.post_v1_service import record_webhook_attempt
 from app.services.tenant_data import bind_tenant_session
 from app.services.workflow_service import process_tenant_workflows
@@ -422,6 +423,7 @@ def _dispatch_campaign_delivery(
         reply_to=conn.sender_address,
     )
     if res.status_code is not None and 200 <= res.status_code < 300:
+        remember_email(db, tenant, job_id=job.id, message_id=(res.body or {}).get("message_id"), now=now)
         provider_msg_id = str((res.body or {}).get("message_id") or f"resend:c{campaign_id}:j{job.id}")
         complete_outbox_action(
             db, tenant, job.id, job.claim_token,
@@ -530,6 +532,7 @@ def _dispatch_conversation_email(
         reply_to=conn.sender_address,
     )
     if res.status_code is not None and 200 <= res.status_code < 300:
+        remember_email(db, tenant, job_id=job.id, message_id=(res.body or {}).get("message_id"), now=now)
         provider_msg_id = str((res.body or {}).get("message_id") or f"resend:email:j{job.id}")
         complete_outbox_action(
             db, tenant, job.id, job.claim_token,

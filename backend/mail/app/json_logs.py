@@ -1,6 +1,6 @@
 """One JSON log line format and one trace context for every Python service.
 
-Operational, Agent and Mail carry an identical copy of this file (`test_trace_context.py` in
+Operational, Agent, Mail and BFF carry an identical copy of this file (`test_trace_and_signals.py` in
 Operational compares them), so a line means the same whichever service wrote it. The field
 list is closed: nothing else attached to a record reaches the output, and every text goes
 through the service's own redaction first.

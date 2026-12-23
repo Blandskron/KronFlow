@@ -36,7 +36,7 @@ Salida de producción: `dist/landing/browser`.
 docker compose --env-file .env.local up --build
 ```
 
-Nginx endurecido sirve la SPA en `http://localhost:8080` con fallback SPA, cabeceras de seguridad, `robots.txt`, `sitemap.xml`, `kronflow-og.png` y healthcheck sobre `/`.
+Nginx endurecido sirve la SPA, en Compose detrás del gateway, con fallback SPA, cabeceras de seguridad, `robots.txt`, `sitemap.xml`, `kronflow-og.png` y healthcheck sobre `/`.
 
 | Build arg | Default Docker | Uso |
 | --- | --- | --- |
@@ -44,6 +44,8 @@ Nginx endurecido sirve la SPA en `http://localhost:8080` con fallback SPA, cabec
 | `CONTACT_API_BASE_URL` | `/product` en Compose raíz, `http://localhost:8000` en desarrollo individual | Base de CSRF y contacto. Nginx de Compose reenvía solo las dos rutas públicas a la fachada. La ruta administrativa DSAR se mantiene fuera de este proxy. |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón flotante de WhatsApp (oculto si está vacío) |
 | `LANDING_PUBLIC_URL` | `http://localhost:8080` | URL pública para canonical, Open Graph, `robots.txt`, `sitemap.xml` y `llms.txt` (sustituida en build) |
+
+El stack integrado los rellena con las direcciones del [gateway](../../deploy/README.md#gateway).
 
 ## Validación
 

@@ -30,6 +30,7 @@ from app.services.contact_points import normalize_email
 from app.services.domain_event_service import publish_domain_event_in_tx
 from app.services.tenant_data import bind_tenant_session
 from app.services.tenant_provisioning_service import create_system_event
+from app.tenant_models.action_outbox import ActionOutboxJob
 from app.tenant_models.campaigns import (
     Campaign,
     CampaignApproval,
@@ -41,7 +42,7 @@ from app.tenant_models.campaigns import (
     TenantChannelConnection,
 )
 from app.tenant_models.contact_capture import ContactPoint
-from app.tenant_models.operations import Cliente
+from app.tenant_models.operations import Cliente, Message
 
 
 TEMPLATE_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]{0,31})\s*\}\}")
@@ -566,6 +567,7 @@ def ingest_channel_receipt(
     destination: str | None = None,
     payload: dict | None = None,
     occurred_at: datetime | None = None,
+    job: ActionOutboxJob | None = None,
 ) -> dict:
     """Deduplicate provider receipts by (provider_account_id, provider_event_id) with monotonic status updates."""
     if event_type not in ("accepted", "delivered", "bounced", "complained", "unsubscribed"):
@@ -597,6 +599,16 @@ def ingest_channel_receipt(
         rec = db.scalar(
             select(CampaignRecipient).where(CampaignRecipient.provider_message_id == provider_message_id).with_for_update()
         )
+        if rec is None and job is not None and job.action_type == "campaign.delivery.send":
+            # The event can arrive before the worker writes the identifier on the recipient.
+            rec = db.scalar(
+                select(CampaignRecipient)
+                .where(
+                    CampaignRecipient.campaign_id == job.payload["campaign_id"],
+                    CampaignRecipient.contact_point_id == job.payload["contact_point_id"],
+                )
+                .with_for_update()
+            )
         if rec is not None:
             current_prio = RECEIPT_PRIORITY.get(rec.status, 0)
             new_prio = RECEIPT_PRIORITY.get(event_type, 0)
@@ -618,9 +630,41 @@ def ingest_channel_receipt(
                     recorded_at=occ,
                     commit=False,
                 )
+        elif job is not None and job.action_type == "conversation.email.send":
+            _apply_conversation_email_receipt(db, tenant, job, event_type, provider_message_id, occ)
 
     db.commit()
     return {"duplicate": False, "event_id": inserted_id}
+
+
+def _apply_conversation_email_receipt(
+    db: Session, tenant: TenantContext, job: ActionOutboxJob, event_type: str, provider_message_id: str, occ: datetime
+) -> None:
+    message = db.scalar(
+        select(Message)
+        .where(
+            Message.connection_id == f"email:{job.payload['connection_id']}",
+            Message.channel == "email",
+            Message.provider_message_id == provider_message_id,
+        )
+        .with_for_update()
+    )
+    if message is not None:
+        if event_type == "bounced":
+            message.delivery_status = "failed"
+        elif event_type == "delivered" and message.delivery_status in ("unknown", "sent"):
+            message.delivery_status = "delivered"
+    if event_type in ("bounced", "complained"):
+        record_suppression(
+            db,
+            tenant,
+            channel="email",
+            destination=job.payload["to"],
+            reason="hard_bounce" if event_type == "bounced" else "complaint",
+            source="provider_webhook",
+            recorded_at=occ,
+            commit=False,
+        )
 
 
 def record_public_unsubscribe(

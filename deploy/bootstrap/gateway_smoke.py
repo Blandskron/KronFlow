@@ -31,6 +31,9 @@ class Gateway:
         assert run.returncode == 0, (args, run.stderr[-500:])
         return run.stdout
 
+    def origin(self, host):
+        return f"https://{host}:{PORT}"
+
     def connect(self, server_name):
         # Not every system resolves *.localhost, so the address is fixed and only the name travels.
         return self.tls.wrap_socket(socket.create_connection(("127.0.0.1", PORT), timeout=30), server_hostname=server_name)
@@ -46,6 +49,16 @@ class Gateway:
             return response, response.read()
         finally:
             connection.close()
+
+    def wait(self, host, path):
+        """Docker's DNS takes a few seconds to know a container that has just started."""
+        deadline = time.monotonic() + 30
+        while True:
+            response, body = self.request(host, path)
+            if response.status == 200:
+                return body
+            assert time.monotonic() < deadline, f"The gateway does not find {host}{path}: {response.status}"
+            time.sleep(0.5)
 
     def json(self, *args, **kwargs):
         response, body = self.request(*args, **kwargs)
@@ -75,6 +88,8 @@ def check_routes(gateway):
         (API, "/api/v1/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, 401, b"operational-401"),
         (API, "/api/v1/ingest/whatsapp/inventory", None, 401, b"operational-401"),
         (API, "/api/v1/webhooks/resend", {}, 503, b"WEBHOOK_NOT_CONFIGURED"),
+        # Auth looks for the file; it is not there.
+        (CRM, "/media/profiles/1/missing.webp", None, 404, b""),
         # KronIAM refuses other pages under this host until it is its public address (F2-02).
         (IDENTITY, "/health/live", None, 200, b"ok"),
     ):
@@ -82,6 +97,8 @@ def check_routes(gateway):
         found = (host, path, response.status, body[:200])
         assert response.status == status and marker in body and not answered_by_gateway(body), found
         assert len(response.headers.get_all("Strict-Transport-Security", [])) == 1, found
+        # The content policy blocks inline handlers: a stylesheet that needs one never loads.
+        assert b" onload=" not in body, found
 
 
 def check_closed(gateway):
@@ -116,7 +133,7 @@ def check_closed(gateway):
 
 
 def check_contact(gateway):
-    origin = f"https://{LANDING}" + ("" if PORT == 443 else f":{PORT}")
+    origin = gateway.origin(LANDING).removesuffix(":443")
     response, body = gateway.request(LANDING, "/product/api/v1/contact/csrf/")
     cookie = response.headers["Set-Cookie"].split(";")[0]
     token = json.loads(body)["data"]["csrfToken"]
@@ -171,6 +188,72 @@ def check_voice(gateway, headers):
     return key
 
 
+def check_avatar(gateway, headers):
+    """The picture comes back from the entry in use, whatever address the database keeps."""
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+    boundary = secrets.token_hex(16)
+    head = f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'
+    form = {**headers, "Content-Type": f"multipart/form-data; boundary={boundary}"}
+    gateway.json(CRM, "/auth/api/v1/auth/profile/avatar/", "POST", head.encode() + png + f"\r\n--{boundary}--\r\n".encode(), form)
+    # What an installation from before the gateway has stored.
+    script = """
+from apps.accounts.models import UserProfile
+for profile in UserProfile.objects.exclude(avatar_url=""):
+    profile.avatar_url = "http://localhost:8000/media/" + profile.avatar_url.split("/media/")[1]
+    profile.save(update_fields=["avatar_url"])
+"""
+    gateway.docker("exec", "-T", "auth", "python", "manage.py", "shell", "-c", script)
+    url = gateway.json(CRM, "/auth/api/v1/auth/me/", headers=headers)["user"]["profile"]["avatar_url"]
+    assert url.startswith(gateway.origin(CRM) + "/media/profiles/"), url
+    path = url.removeprefix(gateway.origin(CRM))
+    response, body = gateway.request(CRM, path)
+    assert response.status == 200 and body[8:12] == b"WEBP", response.status
+    assert gateway.request(CRM, path, "DELETE")[0].status == 403
+
+
+def check_bff(gateway):
+    """Off by default. One variable starts it and opens its route, and removing it closes both."""
+    assert answered_by_gateway(gateway.request(CRM, "/bff/health")[1])
+    names = ("BFF_ISSUER", "BFF_CONTEXT_URL", "BFF_CONTEXT_TOKEN", *(
+        f"BFF_{api}_{name}" for api in ("OPERATIONAL", "AGENT") for name in ("URL", "RESOURCE", "CLIENT_ID", "CLIENT_SECRET")
+    ))
+    # Nothing answers there: it starts, but nobody can sign in.
+    os.environ.update({name: f"https://{name.lower().replace('_', '-')}.example.test" for name in names}, COMPOSE_PROFILES="bff")
+    code = "smoke-code-that-must-not-be-logged"
+    try:
+        gateway.docker("up", "-d", "--wait", "--no-deps", "bff", "gateway")
+        assert json.loads(gateway.wait(CRM, "/bff/health")) == {"status": "ok"}
+        assert gateway.request(CRM, "/bff/session")[0].status == 204
+        response, _ = gateway.request(CRM, f"/bff/callback?code={code}&state={code}")
+        assert response.status == 303 and response.headers["Location"].startswith("/login?identity="), response.status
+        response, _ = gateway.request(CRM, "/bff/api/operational/leads", headers={"Cookie": "__Host-kronflow_session=unknown"})
+        assert response.status == 401, response.status
+        # The whole life of a session, with the permissions that its Redis user really has.
+        gateway.docker("exec", "-T", "bff", "python", "-c", """
+from redis import Redis
+from app.main import Settings
+from app.store import Store
+settings = Settings()
+redis = Redis.from_url(settings.redis_url.get_secret_value(), decode_responses=True)
+store = Store(redis, settings.session_keys.get_secret_value().split(","), 60, 300)
+store.put_login("smoke", {"a": 1}, 60)
+assert store.take_login("smoke") == {"a": 1} and store.take_login("smoke") is None
+session = store.load(store.create({"sub": "smoke"}, {"operational": {"t": 1}, "agent": {"t": 2}}))
+owner = store.lock(session, "agent")
+assert owner and store.lock(session, "agent") is None and store.touch(session)
+assert store.save_tokens(session, "agent", owner, {"t": 3}) and store.save_tenant(session, 7)
+store.unlock(session, "agent", owner)
+session = store.reload(session)
+assert session["agent"] == {"t": 3} and session["tenant"] == 7 and len(store.close(session, everywhere=True)) == 1
+""")
+        assert code not in gateway.docker("logs", "gateway", "bff")
+    finally:
+        # Left running: the caller checks its networks. The next `up` without the variable closes the route.
+        os.environ["COMPOSE_PROFILES"] = ""
+    gateway.docker("up", "-d", "--wait", "--no-deps", "gateway")
+    assert answered_by_gateway(gateway.request(CRM, "/bff/health")[1])
+
+
 def check_recovery(gateway):
     """A service stops and comes back. The gateway answers meanwhile and is never restarted."""
     gateway.docker("stop", "landing")
@@ -178,10 +261,7 @@ def check_recovery(gateway):
     assert response.status in (502, 504), response.status
     assert gateway.request(CRM, "/login")[0].status == 200
     gateway.docker("start", "landing")
-    deadline = time.monotonic() + 30
-    while gateway.request(LANDING, "/")[0].status != 200:
-        assert time.monotonic() < deadline, "The gateway did not find the service again"
-        time.sleep(0.5)
+    gateway.wait(LANDING, "/")
 
 
 def check_logs(gateway, private):
@@ -189,7 +269,7 @@ def check_logs(gateway, private):
     entries = [json.loads(line) for line in lines.splitlines() if line.startswith("{")]
     routes = {entry["route"] for entry in entries}
     assert routes >= {
-        "landing", "landing_contact", "crm", "crm_auth", "crm_operational", "crm_agent", "identity", "none", "unknown_host",
+        "landing", "landing_contact", "crm", "crm_media", "crm_auth", "crm_operational", "crm_agent", "identity", "none", "unknown_host",
         "api_public", "api_webhooks", "api_forms", "api_leads", "api_mcp", "api_ingest", "api_voice", "api_resend",
     }, routes
     assert any(entry["request_id"] for entry in entries)
@@ -197,15 +277,15 @@ def check_logs(gateway, private):
     assert not leaked, f"The gateway logs contain: {leaked}"
 
 
-def check_gateway(compose, headers):
+def check_gateway(gateway, headers):
     """`headers` are those of a signed-in person who can edit the CRM."""
-    gateway = Gateway(compose)
     check_routes(gateway)
     check_closed(gateway)
     check_contact(gateway)
     for path in ("/auth/api/v1/auth/me/", "/operational/api/v1/leads", "/agent/api/v1/context/documents"):
         gateway.json(CRM, path, headers=headers)
     check_attachment(gateway, headers)
+    check_avatar(gateway, headers)
     key = check_voice(gateway, headers)
     check_recovery(gateway)
     check_logs(gateway, {"a credential": key, "a session": headers["Authorization"], "a path": "/api/v1/", "a query": "api_key", "an address": "172."})

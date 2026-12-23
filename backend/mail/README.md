@@ -9,7 +9,7 @@ auth (EmailGatewayBackend) ─┐
                             ├─ Bearer interno ─> mail ─ HTTPS ─> Resend ─> destinatarios
 operational-worker (outbox) ┘                     │
                                      Redis DB 1 (idempotencia, webhooks)
-Resend ─ webhook firmado (Svix) ─> mail
+Resend ─ webhook firmado (Svix) ─> gateway ─> mail ─ rebotes y quejas ─> operational
 ```
 
 ## Endpoints
@@ -19,7 +19,7 @@ Resend ─ webhook firmado (Svix) ─> mail
 | GET | `/health` | Pública | Proceso vivo (healthcheck del contenedor). |
 | GET | `/ready` | Pública | `200` solo con Resend, remitentes, clientes y Redis disponibles; si no, `503`. |
 | POST | `/api/v1/emails/send` | Bearer interno | Envío idempotente mediante Resend. |
-| POST | `/api/v1/webhooks/resend` | Firma Svix | Eventos de Resend, deduplicados por `svix-id`. |
+| POST | `/api/v1/webhooks/resend` | Firma Svix | [Eventos de Resend](#rebotes-y-quejas), deduplicados por `svix-id`. |
 | POST | `/mail` | Bearer interno | Legacy deprecated; `404` salvo `ENABLE_LEGACY_MAIL_ENDPOINT=true`. |
 
 OpenAPI en `/docs` y `/openapi.json`. Inventario detallado en [AUDIT.md](AUDIT.md#4-endpoints).
@@ -102,12 +102,24 @@ python -m app.cli.test_email --sender-key kronflow --to delivered@resend.dev
 docker build -t kronflow-mail .
 ```
 
-La imagen corre como usuario sin privilegios, con `uvicorn` como PID 1 (apagado ordenado con `SIGTERM`) y healthcheck sobre `/health`. No confía en cabeceras `X-Forwarded-*`. En el stack integrado (`deploy/compose/email.yml`) no publica puertos y usa Redis DB 1; los webhooks de Resend necesitan exponer `/api/v1/webhooks/resend` mediante un proxy HTTPS propio.
+La imagen corre como usuario sin privilegios, con `uvicorn` como PID 1 (apagado ordenado con `SIGTERM`) y healthcheck sobre `/health`. No confía en cabeceras `X-Forwarded-*`. En el stack integrado (`deploy/compose/email.yml`) no publica puertos, no alcanza PostgreSQL y usa Redis DB 1. El [gateway](../../deploy/README.md#gateway) publica su webhook en el host de la API.
 
 ## Observabilidad
 
 Cada respuesta incluye `X-Request-ID` y `X-Correlation-ID` (se aceptan del llamador si cumplen `[A-Za-z0-9._:-]{1,128}` y no son solo 7 a 15 dígitos; auth y el worker de operational los propagan). Los logs usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas). Los logs `kronflow.mail.audit` registran cliente, remitente, número de destinatarios, `message_id`, duplicado, código de error y duración; nunca direcciones, asuntos, contenidos ni claves.
 
-## Pendiente
+## Rebotes y quejas
 
-Los eventos de Resend (rebotes, quejas) se verifican y registran, pero aún no llegan a `operational` para alimentar `contact_suppressions`. Propuesta en [AUDIT.md](AUDIT.md#7-mejoras-y-propuestas).
+En Resend, registrar `https://<host de la API>/api/v1/webhooks/resend` con los eventos `email.delivered`, `email.bounced`, `email.complained` y `email.suppressed`, y poner su secreto en `RESEND_WEBHOOK_SECRET`.
+
+| Evento | Efecto en Operational |
+| --- | --- |
+| Rebote `Permanent` o `email.suppressed` | Suprime esa dirección en el tenant que hizo el envío |
+| `email.complained` | La suprime por queja |
+| `email.delivered` | Marca el envío como entregado |
+| Rebote `Transient` o `Undetermined`, y cualquier otro | Solo queda en el registro |
+
+- Mail envía a `POST /internal/email-events` el identificador del evento, su tipo, el `message_id` y la fecha. Nunca la dirección.
+- Si Operational no confirma, Mail responde `503 EVENT_NOT_DELIVERED` y Resend lo repite durante unas 27 horas. Repetirlo no tiene efecto.
+- Un identificador desconocido se acepta sin efecto: es el caso de los avisos internos, el formulario de contacto y los correos de Auth. Si el correo salió hace menos de un minuto, se pide otro intento, porque puede que el envío aún no se haya anotado.
+- **Desactivar:** `MAIL_OPERATIONAL_SERVICE_URL=` vacía en `.env` de Compose. Fuera de él, no indicar `OPERATIONAL_SERVICE_URL`. Si se indica, `OPERATIONAL_INTERNAL_TOKEN` es obligatorio.

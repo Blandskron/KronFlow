@@ -1,0 +1,34 @@
+# Session of the browser for KronIAM (backend/bff). Off by default: COMPOSE_PROFILES=bff starts it and
+# opens /bff/ in the gateway. It has no database and no credential of Operational.
+services:
+  bff:
+    profiles: ["bff"]
+    build:
+      context: ../../backend/bff
+    environment:
+      # init writes bff_redis_url and bff_session_keys here.
+      KRONFLOW_SETTINGS_DIR: /run/kronflow
+      BFF_PUBLIC_ORIGIN: ${BFF_PUBLIC_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
+      BFF_ISSUER: ${BFF_ISSUER:-}
+      BFF_CONTEXT_URL: ${BFF_CONTEXT_URL:-}
+      BFF_CONTEXT_TOKEN: ${BFF_CONTEXT_TOKEN:-}
+      BFF_OPERATIONAL_URL: ${BFF_OPERATIONAL_URL:-}
+      BFF_OPERATIONAL_RESOURCE: ${BFF_OPERATIONAL_RESOURCE:-}
+      BFF_OPERATIONAL_CLIENT_ID: ${BFF_OPERATIONAL_CLIENT_ID:-}
+      BFF_OPERATIONAL_CLIENT_SECRET: ${BFF_OPERATIONAL_CLIENT_SECRET:-}
+      BFF_AGENT_URL: ${BFF_AGENT_URL:-}
+      BFF_AGENT_RESOURCE: ${BFF_AGENT_RESOURCE:-}
+      BFF_AGENT_CLIENT_ID: ${BFF_AGENT_CLIENT_ID:-}
+      BFF_AGENT_CLIENT_SECRET: ${BFF_AGENT_CLIENT_SECRET:-}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - kronflow-bff-config:/run/kronflow:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    stop_grace_period: 35s
+    restart: unless-stopped
+    networks: [edge, services, cache, egress]

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Text, func, select
+from sqlalchemy import Text, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.sql import text
@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.contracts import audit_correlation
 from app.core.security import generate_ingest_key, generate_tenant_code, hash_secret
 from app.core.tenant_resolver import sanitize_schema_name
+from app.public_models.email_delivery import EmailDelivery
 from app.public_models.migration_registry import MigrationRegistry
 from app.public_models.system_event import SystemEvent
 from app.public_models.tenant_runtime import TenantRuntime
@@ -510,6 +511,7 @@ def purge_tenant_schema(db: Session, auth_tenant_id: int) -> dict | None:
     schema_name = sanitize_schema_name(runtime.schema_name)
     purged_at = datetime.now(UTC)
     db.connection().execute(DropSchema(schema_name, cascade=True, if_exists=True))
+    db.execute(delete(EmailDelivery).where(EmailDelivery.auth_tenant_id == runtime.auth_tenant_id))
     create_system_event(
         db,
         "tenant.purged",

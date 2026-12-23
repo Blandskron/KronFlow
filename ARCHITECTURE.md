@@ -16,22 +16,30 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | IAM | [backend/auth](backend/auth/README.md) | Django/DRF: identity, tenant membership, plan state, RBAC data, RS256 JWT issuance, account email |
 | Operational | [backend/operational](backend/operational/README.md) | FastAPI + PostgreSQL 18: tenant provisioning (`tenant_schema_v22`, repeatable `v3–v22`), durable action outbox + worker, consent ledger (ISO/IEC TS 27560), HITL control, opportunities, AI proposals, multi-agent platform, DAG workflows, Tool Hub + bidirectional MCP, webchat, Meta/Shopify/Mercado Pago/Twilio + outbound connectors, contact points/forms/credentials, domain events, campaigns/channels, KPIs, ARCOP-B privacy/retention/tombstones, subprocessor governance, hash-chained audit logs, security incidents (3h/72h SLAs), webhooks, private attachments and scheduling |
 | Agent | [backend/agent](backend/agent/README.md) | FastAPI: channel-agnostic conversational runtime, business context extraction/RAG, simulation and optional Groq LLM calls |
-| Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis and delivery through Resend |
+| Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis, delivery through Resend, and bounces and complaints handed to Operational |
 | WhatsApp lab | [backend/baileys](backend/baileys/README.md) | Node/TypeScript: optional private QR pairing per tenant, consent-gated text ingestion with durable turn handoff, and idempotent human replies for the outbox worker |
 | Identity provider (in transition) | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack on its own network and volume. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
-| Gateway (in parallel) | [deploy/gateway](deploy/README.md#gateway) | Unprivileged NGINX: TLS, one host per surface and a closed list of routes. It runs beside the published ports and no service depends on it yet |
-| Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `gateway`), credential init and smoke verification |
+| Browser session for KronIAM (off by default) | [backend/bff](backend/bff/README.md) | FastAPI + Redis: opaque cookie, encrypted tokens and a proxy to Operational and Agent. No database. Started only with `COMPOSE_PROFILES=bff` |
+| Gateway | [deploy/gateway](deploy/README.md#gateway) | Unprivileged NGINX, the single entry: TLS, one host per surface and a closed list of routes. No other KronFlow service publishes a port |
+| Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`networks`, `infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `bff`, `gateway`), credential init and smoke verification |
 
 ```mermaid
 flowchart LR
-  Landing[frontend/landing] --> IAM[backend/auth :8000]
-  CRM[frontend/app] --> IAM
-  CRM --> Operational[backend/operational :8001]
-  CRM --> Agent[backend/agent :8002]
+  Browser --> Gateway[deploy/gateway :8443]
+  Providers[Webhooks, webchat, forms, MCP] --> Gateway
+  Gateway --> Landing[frontend/landing]
+  Gateway --> CRM[frontend/app]
+  Gateway --> IAM[backend/auth]
+  Gateway --> Operational[backend/operational]
+  Gateway --> Agent[backend/agent]
   IAM -->|Provisioning| Operational
-  IAM -->|Transactional email| Gateway[backend/mail]
-  Gateway --> Resend
-  Gateway --> Redis
+  IAM -->|Transactional email| Mail[backend/mail]
+  Operational -->|Outbox email| Mail
+  Mail --> Resend
+  Resend -->|Signed webhook| Gateway
+  Gateway --> Mail
+  Mail -->|Bounces and complaints| Operational
+  Mail --> Redis
   Agent -->|Context persistence| Operational
   Operational -->|Webchat turns| Agent
   Adapter[backend/baileys / WhatsApp] -->|Normalized events| Operational
@@ -48,7 +56,7 @@ Services never share internal ORM models, SQL queries or domain repositories; ev
 2. **Three strict authentication boundaries:**
    - **Dashboard Angular (`frontend/app`) → `auth` / `operational` / `agent`:** `Authorization: Bearer <JWT RS256>` issued by IAM with `tenant_id`, `roles`, `permissions` and `subscription` claims. Refresh tokens are rejected for API resource access.
    - **Channel adapters (`baileys` / external WhatsApp) → `operational` ingest:** Rotatable `X-Tenant-Code` + `X-Ingest-Key` (never end-user JWTs).
-   - **Service-to-service internal routes (`/internal/*`):** One `X-Internal-Token` per pair of services (`auth` → `operational` runtime provisioning; `agent` → `operational` context persistence); never exposed to public clients.
+   - **Service-to-service internal routes (`/internal/*`):** One `X-Internal-Token` per pair of services (`auth` → `operational` runtime provisioning; `agent` → `operational` context persistence; `mail` → `operational` email events); never exposed to public clients.
 3. **Standard response & error semantics:** Responses follow standard JSON envelopes (`success`, `data`, optional `meta`/`links` and stable pagination), `snake_case` backend payloads, ISO 8601 UTC timestamps and domain-prefixed error codes (`AUTH_*`, `OPERATIONAL_*`, `AI_*`, `TENANT_*`, `WHATSAPP_*`, `PLATFORM_*`).
 4. **AI metadata & versioned events:** Conversational AI responses expose model confidence, retrieval `sources`, prepared typed `actions` and `requires_human` handoff state for HITL approval (`at-most-once` execution). Domain events and webhook envelopes carry `event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `tenant_id` and `correlation_id`.
 5. **Backward-compatible cryptographic defaults:** Existing JWT issuer (`JWT_ISSUER=kronflow-auth`), audience (`JWT_AUDIENCE=kronflow`), encryption salt (`SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`), `/run/kronflow` container secret mounts and browser storage keys remain preserved to protect existing deployments and session continuity. Values from before the *Flowkron* → *KronFlow* rename (issuer `flowkron-auth-service`, audience `flowkron`, the `flowkron:jwt_revoked:` Redis prefix, `X-Flowkron-*` headers and `flowkron.*` storage keys) are accepted during a bounded transition window but never emitted; `backend/auth/apps/shared/legacy.py` records the removal plan.
@@ -77,24 +85,24 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | Baileys | 7 operaciones, una réplica | Credenciales de WhatsApp en volumen | Auth, worker |
 | KronIAM 1.0.0 | Imagen oficial | Volumen propio con SQLite | Nadie todavía |
 
-**Acceso.** Angular guarda access y refresh token en `localStorage` y llama a tres orígenes distintos (`:8000`, `:8001`, `:8002`) con `Authorization` y `X-Tenant-ID`. Auth firma el JWT con tenant, roles, permisos y plan. Operational y Agent validan firma y revocación en Redis, cada uno con [su copia](backend/agent/app/core/security.py) del mismo código. El BFF existe como [piloto](backend/operational/app/identity_bff.py), fuera de Compose.
+**Acceso.** Angular guarda access y refresh token en `localStorage` y llama a las tres API por el gateway, en su mismo origen, con `Authorization` y `X-Tenant-ID`. Auth firma el JWT con tenant, roles, permisos y plan. Operational y Agent validan firma y revocación en Redis, cada uno con [su copia](backend/agent/app/core/security.py) del mismo código. El [BFF](backend/bff/README.md) es un servicio propio, apagado por defecto.
 
 **Lo que ya está bien y se conserva.** Aislamiento por schema con `schema_translate_map`, [outbox](backend/operational/app/services/action_outbox_service.py) transaccional con arrendamiento y estado `unknown` que nunca se reenvía a ciegas, turnos de WhatsApp durables, firmas de webhook, consentimiento comprobado antes de enviar, contenedores sin root y validación por contrato en CI.
 
 | ID | Hallazgo | Evidencia | Efecto | Tarea |
 | --- | --- | --- | --- | --- |
-| H1 | No hay entrada única. PostgreSQL, Redis y tres API publican puerto, aunque solo en loopback por defecto | [backend.yml](deploy/compose/backend.yml), [infrastructure.yml](deploy/compose/infrastructure.yml) | Sin sitio común para TLS, límites ni bloqueo de `/internal`, que comparte puerto con la API pública | A-05, A-07 |
-| H2 | Una sola red para todos menos KronIAM | `kronflow-network` | Un compromiso de Mail o Baileys alcanza la base y Redis | A-07 |
+| H1 | No había entrada única: PostgreSQL, Redis y tres API publicaban puerto en loopback. **Resuelto** | [gateway.yml](deploy/compose/gateway.yml) | Sin sitio común para TLS, límites ni bloqueo de `/internal`, que comparte puerto con la API pública | A-05, A-07 |
+| H2 | Había una sola red para todos menos KronIAM. **Resuelto** | [networks.yml](deploy/compose/networks.yml) | Un compromiso de Mail o Baileys alcanzaba la base | A-07 |
 | H3 | Auth y Operational entraban a PostgreSQL con el mismo usuario, que era el superusuario creado por la imagen. **Resuelto** | [database_roles.sql](deploy/bootstrap/database_roles.sql) | La propiedad de los datos era una convención, no un permiso | A-03 |
 | H4 | Redis no tenía contraseña y todos los servicios compartían acceso. **Resuelto** | [initialize.py](deploy/bootstrap/initialize.py) | Cualquier servicio podía borrar marcas de revocación o sesiones | A-04 |
 | H5 | Un `X-Internal-Token` era común para Auth, Operational y Agent, y cuatro servicios conocían el de Baileys. **Resuelto**. Baileys sigue eligiendo el tenant en una cabecera, ahora con una credencial solo suya | [initialize.py](deploy/bootstrap/initialize.py), [tenant_resolver.py](backend/operational/app/core/tenant_resolver.py) | No se sabía quién llamaba ni se podía limitar a cada uno | F7-02 |
-| H6 | Operational contaba la ingesta por IP de conexión y en memoria. **Resuelto**: la cuota se comparte en Redis y la IP del cliente llega por el gateway, cuando A-07 lo active | [admission.py](backend/operational/app/core/admission.py) | Tras un proxy, todos los clientes parecían uno | A-06 |
+| H6 | Operational contaba la ingesta por IP de conexión y en memoria. **Resuelto**: la cuota se comparte en Redis y la IP del cliente llega por el gateway | [admission.py](backend/operational/app/core/admission.py) | Tras un proxy, todos los clientes parecían uno | A-06 |
 | H7 | Tokens en `localStorage` y CSP con `connect-src https:` | [token-storage.ts](frontend/app/src/app/core/utils/token-storage.ts), [nginx.conf](frontend/app/nginx.conf) | Un XSS podría robar la sesión y enviarla fuera | F3-03, A-13 |
 | H8 | Auth mezcla identidad, administración comercial, contacto, privacidad y control de WhatsApp | [Inventario](#inventario-y-destino) | No se puede retirar de una vez | F5 |
 | H9 | Operational reúne CRM, canales, campañas, comercio, voz, flujos, IA y privacidad. 24 de los 52 módulos de servicio dependen del de aprovisionamiento de tenants, y 35 lanzan `HTTPException`. No hay ciclos entre ellos | `app/services` | El dominio conoce el protocolo HTTP. La falta de ciclos permite ordenar sin separar | A-09 |
 | H10 | Baileys llama a Agent, guarda la respuesta en Operational y decide textos de consentimiento | [ingest.ts](backend/baileys/src/ingest.ts), [turn-pipeline.ts](backend/baileys/src/turn-pipeline.ts) | Lógica de negocio en el adaptador, y otra copia si llega otro canal | A-12 |
 | H11 | El webchat espera a Agent 8 s en la misma petición. Agent espera al modelo hasta 60 s | [webchat_service.py](backend/operational/app/services/webchat_service.py), [config.py](backend/agent/app/core/config.py) | Respuesta de reserva para el visitante mientras el modelo sigue trabajando y consumiendo | A-11 |
-| H12 | Mail registra rebotes y quejas, pero no los comunica | [webhooks.py](backend/mail/app/webhooks.py), MAIL-20 | Se puede seguir escribiendo a direcciones que fallan. Tampoco hay ruta publicada para el webhook | A-10 |
+| H12 | Mail registraba rebotes y quejas, pero no los comunicaba. **Resuelto** | [email_event_service.py](backend/operational/app/services/email_event_service.py) | Se podía seguir escribiendo a direcciones que fallan | A-10 |
 | H13 | Baileys generaba un `X-Request-ID` nuevo por salto. El webchat y el worker no enviaban ninguno. No había métricas y el worker no tenía sonda. **Resuelto** | [json_logs.py](backend/operational/app/core/json_logs.py), [metrics_service.py](backend/operational/app/services/metrics_service.py) | Un mensaje no se podía seguir de punta a punta y un worker parado no se notaba | A-02 |
 | H14 | Cada integración saliente tenía su propio cliente HTTP y sus comprobaciones. **Resuelto** | [outbound.py](backend/operational/app/core/outbound.py) | Políticas de destino, tiempo y tamaño desiguales | A-01 |
 | H15 | Celery está configurado en Auth sin ninguna tarea | [celery.py](backend/auth/config/celery.py) | Dependencia sin uso. Se va con Auth | F9-04 |
@@ -105,13 +113,13 @@ Se separa un proceso solo si cumple alguna de estas condiciones: otra frontera d
 
 | Componente | Decisión | Motivo | Cuándo |
 | --- | --- | --- | --- |
-| **NGINX** | Servicio nuevo, con imagen oficial y configuración versionada | Resuelve H1. Los NGINX de las dos apps siguen sirviendo sus archivos | Etapa 2 |
-| **BFF** | Proceso e imagen propios | Guarda tokens y secretos de cliente y no debe tener acceso a la base. Hoy solo importa [dos piezas](backend/operational/app/services/bff_oidc.py) de Operational, así que extraerlo es barato | Etapa 3 |
+| **NGINX** | Servicio nuevo, con imagen oficial y configuración versionada | Resuelve H1. Los NGINX de las dos apps siguen sirviendo sus archivos | Hecho en A-07 |
+| **BFF** | Proceso e imagen propios | Guarda tokens y secretos de cliente y no debe tener acceso a la base | Hecho en A-08. Se activa en la etapa 3 |
 | **KronIAM** | Independiente, imagen oficial | Producto externo con contrato publicado | Arranca ya. Autoridad en la etapa 7 |
 | **Operations** (`backend/operational`) | Un servicio y un worker con la misma imagen. **Sin dividir** | Contacto, consentimiento, conversación, campaña y outbox comparten transacciones. Separarlos exigiría consistencia distribuida sin un beneficio medido | Límites internos en la etapa 4 |
 | **Agent** | Se mantiene independiente y sin estado | Llamadas lentas al modelo, datos que salen a un tercero y escalado propio | Ya lo es |
 | **Baileys** | Se mantiene independiente. Se reduce a adaptador | Node, conexión permanente, credenciales en disco y una sola réplica | Etapa 8 |
-| **Email** (`backend/mail`) | Se mantiene independiente | Única pieza con la clave de Resend y receptor de sus webhooks. **No necesita cola propia**: los reintentos ya son del outbox | Eventos en la etapa 8 |
+| **Email** (`backend/mail`) | Se mantiene independiente | Única pieza con la clave de Resend y receptor de sus webhooks. **No necesita cola propia**: los reintentos ya son del outbox | Eventos hechos en A-10 |
 | **Frontend** | CRM y landing separados, como hoy | El CRM habla solo con el BFF. La landing no tiene sesión y no lo necesita | Etapa 5 |
 | Voz, campañas, integraciones, analítica | Dentro de Operations | Ninguna cumple las condiciones con lo medido hoy | Revisar con los datos de A-14 |
 
@@ -195,7 +203,8 @@ Auth no aparece porque desaparece en la [fase 9](#fase-9-cambio-de-autoridad-y-r
 | Host | Ruta | Destino | Protección propia del destino |
 | --- | --- | --- | --- |
 | CRM | `/` | CRM Angular | Ninguna: archivos |
-| CRM | `/bff/*` | BFF | Cookie, CSRF y origen |
+| CRM | `/bff/*`, solo con el perfil `bff` | BFF | Cookie, CSRF y origen |
+| CRM, en la transición | `GET /media/*` | Imágenes de Auth | Ninguna: nombres no adivinables, como antes |
 | CRM, en la transición | `/auth/*`, `/operational/*`, `/agent/*`, sin el prefijo al reenviar | API actuales | Bearer. Los tres servicios usan `/api/v1`, de ahí el prefijo |
 | API | `/api/v1/public/*`, `/api/v1/forms/{token}/submissions`, `/api/v1/integrations/leads`, `/api/v1/mcp` | Operations | Firma, credencial con alcance o token de formulario |
 | API | `/api/v1/ingest/whatsapp/*` | Operations | Clave de ingesta. Rechazar aquí `X-Baileys-Token` y `X-KronFlow-Tenant`, que son internas |
@@ -219,15 +228,21 @@ Lista cerrada: lo que no figura responde 404. Los hosts definitivos se fijan en 
 | Baileys | Credenciales de WhatsApp | Volumen exclusivo y una réplica |
 | Agents | Nada | Sin acceso a PostgreSQL |
 
+Redes en vigor desde A-07. [Matriz completa](deploy/README.md#redes).
+
 | Red | Miembros | Salida a Internet |
 | --- | --- | --- |
-| `edge` | Gateway, CRM, landing, BFF, Operations, KronIAM y Email | Solo publica el gateway: 443, y 80 para redirigir |
-| `services` | BFF, Operations, worker, Agents, Baileys, Email, KronIAM por su dirección interna | No |
-| `data` | PostgreSQL, Redis y quienes los usan | No |
-| `identity-data` | KronIAM y su PostgreSQL | No |
-| `egress` | Operations, worker, Agents, Baileys, Email y KronIAM | Sí |
+| `public` | Gateway | La usa solo para publicar su puerto |
+| `edge` | Gateway, CRM, landing, BFF, Auth, Operations, Agents y Email | No |
+| `services` | BFF, Auth, Operations, worker, Agents, Baileys y Email | No |
+| `data` | PostgreSQL, Auth, Operations y worker | No |
+| `cache` | Redis y quienes lo usan: todos los anteriores menos Baileys, CRM y landing | No |
+| `egress` | Auth, Operations, worker, Agents, Baileys, Email y BFF | Sí |
+| `kroniam-network` | KronIAM y gateway | Sí |
 
-En producción solo se publica el gateway. En desarrollo, un archivo opcional puede abrir puertos de diagnóstico en loopback. KronFlow debe seguir arrancando con un único comando.
+Cambios sobre el diseño inicial: Redis tiene red propia, porque Email, Agents y BFF lo necesitan y no deben alcanzar PostgreSQL. Agents sigue en `edge` mientras el CRM lo llame directamente (F9-04). KronIAM se separa de su base (`identity-data`) y entra en `services` en F2-02.
+
+Solo se publican el gateway y KronIAM, este en loopback hasta F2-02. Un [archivo opcional](deploy/README.md#diagnóstico-y-vuelta-atrás) abre puertos de diagnóstico. KronFlow debe seguir arrancando con un único comando.
 
 ### Flujos principales
 
@@ -313,7 +328,7 @@ sequenceDiagram
 | Operations → Agents (webchat) | Síncrono, pasa a durable en A-11 | Credencial del par | 8 s | Respuesta de reserva |
 | Baileys → Operations | Síncrono sobre cola durable | Credencial del par | 5 a 70 s | Reintento acotado. `BAJA` siempre se reintenta |
 | Worker → Email, Baileys y webhooks | Asíncrono por outbox | Credencial del par o firma HMAC | 15 s | Reintento o `unknown` |
-| Email → Operations (eventos) | Asíncrono, nuevo en A-10 | Credencial del par | Por definir | Resend reintenta ante una respuesta de error |
+| Email → Operations (eventos) | Síncrono dentro del webhook | Credencial del par | 10 s | 503 a Resend, que lo repite |
 
 Reglas comunes:
 
@@ -422,8 +437,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 2. Entrada única
 
 - **Objetivo y alcance:** Un solo punto público con TLS, límites y rutas internas cerradas. KronIAM en perfil de producción detrás de él.
-- **Tareas:** A-05 (hecha), A-06 (hecha) · A-07 A · F2-02 A · F2-04 M
-- **Orden:** A-07. F2-02 tras F1-03. F2-04 al final.
+- **Tareas:** A-05 (hecha), A-06 (hecha), A-07 (hecha) · F2-02 A · F2-04 M
+- **Orden:** F2-02 tras F1-03. F2-04 al final.
 - **Dependencias:** Etapa 1. F1-03 solo para F2-02 y F2-04.
 - **Prioridad:** P0
 - **Riesgos:** Contar a todos los clientes como uno (H6), romper webhooks registrados o cortar cargas grandes y WebSocket.
@@ -435,8 +450,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 3. Identidad y BFF
 
 - **Objetivo y alcance:** Acceso completo con KronIAM a través del BFF, con datos sintéticos y desactivado por defecto.
-- **Tareas:** A-08 M · F3-01 M · F3-02 A · F3-03 A · F3-04 A · F3-05 A
-- **Orden:** A-08 y F3-01, F3-02, F3-03, F3-04 y F3-05.
+- **Tareas:** A-08 (hecha) · F3-01 M · F3-02 A · F3-03 A · F3-04 A · F3-05 A
+- **Orden:** F3-01, F3-02, F3-03, F3-04 y F3-05.
 - **Dependencias:** Etapa 2 y F1-03.
 - **Prioridad:** P0
 - **Riesgos:** Mezclar autoridades, perder MFA en acciones críticas o cerrar sesiones por una renovación repetida.
@@ -500,8 +515,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 8. Mejoras que no condicionan la retirada
 
 - **Objetivo y alcance:** Que cada canal sea un adaptador, que ninguna respuesta dependa de una espera larga y que Operations tenga límites internos comprobables.
-- **Tareas:** A-09 A · A-10 M · A-11 M · A-12 A
-- **Orden:** A-09 puede empezar cuando convenga. A-10 y A-11 en paralelo, A-12 después.
+- **Tareas:** A-10 (hecha) · A-09 A · A-11 M · A-12 A
+- **Orden:** A-09 puede empezar cuando convenga. A-11 y después A-12.
 - **Dependencias:** A-07, F5-03 y F7-02. Ninguna tarea de las etapas anteriores espera a esta.
 - **Prioridad:** P1
 - **Riesgos:** Respuestas duplicadas durante el cambio de quien toma los turnos. Solo uno los toma en cada momento.
@@ -594,7 +609,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
   - Un corte brusco puede perder el último minuto de cambios.
   - No hay tope de memoria. Si se agotara, Redis rechaza escrituras: las revocaciones existentes se respetan, pero Auth responde 500 y no puede registrar otras nuevas.
   - Con un Redis propio, todos los servicios menos Mail usan la credencial que indique el operador.
-  - El tráfico va sin cifrar dentro de la red de Compose (A-07).
+  - El tráfico va sin cifrar dentro de las redes de Compose.
 
 ##### A-05 · Gateway NGINX en paralelo
 
@@ -611,7 +626,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
   - El formulario de contacto va directo a Auth, no a través de la landing, para no perder la dirección del cliente. La solicitud de datos (`dsar`) no se publica.
   - En el host del CRM, `/operational` no da acceso a `ingest` ni a `public`: entran por el de la API.
 - **Riesgos y mitigación:** Un `.env` que fije `DJANGO_ALLOWED_HOSTS` rechaza los hosts nuevos con 400: está avisado en la guía y en el CHANGELOG.
-- **Aceptación:** Cumplida, salvo `/bff/*`, que responde 404 hasta que A-08 cree el servicio. El stack arranca con el mismo comando.
+- **Aceptación:** Cumplida, salvo `/bff/*`, que quedó para A-08. El stack arranca con el mismo comando.
 - **Pruebas:** [gateway_smoke.py](deploy/bootstrap/gateway_smoke.py), dentro del smoke estándar y del de demo en cada ejecución de la CI:
   - 14 direcciones que cubren las rutas de la tabla, y 47 no publicadas o disfrazadas, que responden 404.
   - Contacto con CSRF, adjunto de 10 MB idéntico al bajar, uno mayor rechazado y voz por WebSocket.
@@ -619,9 +634,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
   - Aparte, con servidores de eco: cabeceras falsificadas, escritura fallida sin repetir, HTTP/2 y recuperación en 3 s tras cambiar la IP de un servicio.
 - **Reversión:** Retirar `gateway.yml`. Nadie depende de él aún.
 - **Límites:**
-  - El CRM se ve por el gateway, pero no permite entrar: su build llama a los puertos directos (A-07).
   - KronIAM recibe las peticiones, pero solo contesta en sus rutas de salud: rechaza un host que no es su dirección pública (F2-02).
-  - Los avatares, en `/media/`, no están en la tabla. A-07 decide su dirección.
   - Sin puerto 80 y sin comparar la latencia con la línea base.
   - No se probó con webhooks reales de Meta, Twilio, Shopify, Mercado Pago ni Resend.
 
@@ -632,7 +645,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 - **Dependencias:** A-04, A-05.
 - **Componentes:** [network.py](backend/operational/app/core/network.py), [admission.py](backend/operational/app/core/admission.py), [rate_limit.py](backend/operational/app/core/rate_limit.py) y el [gateway](deploy/gateway/nginx.conf.template).
 - **Diseño:**
-  - `TRUSTED_PROXY_COUNT` vale ahora para Auth y Operational, con la misma regla. Sigue en `0`: mientras los puertos directos estén abiertos, cualquiera podría falsificar la dirección. **A-07 lo pone en `1` al cerrarlos.**
+  - `TRUSTED_PROXY_COUNT` vale ahora para Auth y Operational, con la misma regla. Vale `1` desde A-07, que cerró los puertos directos: con ellos abiertos, cualquiera podría falsificar la dirección.
   - La cuota de ingesta por origen, 600 por minuto, se comparte en Redis. El tope de 3.000 sigue siendo de cada proceso, porque lo protege a él.
   - El gateway corta a 50 peticiones por segundo y cliente, con ráfagas de 200. No limita webhooks ni ingesta: los proveedores envían mucho desde pocas direcciones.
   - Cada credencial de integración (leads, MCP y voz) admite 600 peticiones por minuto. Antes no tenían límite.
@@ -657,27 +670,53 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 ##### A-07 · Traslado del tráfico y redes separadas
 
-- **Prioridad y estado:** P0 · `Lista`
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026
 - **Objetivo y alcance:** Pasar todo el tráfico por el gateway y aplicar las [redes objetivo](#datos-y-redes) (H1, H2).
-- **Subtareas:** Compilar Angular y landing con rutas del mismo origen mediante sus argumentos actuales. Revisar las direcciones de los avatares. Mover webhooks y widgets. Crear redes y conectar cada servicio solo a las suyas. Quitar los puertos publicados, dejar un archivo opcional para diagnóstico y fijar `TRUSTED_PROXY_COUNT=1`. Actualizar smoke, laboratorios y guías.
 - **Dependencias:** A-05, A-06.
-- **Componentes:** `deploy/`, argumentos de build de las apps, `smoke.py`.
-- **Riesgos y mitigación:** Un origen nuevo no ve el `localStorage` anterior y pide entrar otra vez: avisar o conservar el origen. Quien use hoy los puertos directos necesita aviso previo y convivencia.
-- **Aceptación:** Desde fuera solo responde el gateway. Email y Baileys no alcanzan PostgreSQL. Smoke estándar y demo pasan por la nueva entrada.
-- **Pruebas:** Barrido de puertos, matriz de conectividad entre contenedores, actualización de una instalación existente y sesión abierta durante el cambio.
-- **Reversión:** Volver a publicar los puertos con el archivo de diagnóstico y las direcciones anteriores.
+- **Componentes:** [networks.yml](deploy/compose/networks.yml), [diagnostics.yml](deploy/compose/diagnostics.yml), los argumentos de build de las apps y [network_smoke.py](deploy/bootstrap/network_smoke.py).
+- **Diseño:**
+  - El CRM llama a las tres API en su propio origen. Ya no hay CORS entre ellos.
+  - Las imágenes salen por `/media/` del CRM. Las direcciones antiguas guardadas en la base se traducen al leerlas, sin migrar datos.
+  - `TRUSTED_PROXY_COUNT` vale `1` en Compose.
+  - Siete redes, cuatro de ellas sin salida a Internet. Los nombres antiguos de los servicios siguen resolviendo.
+  - Los puertos directos quedan en un archivo opcional, solo en loopback.
+  - **Corregido de paso:** los correos de campaña salían sin enlace de baja en Compose, porque faltaba su dirección pública. El CRM ofrecía un script de webchat que no existe. La landing se veía casi sin estilos, porque su política de contenido bloqueaba la hoja.
+- **Riesgos y mitigación:** Hay que iniciar sesión otra vez, porque el navegador la guarda por origen. Un `.env` con las direcciones anteriores necesita un cambio previo. Ambos avisos están en la [guía](deploy/README.md#actualizar-desde-los-puertos-directos) y en el CHANGELOG.
+- **Aceptación:** Cumplida. Desde fuera solo responden el gateway y KronIAM en loopback. Email, Agents y Baileys no alcanzan PostgreSQL. Los dos smokes pasan por la nueva entrada.
+- **Pruebas:** El smoke comprueba en cada ejecución de la CI los puertos publicados y qué alcanza cada contenedor: PostgreSQL, Redis, Operational e Internet. Además, en local:
+
+| Caso | Resultado |
+| --- | --- |
+| Actualizar una instalación con datos | 47 s. Contacto y avatar intactos, y puertos anteriores cerrados |
+| Sesión abierta antes del cambio | Su token sigue sirviendo por el gateway y se renueva |
+| Recorrido del CRM en Chromium | Entrada, recarga y seis pantallas. Solo llama al gateway y a las fuentes de Google. Ninguna respuesta de error |
+| Vuelta a los puertos directos con el archivo de diagnóstico | 45 s, mismos datos |
+| Vuelta a la versión anterior, y otra vez a esta | 43 y 44 s, mismos datos |
+
+- **Reversión:** [Archivo de diagnóstico y direcciones anteriores](deploy/README.md#diagnóstico-y-vuelta-atrás), o la versión anterior. Ambas ensayadas.
+- **Límites:**
+  - Sin puerto 80 ni certificado público: dependen de F1-03.
+  - Los webhooks usan la dirección nueva solo cuando se registran en cada proveedor. No se probó con proveedores reales.
+  - Google no acepta `*.localhost`: el acceso con Google en local necesita `localhost` como host del CRM o un dominio.
+  - Auth, Agents y Email comparten `edge` con el gateway y podrían llamarse entre sí. Lo limita la credencial por pareja.
+  - `egress` no restringe destinos. No se comparó la latencia con la línea base.
 
 ##### A-08 · BFF como servicio propio
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026. Desactivado por defecto
 - **Objetivo y alcance:** Mover el piloto a su propia imagen, sin código ni credenciales de Operational, conservando su comportamiento.
-- **Subtareas:** Crear el servicio con `identity_bff`, `bff_oidc` y `bff_store`. Sustituir las utilidades importadas de `external_identity`. Llevar sus pruebas. Añadirlo a Compose y al gateway, desactivado. Publicar su contrato.
 - **Dependencias:** A-04, A-05, F7-02.
-- **Componentes:** `backend/operational`, nuevo `backend/bff`, CI, `AGENTS.md`.
-- **Riesgos y mitigación:** Divergencia al copiar validación de tokens: prueba compartida de contrato. Que crezca con lógica de negocio: sin acceso a la base y revisión de cada ruta nueva.
-- **Aceptación:** La imagen no contiene el dominio ni la contraseña de PostgreSQL. `run_bff.py` pasa sin cambios de resultado.
-- **Pruebas:** Las 27 del piloto, recorrido en Chromium, dos procesos y claves de sesión rotadas.
-- **Reversión:** Arrancar el módulo anterior, que se retira en un cambio posterior.
+- **Componentes:** [backend/bff](backend/bff/README.md), [bff.yml](deploy/compose/bff.yml), el gateway y la CI.
+- **Diseño:**
+  - `COMPOSE_PROFILES=bff` arranca el servicio y abre `/bff/` en el gateway. Sin ella, la ruta responde 404.
+  - Usuario de Redis propio, limitado a `kronflow:bff:*`, y clave de cifrado generada por `init`. Sin red hacia PostgreSQL.
+  - Un lector de cuerpos, un cliente HTTP y unos registros propios sustituyen lo que importaba de Operational.
+  - **Corregido de paso, en ambas copias:** elegir empresa fallaba con el usuario limitado de Redis, porque el comando nombraba una clave fuera de su prefijo.
+- **Riesgos y mitigación:** Las dos copias podrían divergir: [test_identity_bff.py](backend/operational/tests/test_identity_bff.py) exige que coincidan hasta retirar la anterior.
+- **Aceptación:** Cumplida. La imagen no contiene el dominio ni la contraseña de PostgreSQL, y `run_bff.py` da el mismo resultado que antes.
+- **Pruebas:** 29 unitarias, con rotación de claves. El laboratorio completo en Chromium con KronIAM 1.0.0 y dos procesos. El smoke estándar lo arranca, comprueba su usuario de Redis y sus redes, y lo vuelve a apagar.
+- **Reversión:** Vaciar `COMPOSE_PROFILES`. El módulo anterior sigue en Operational y F3-03 lo retira.
+- **Límites:** En Compose todavía no se puede entrar: las direcciones internas son HTTP y el servicio exige HTTPS o loopback (K4, F2-02). Sin límite propio en `/bff/login` ni sesión para quien no tiene empresa (F3-03).
 
 ##### A-09 · Límites internos de Operations
 
@@ -693,15 +732,23 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 ##### A-10 · Rebotes y quejas de correo
 
-- **Prioridad y estado:** P1 · `Pendiente`
+- **Prioridad y estado:** P1 · `Hecha` el 23 de diciembre de 2026
 - **Objetivo y alcance:** Que un rebote permanente o una queja suprima el contacto en su tenant (H12). Retoma MAIL-20.
-- **Subtareas:** Publicar la ruta del webhook. Entregar el evento a Operations por una ruta interna antes de darlo por visto. Localizar el tenant por el identificador del envío. Registrar supresión y auditoría. Mostrar el estado del envío.
 - **Dependencias:** A-07, F7-02.
-- **Componentes:** `backend/mail`, `backend/operational`.
-- **Riesgos y mitigación:** Perder el evento entre los dos: responder error a Resend hasta que Operations confirme. Suprimir a quien no toca: solo por identificador exacto, nunca por correo entre tenants.
-- **Aceptación:** Tras un rebote permanente, la siguiente campaña excluye al contacto. Uno temporal no lo suprime.
-- **Pruebas:** Firma inválida, evento repetido, desconocido, Operations caído y mismo correo en dos tenants.
-- **Reversión:** Desactivar la entrega. El registro actual continúa.
+- **Componentes:** [webhooks.py](backend/mail/app/webhooks.py) y [email_event_service.py](backend/operational/app/services/email_event_service.py).
+- **Diseño:**
+  - Email entrega el evento con el identificador del envío, nunca con la dirección, y no lo da por visto hasta que Operations confirma.
+  - `email_deliveries` relaciona ese identificador con su tenant durante 90 días. Es una tabla común, sin direcciones y sin migración de tenant.
+  - El evento actualiza la campaña o el mensaje, y registra supresión y auditoría en la misma transacción.
+  - Un evento que llega antes de que el worker anote el envío se pide de nuevo, así que no se pierde.
+- **Aceptación:** Cumplida. Tras un rebote permanente, la siguiente campaña excluye al contacto. Uno temporal no lo suprime.
+- **Pruebas:** [Operational](backend/operational/tests/test_email_events.py) y [Mail](backend/mail/tests/test_email_events.py): firma inválida, repetido, desconocido, adelantado, misma dirección en dos tenants, tenant suspendido y caducidad. En Compose, con eventos firmados por el gateway: con Operations parado respondió 503, el reintento suprimió, el repetido no hizo nada, la campaña siguiente envió un correo menos y ningún registro contenía la dirección.
+- **Reversión:** `MAIL_OPERATIONAL_SERVICE_URL=` vacía. El registro anterior continúa y las supresiones guardadas se conservan.
+- **Límites:**
+  - Solo cubre campañas y conversaciones. Los avisos internos, el contacto y los correos de Auth no se relacionan con ningún envío.
+  - Tampoco los correos enviados antes de actualizar, ni los que quedaron sin respuesta (`unknown`).
+  - En una conversación, un rebote se ve como «fallido», sin distinguir el motivo.
+  - Eventos sintéticos: no se probó con Resend real.
 
 ##### A-11 · Webchat durable
 
@@ -806,7 +853,7 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | ID | Hallazgo | Tarea |
 | --- | --- | --- |
 | K1 | Las API distinguen el emisor por [la forma del token](backend/operational/app/core/external_identity.py) (`is_opaque`), que KronIAM excluye de su contrato | F3-02 |
-| K2 | El [BFF](backend/operational/app/identity_bff.py) descarta `acr`, `amr` y `auth_time`, y Operational no comprueba MFA. Hoy solo [Auth](backend/auth/apps/shared/permissions.py) lo exige en acciones críticas | F3-05 |
+| K2 | El [BFF](backend/bff/app/main.py) descarta `acr`, `amr` y `auth_time`, y Operational no comprueba MFA. Hoy solo [Auth](backend/auth/apps/shared/permissions.py) lo exige en acciones críticas | F3-05 |
 | K3 | Una persona sin tenant activo no obtiene sesión en el BFF, así que no podría crear su empresa | F3-03, F5-01 |
 | K4 | La configuración del BFF y de las API solo admite HTTPS o loopback. Rechazaría la [dirección interna](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/06-decisiones.md#adr-16) `http://kroniam:8000` | F2-02 |
 | K5 | Si KronIAM no responde, las API contestan 401, igual que con un token inválido | F3-02 |
@@ -1051,7 +1098,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Prioridad y estado:** P0 · `Pendiente`
 - **Objetivo y alcance:** Completar la tarea 23 sobre el servicio extraído en A-08: límite de peticiones en `/bff/login`, cookies `__Host-` probadas con TLS, conservar `acr`, `amr` y `auth_time`, y sesión limitada para quien aún no tiene empresa (K3).
 - **Dependencias:** F3-01, F3-02, A-08.
-- **Componentes:** `identity_bff.py`, `bff_oidc.py`, `bff_store.py`, `nginx.conf`, `deploy/compose`.
+- **Componentes:** [backend/bff](backend/bff/README.md), `deploy/gateway`, `deploy/compose`. Al terminar, retirar el módulo anterior de Operational y su prueba de igualdad.
 - **Riesgos y mitigación:** La sesión sin tenant podría dar más de lo debido: solo permite crear empresa, aceptar invitación o salir. Perder Redis cierra sesiones, sin alternativa insegura.
 - **Aceptación:** Entrada, renovación única, cambio de tenant y salida por HTTPS. Sin tokens en el navegador ni en los registros. Una persona sin empresa solo alcanza esas tres acciones.
 - **Pruebas:** Recorrido de la tarea 23 con TLS, dos procesos y varias personas. CSRF, repetición, retorno malicioso y agotamiento del límite.
@@ -1262,7 +1309,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
   - El worker y la API de Operational comparten credenciales y figuran como `operational`.
   - Auth y el worker usan la misma clave de Mail hasta que el operador cree un segundo cliente.
   - Quien tenga la credencial de Baileys puede elegir el tenant.
-  - El tráfico va sin cifrar dentro de la red de Compose (A-07).
+  - El tráfico va sin cifrar dentro de las redes de Compose.
 
 ##### F7-03 · Agentes, MCP e integraciones con KronIAM
 
@@ -1546,12 +1593,12 @@ La validación habilita el trabajo de integración posterior. No se habilitó co
 
 #### Tarea 23. Sesión del navegador con BFF
 
-**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:1.0.0`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Compose no incluye el proceso, la build normal de Angular no muestra la opción y una prueba comprueba ambas cosas. Solo se usaron datos sintéticos. [Instrucciones y reversión](deploy/README.md#sesión-del-navegador-de-la-tarea-23) · [Ejecutor](deploy/bootstrap/oidc-lab/run_bff.py) · [Recorrido](deploy/bootstrap/oidc-lab/bff.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
+**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:1.0.0`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Desde A-08 es un [servicio propio](backend/bff/README.md) que Compose no arranca por defecto. La build normal de Angular no muestra la opción y una prueba comprueba ambas cosas. Solo se usaron datos sintéticos. [Instrucciones y reversión](deploy/README.md#sesión-del-navegador-de-la-tarea-23) · [Ejecutor](deploy/bootstrap/oidc-lab/run_bff.py) · [Recorrido](deploy/bootstrap/oidc-lab/bff.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
 
 | Pieza | Decisión |
 | --- | --- |
-| [Proceso BFF](backend/operational/app/identity_bff.py) | Se publica en `/bff/` del origen del CRM. Code con PKCE S256, state de un solo uso ligado al navegador, nonce y [validación completa del ID token](backend/operational/app/services/bff_oidc.py). KronIAM asigna un recurso por aplicación, así que encadena dos autorizaciones y exige el mismo sujeto. Cada API recibe solo su token. |
-| [Sesión](backend/operational/app/services/bff_store.py) | Cookie opaca `HttpOnly`, `SameSite=Strict` y, con HTTPS, `Secure` con prefijo `__Host-`. Tokens cifrados en Redis. Una hora de inactividad y ocho como máximo. |
+| [Proceso BFF](backend/bff/app/main.py) | Se publica en `/bff/` del origen del CRM. Code con PKCE S256, state de un solo uso ligado al navegador, nonce y [validación completa del ID token](backend/bff/app/oidc.py). KronIAM asigna un recurso por aplicación, así que encadena dos autorizaciones y exige el mismo sujeto. Cada API recibe solo su token. |
+| [Sesión](backend/bff/app/store.py) | Cookie opaca `HttpOnly`, `SameSite=Strict` y, con HTTPS, `Secure` con prefijo `__Host-`. Tokens cifrados en Redis. Una hora de inactividad y ocho como máximo. |
 | Renovación | Un bloqueo por sesión y API la comparte entre pestañas y procesos. Se consulta la autoridad antes y después. Una salida simultánea no revive la sesión. |
 | CSRF y proxy | Token por sesión en todas las llamadas, incluidas las lecturas, y control de origen. Listas cerradas de cabeceras, solo rutas `/api/v1` y ninguna redirección. |
 | Cohorte | La build ofrece la entrada y el servidor decide: solo obtiene sesión quien tiene autoridad `external`. |

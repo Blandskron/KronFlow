@@ -27,11 +27,10 @@
   <path d="M404 342L336 266" stroke="url(#kf-hf-line)" stroke-opacity="0.55" stroke-width="1.5"/>
 
   <!-- Central Core -->
-  <rect x="228" y="158" width="124" height="124" rx="26" fill="url(#kf-hf-core)" stroke="#2DD4BF" stroke-opacity="0.5" stroke-width="1.5"/>
-  <path d="M272 192V232" stroke="#5EEAD4" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="M304 193C293 197 287 205 277 212C287 219 294 225 305 231" stroke="#10B981" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="304" cy="193" r="3.5" fill="#22D3EE"/>
-  <circle cx="305" cy="231" r="3.5" fill="#34D399"/>
+  <circle cx="290" cy="220" r="74" fill="#0D0D0D"/>
+  <g transform="translate(258 172) scale(0.128)">
+    <path fill="#fff" fill-rule="evenodd" d="M250 0A250 250 0 1 1 250 500A250 250 0 1 1 250 0ZM129.1 106.5L129.1 196.5C129.1 202.8 131.2 210 133.7 215.8C149.6 253.5 198.4 258.6 227.4 232.9L370.7 106.4L342.5 106.4L212.5 221C193.6 237.6 160.1 231.5 150.7 207.8C149.3 204.4 148 200.2 148 196.5L148 125.2L174.5 125.2C188 125.2 198.9 136.1 198.9 149.6L198.9 209.1L217.2 193.6L217.2 147.5C217.2 126.4 195.2 106.5 174.6 106.5L129.1 106.5ZM217.2 309.2L198.9 304.8L198.9 349.4C198.9 353.2 197.2 357.7 195.5 361C183.2 384.7 148 374.6 148 348.5L148 323.5C148 318.8 150.3 313.1 152.5 309C168 280.7 213.8 282.7 235.8 301.7L342 393.3L370.7 393.3L246.4 286.1C215.1 259.1 152 263.2 134 304.5C131.5 310.2 129.2 317.5 129.2 323.7L129.2 350.5C129.2 390.7 185.7 411.1 210 373.5C213.9 367.6 217.2 359.7 217.2 352.5L217.2 309.2Z"/>
+  </g>
   <text x="290" y="260" text-anchor="middle" fill="#94B4BC" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600" letter-spacing="0.14em">KRONFLOW CORE</text>
 
   <!-- Node 01 -->

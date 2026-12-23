@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/kronflow-horizontal-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/brand/kronflow-horizontal-light.svg" />
-    <img src="assets/brand/kronflow-horizontal-dark.svg" alt="KronFlow — Intelligent CRM by BLANDSKRON" width="404" />
+    <img src="assets/brand/kronflow-horizontal-dark.svg" alt="KronFlow by Blandskron" width="404" />
   </picture>
 </p>
 
@@ -10,12 +10,12 @@
 
 <p align="center">
   <strong>Smart conversations. Seamless automation.</strong><br />
-  <sub>Open Source · By <strong>BLANDSKRON</strong> · Apache License 2.0</sub>
+  <sub><strong>KronFlow by Blandskron</strong> · Un producto open source de Blandskron · Apache License 2.0</sub>
 </p>
 
 ---
 
-**KronFlow** (anteriormente *Flowkron*) es una plataforma CRM inteligente, modular y multi-tenant open source del ecosistema **BLANDSKRON**, diseñada para centralizar conversaciones de WhatsApp, gestionar contactos y oportunidades comerciales, operar propuestas tipadas de IA con contexto empresarial verificable (RAG) y gobernanza Human-in-the-Loop (HITL).
+**KronFlow** (anteriormente *Flowkron*) es una plataforma CRM inteligente, modular y multi-tenant open source de **Blandskron**, diseñada para centralizar conversaciones de WhatsApp, gestionar contactos y oportunidades comerciales, operar propuestas tipadas de IA con contexto empresarial verificable (RAG) y gobernanza Human-in-the-Loop (HITL).
 
 - **Multi-tenant schema-per-tenant:** cada empresa opera en su propio esquema PostgreSQL 18 aislado (`tenant_schema_v22`) con auditoría encadenada por hash, retención automática multi-tabla, tombstones post-restore y flujos ARCOP-B (`export` / `rectify` / `restrict` / `erase`).
 - **Frontend Angular 21 Zoneless:** 100% `OnPush`, [KronFlow Design System v1](frontend/design-system/DESIGN_SYSTEM.md) neutro (claro/oscuro según el sistema, acento teal, Inter + JetBrains Mono) compartido por CRM y landing, estados de carga/vacío/error/permiso/sin conexión en cada pantalla, `0` violaciones axe WCAG 2.2 AA en 52 combinaciones ruta × tema y Lighthouse Desktop `100/100/100/100` en la landing ([informes](frontend/audit/FINAL_REPORT.md)).

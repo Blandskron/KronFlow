@@ -17,7 +17,8 @@ Muestras de color semántico, escala tipográfica (11–56 px) y escala de espac
 | `.count` | contador numérico (notificaciones, pestañas) |
 | `.avatar` | iniciales sobre fondo neutro |
 | `.kbd`, `.mono`, `.link`, `.eyebrow`, `.muted`, `.subtle` | utilidades tipográficas |
-| `.app-logo` | isotipo oficial de 28 px (`/kronflow-icon.svg`), sin modificar |
+| `.app-logo`, `.app-logo-full` | isotipo y logo completo oficiales de 28 px de alto (`/kronflow-mark.svg`, `/kronflow-logo.svg`), con el color de texto del tema |
+| `.app-brand` | logo completo con la firma «by Blandskron» en `<small>` |
 | `.spinner`, `.skeleton-block`, `.divider` | carga y separación |
 
 ## Moléculas (`components/molecules.css`)

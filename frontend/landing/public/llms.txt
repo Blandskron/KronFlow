@@ -1,6 +1,6 @@
 # KronFlow
 
-> KronFlow — Intelligent CRM es un CRM open source (Apache-2.0) y multiempresa de BLANDSKRON. Reúne WhatsApp, webchat y correo en una bandeja compartida, responde con un agente de IA que usa el contexto de cada empresa y deja las acciones sensibles como propuestas que una persona aprueba.
+> KronFlow — Intelligent CRM es un CRM open source (Apache-2.0) y multiempresa, un producto de Blandskron. Reúne WhatsApp, webchat y correo en una bandeja compartida, responde con un agente de IA que usa el contexto de cada empresa y deja las acciones sensibles como propuestas que una persona aprueba.
 
 ## Producto
 - Bandeja compartida con toma y devolución de conversaciones entre agente de IA y personas.

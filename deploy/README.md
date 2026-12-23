@@ -1,6 +1,6 @@
 # KronFlow Deployment (`deploy/`)
 
-El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys` y `kroniam`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
+El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys`, `kroniam` y `gateway`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
 
 ## KronIAM
 
@@ -17,6 +17,25 @@ docker compose exec kroniam kroniam recover owner --email admin@example.com
 - Es una configuración de desarrollo, con HTTP y SQLite. No registrar personas reales.
 - `latest` sigue la rama principal de KronIAM. Docker conserva la que ya descargó: para actualizarla, copiar antes el volumen y ejecutar `docker compose pull kroniam kroniam-init` y `docker compose up --wait`. La CI descarga siempre la más reciente, así que puede fallar por un cambio de KronIAM. Para producción, KronIAM recomienda fijar una versión estable.
 - Para copiar y restaurar, seguir la [guía de KronIAM](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/copia.md) con un volumen nuevo como destino. Una versión posterior migra la base al arrancar: hacer antes una copia.
+
+## Gateway
+
+[gateway.yml](compose/gateway.yml) añade una entrada HTTPS única, con NGINX y una [lista cerrada de rutas](../ARCHITECTURE.md#rutas-del-gateway). Arranca con el stack y **convive con los puertos actuales**: ningún servicio depende de él todavía. La configuración es [un solo archivo](gateway/nginx.conf.template).
+
+| Dirección local | Destino |
+| --- | --- |
+| `https://kronflow.localhost:8443` | Landing y formulario de contacto |
+| `https://crm.kronflow.localhost:8443` | CRM, y las tres API bajo `/auth`, `/operational` y `/agent` |
+| `https://api.kronflow.localhost:8443` | Webhooks, formularios, webchat, MCP, ingesta y voz |
+| `https://id.kronflow.localhost:8443` | KronIAM |
+
+- **Usar el CRM:** seguir entrando por `http://localhost:8081`. La pantalla se ve por el gateway, pero su build aún llama a los puertos directos y no permite entrar desde el origen nuevo. Cambia en A-07.
+- **Certificado:** `gateway-cert` crea uno propio, válido un año, y lo renueva al arrancar cuando le quedan menos de 30 días o cambian los hosts. Si el gateway ya estaba en marcha, reiniciarlo para que lo use. El navegador avisará de que no lo conoce. Solo sirve en este equipo.
+- **Certificado propio:** poner `tls.crt` y `tls.key` en una carpeta, legibles por el usuario 101, e indicarla en `KRONFLOW_TLS_MOUNT`. Nunca se sustituye. Tras renovarlo, `docker compose exec gateway nginx -s reload -c /etc/nginx/conf.d/nginx.conf`.
+- **Hosts y puerto:** `GATEWAY_LANDING_HOST`, `GATEWAY_CRM_HOST`, `GATEWAY_API_HOST`, `GATEWAY_IDENTITY_HOST` y `GATEWAY_PORT`. Un `.env` que fije `DJANGO_ALLOWED_HOSTS` debe incluir los hosts de la landing y del CRM, o Auth responderá 400.
+- **Registros:** una línea JSON por petición con la ruta de la tabla, el estado y la duración. Sin dirección IP, URL ni consulta. Un servicio caído se ve como `502` o `504`.
+- **Actualizar NGINX:** la imagen va fijada por digest. Cambiar etiqueta y digest juntos en `gateway.yml`.
+- **Retirarlo:** quitar `gateway.yml` de `docker-compose.yml` y de `compose.demo.yaml`, y ejecutar `docker compose up --wait --remove-orphans`.
 
 ## Referencia de Auth y restauración
 
@@ -40,6 +59,7 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 - `compose/frontend.yml`: construye `landing` y `app` desde `../../frontend/*`.
 - `compose/email.yml`: ejecuta `mail` sobre `kronflow-network`, con su usuario de Redis y la base 1.
 - `compose/whatsapp.yml`: ejecuta [baileys](../backend/baileys/README.md) en la red interna; las sesiones vinculadas persisten en `baileys-lab-sessions`.
+- `compose/gateway.yml`: ejecuta [gateway](#gateway) y `gateway-cert`, que crea el certificado local.
 - `.env.example`: overrides opcionales equivalentes a los de la raíz.
 
 ## Roles de PostgreSQL

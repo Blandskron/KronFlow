@@ -87,6 +87,7 @@ Un checkout limpio arranca sin `.env`: el servicio `init` genera credenciales pe
 | Agent readiness | http://localhost:8002/ready |
 | Email gateway | Dirección interna en `http://mail:8000` |
 | Consola de KronIAM (aún no gestiona el acceso al CRM) | http://localhost:8090 |
+| Gateway HTTPS, [en preparación](deploy/README.md#gateway) | https://kronflow.localhost:8443 |
 
 ### Arranque estándar (desde cero)
 

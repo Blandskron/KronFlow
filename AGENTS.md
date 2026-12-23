@@ -19,6 +19,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
 | KronIAM (en transición) | `deploy/compose/kroniam.yml` | Imagen externa `blandskron/kroniam:latest`; Auth sigue siendo la única autoridad | `8090` | [deploy/README.md](deploy/README.md#kroniam) |
+| Gateway (en paralelo) | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas; nadie depende de él todavía | `8443` | [deploy/README.md](deploy/README.md#gateway) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `8081` (`4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `8080` (`4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
 | Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) · [Auditoría frontend](frontend/audit/FINAL_REPORT.md) |

@@ -12,6 +12,8 @@ from urllib.parse import unquote_plus, urlencode
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
+from gateway_smoke import check_gateway
+
 
 def endpoint(variable, default):
     return f"http://localhost:{os.getenv(variable, default)}"
@@ -189,7 +191,8 @@ def main(project, standard=False):
         headers = {"Authorization": f"Bearer {onboarded['access']}", "X-Tenant-ID": str(onboarded["tenant_id"])}
         assert "TENANT_OWNER" in onboarded["roles"]
         assert isinstance(fetch(operational + "/api/v1/leads", headers=headers), dict)
-        print("Verified clean standard stack, no superuser, account verification, first workspace and access to its Operational data.")
+        check_gateway(compose, headers)
+        print("Verified clean standard stack, no superuser, account verification, first workspace, access to its Operational data and the gateway.")
         return
 
     compose = ["docker", "compose", "-f", "compose.demo.yaml", "-p", project, "exec", "-T"]
@@ -263,6 +266,8 @@ def main(project, standard=False):
     )
     assert simulation["sources"] and "orquidea" in simulation["reply"]["content"].lower()
 
+    check_gateway(["docker", "compose", "-f", "compose.demo.yaml", "-p", project], headers)
+
     csrf = fetch(auth + "/api/v1/contact/csrf/", headers={"Origin": landing})
     contact = fetch(
         auth + "/api/v1/contact/messages/",
@@ -293,7 +298,7 @@ def main(project, standard=False):
     headers = {"Authorization": f"Bearer {session['access']}", "X-Tenant-ID": str(session["tenant_id"])}
     assert isinstance(fetch(operational + "/api/v1/leads", headers=headers), dict)
     fetch(agent + "/api/v1/context/documents", headers=headers)  # raises unless 2xx
-    print("Verified landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection and workspace suspension/reactivation.")
+    print("Verified landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection, the gateway and workspace suspension/reactivation.")
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ services:
       DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
       AUTH_SELF_SIGNUP_ENABLED: ${AUTH_SELF_SIGNUP_ENABLED:-True}
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
-      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,0.0.0.0,auth}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,0.0.0.0,auth,${GATEWAY_LANDING_HOST:-kronflow.localhost},${GATEWAY_CRM_HOST:-crm.kronflow.localhost}}
       DATABASE_URL_FILE: /run/kronflow/database_url
       AUTH_DATABASE_SCHEMA: ${AUTH_DATABASE_SCHEMA:-auth_}
       REDIS_URL_FILE: /run/kronflow/redis_url

@@ -19,7 +19,8 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis and delivery through Resend |
 | WhatsApp lab | [backend/baileys](backend/baileys/README.md) | Node/TypeScript: optional private QR pairing per tenant, consent-gated text ingestion with durable turn handoff, and idempotent human replies for the outbox worker |
 | Identity provider (in transition) | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack on its own network and volume. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
-| Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`), credential init and smoke verification |
+| Gateway (in parallel) | [deploy/gateway](deploy/README.md#gateway) | Unprivileged NGINX: TLS, one host per surface and a closed list of routes. It runs beside the published ports and no service depends on it yet |
+| Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `gateway`), credential init and smoke verification |
 
 ```mermaid
 flowchart LR
@@ -421,8 +422,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 2. Entrada única
 
 - **Objetivo y alcance:** Un solo punto público con TLS, límites y rutas internas cerradas. KronIAM en perfil de producción detrás de él.
-- **Tareas:** A-05 M · A-06 M · A-07 A · F2-02 A · F2-04 M
-- **Orden:** A-05, A-06, A-07. F2-02 tras A-05 y F1-03. F2-04 al final.
+- **Tareas:** A-05 (hecha) · A-06 M · A-07 A · F2-02 A · F2-04 M
+- **Orden:** A-06, A-07. F2-02 tras F1-03. F2-04 al final.
 - **Dependencias:** Etapa 1. F1-03 solo para F2-02 y F2-04.
 - **Prioridad:** P0
 - **Riesgos:** Contar a todos los clientes como uno (H6), romper webhooks registrados o cortar cargas grandes y WebSocket.
@@ -597,19 +598,36 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 ##### A-05 · Gateway NGINX en paralelo
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026
 - **Objetivo y alcance:** Añadir el gateway con la [tabla de rutas](#rutas-del-gateway), sin mover todavía el tráfico (H1).
-- **Subtareas:** Configuración versionada, imagen oficial por digest y usuario sin privilegios. Rutas por host con 404 por defecto. TLS con certificado de prueba en local. Tiempos y tamaños por ruta. WebSocket y respuestas en flujo sin almacenarlas. Registros sin datos sensibles.
 - **Dependencias:** A-02.
-- **Componentes:** `deploy/`, CI.
-- **Riesgos y mitigación:** Reintentar una escritura la duplicaría: desactivar el reintento, como ya hace la landing. Cabeceras duplicadas: un único responsable por cabecera.
-- **Aceptación:** Cada ruta de la tabla llega a su destino y ninguna otra. El stack arranca con el mismo comando.
-- **Pruebas:** Sintaxis en CI, prueba por ruta, voz por WebSocket, adjunto de 10 MB, servicio caído y vuelta sin reiniciar el gateway.
-- **Reversión:** Retirar el servicio. Nadie depende de él aún.
+- **Componentes:** [nginx.conf.template](deploy/gateway/nginx.conf.template), [gateway.yml](deploy/compose/gateway.yml), los hosts permitidos de Auth y la CI.
+- **Diseño:**
+  - Imagen oficial fijada por digest, sin privilegios ni disco escribible. Un host por superficie, con nombres `*.kronflow.localhost` hasta F1-03. [Uso y certificado](deploy/README.md#gateway).
+  - Una ruta sale del gateway ya normalizada, así que `..`, `//` o `%2f` no alcanzan una interna.
+  - Sobrescribe `X-Forwarded-For` y `X-Forwarded-Proto`, y elimina las credenciales entre servicios que lleguen de fuera.
+  - Nunca repite una petición, ni siquiera por una conexión reutilizada que se cierra: abre una nueva cada vez.
+  - Es el único que envía `Strict-Transport-Security`. Las demás cabeceras son de cada servicio.
+  - El formulario de contacto va directo a Auth, no a través de la landing, para no perder la dirección del cliente. La solicitud de datos (`dsar`) no se publica.
+  - En el host del CRM, `/operational` no da acceso a `ingest` ni a `public`: entran por el de la API.
+- **Riesgos y mitigación:** Un `.env` que fije `DJANGO_ALLOWED_HOSTS` rechaza los hosts nuevos con 400: está avisado en la guía y en el CHANGELOG.
+- **Aceptación:** Cumplida, salvo `/bff/*`, que responde 404 hasta que A-08 cree el servicio. El stack arranca con el mismo comando.
+- **Pruebas:** [gateway_smoke.py](deploy/bootstrap/gateway_smoke.py), dentro del smoke estándar y del de demo en cada ejecución de la CI:
+  - 13 direcciones que cubren las rutas de la tabla, y 47 no publicadas o disfrazadas, que responden 404.
+  - Contacto con CSRF, adjunto de 10 MB idéntico al bajar, uno mayor rechazado y voz por WebSocket.
+  - Servicio parado y de vuelta sin reiniciar el gateway, y registros sin credenciales, rutas ni direcciones.
+  - Aparte, con servidores de eco: cabeceras falsificadas, escritura fallida sin repetir, HTTP/2 y recuperación en 3 s tras cambiar la IP de un servicio.
+- **Reversión:** Retirar `gateway.yml`. Nadie depende de él aún.
+- **Límites:**
+  - El CRM se ve por el gateway, pero no permite entrar: su build llama a los puertos directos (A-07).
+  - KronIAM recibe las peticiones, pero solo contesta en sus rutas de salud: rechaza un host que no es su dirección pública (F2-02).
+  - Los avatares, en `/media/`, no están en la tabla. A-07 decide su dirección.
+  - Sin puerto 80, sin límites por IP (A-06) y sin comparar la latencia con la línea base.
+  - No se probó con webhooks reales de Meta, Twilio, Shopify, Mercado Pago ni Resend.
 
 ##### A-06 · Identidad de red y límites
 
-- **Prioridad y estado:** P0 · `Pendiente`
+- **Prioridad y estado:** P0 · `Lista`
 - **Objetivo y alcance:** Que cada servicio conozca la IP real solo a través del gateway y que los límites funcionen con varias réplicas (H6).
 - **Subtareas:** El gateway sobrescribe `X-Forwarded-*`. Operational acepta un número de proxies configurado, como ya hace Auth. Admisión de ingesta compartida en Redis. Límite grueso por IP en el gateway y fino por tenant o credencial en el servicio. Fijar `TRUSTED_PROXY_COUNT` y `KRONIAM_TRUSTED_PROXIES`.
 - **Dependencias:** A-04, A-05.

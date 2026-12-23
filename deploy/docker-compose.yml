@@ -8,3 +8,4 @@ include:
   - ./compose/email.yml
   - ./compose/whatsapp.yml
   - ./compose/kroniam.yml
+  - ./compose/gateway.yml

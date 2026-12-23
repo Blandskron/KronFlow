@@ -1,0 +1,273 @@
+# Public entry of KronFlow: one server per host and a closed list of routes. Anything else is a 404.
+# The table and its reasons are in ARCHITECTURE.md, "Rutas del gateway".
+# The image replaces only the ${GATEWAY_*} variables.
+worker_processes auto;
+pid /tmp/nginx.pid;
+error_log /dev/stderr notice;
+
+events {
+  worker_connections 1024;
+}
+
+http {
+  # Per-request errors include the full URL and the client address, so they are not written.
+  # The access log records the failure by its status.
+  error_log /dev/stderr emerg;
+
+  # No address, URL, query or user agent: they can carry phone numbers, codes and credentials.
+  log_format gateway escape=json
+    '{"timestamp":"$time_iso8601","service":"gateway","event":"request_completed",'
+    '"route":"$kf_route","method":"$request_method","status":$status,'
+    '"duration_s":$request_time,"upstream_status":"$upstream_status",'
+    '"request_bytes":$request_length,"response_bytes":$body_bytes_sent,'
+    '"request_id":"$upstream_http_x_request_id"}';
+  access_log /dev/stdout gateway;
+
+  server_tokens off;
+  default_type application/octet-stream;
+  client_header_timeout 15s;
+  client_body_timeout 30s;
+  client_max_body_size 1m;
+
+  # Only the container's memory-backed /tmp is writable.
+  client_body_temp_path /tmp/client_body;
+  proxy_temp_path /tmp/proxy;
+  fastcgi_temp_path /tmp/fastcgi;
+  uwsgi_temp_path /tmp/uwsgi;
+  scgi_temp_path /tmp/scgi;
+
+  ssl_certificate /etc/kronflow/tls/tls.crt;
+  ssl_certificate_key /etc/kronflow/tls/tls.key;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_session_cache shared:tls:5m;
+
+  # Docker's DNS. "resolve" follows a recreated container and lets the gateway start before the others.
+  resolver 127.0.0.11 valid=5s ipv6=off;
+  resolver_timeout 5s;
+  upstream app         { zone app 64k;         server app:80 resolve; }
+  upstream landing     { zone landing 64k;     server landing:80 resolve; }
+  upstream auth        { zone auth 64k;        server auth:8000 resolve; }
+  upstream operational { zone operational 64k; server operational:8001 resolve; }
+  upstream agent       { zone agent 64k;       server agent:8002 resolve; }
+  upstream mail        { zone mail 64k;        server mail:8000 resolve; }
+  upstream kroniam     { zone kroniam 64k;     server kroniam:8000 resolve; }
+
+  # WebSocket is the only upgrade that passes.
+  map $http_upgrade $kf_upgrade {
+    default       "";
+    ~*^websocket$ websocket;
+  }
+  map $kf_upgrade $kf_connection {
+    # A new connection each time: a reused one may close under a request that must not be repeated.
+    default   close;
+    websocket upgrade;
+  }
+
+  # Coarse limit per client, against floods. The fine ones are in each service, per tenant or credential.
+  # An office shares one address, so it is generous. Providers send many events from few addresses:
+  # their webhooks and the ingest have no limit here.
+  limit_req_zone $binary_remote_addr zone=client:10m rate=50r/s;
+  limit_req_status 429;
+
+  # Never send a request twice: it could duplicate a message or a payment event.
+  proxy_next_upstream off;
+  proxy_http_version 1.1;
+  proxy_connect_timeout 5s;
+  proxy_read_timeout 60s;
+  # A response that does not fit in memory is passed on at the client's pace, never written to disk.
+  proxy_max_temp_file_size 0;
+
+  # A location that sets a header loses all of these: do not use proxy_set_header below.
+  proxy_set_header Host $http_host;
+  proxy_set_header Connection $kf_connection;
+  proxy_set_header Upgrade $kf_upgrade;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Forwarded-Host "";
+  proxy_set_header X-Forwarded-Port "";
+  proxy_set_header X-Real-IP "";
+  proxy_set_header Forwarded "";
+  # Credentials between services never come from outside.
+  proxy_set_header X-Internal-Token "";
+  proxy_set_header X-Contact-Token "";
+  proxy_set_header X-Baileys-Token "";
+  proxy_set_header X-KronFlow-Tenant "";
+  proxy_set_header X-Flowkron-Tenant "";
+
+  # The gateway ends TLS, so it alone sets this header. Every other one belongs to the service.
+  proxy_hide_header Strict-Transport-Security;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+  # Unknown host.
+  server {
+    listen 8443 ssl default_server;
+    http2 on;
+    server_name _;
+    set $kf_route unknown_host;
+    return 404;
+  }
+
+  # Container health check. Not published.
+  server {
+    listen 127.0.0.1:8080;
+    access_log off;
+    location = /healthz { return 204; }
+    location / { return 404; }
+  }
+
+  # CRM.
+  server {
+    listen 8443 ssl;
+    http2 on;
+    server_name ${GATEWAY_CRM_HOST};
+    set $kf_route none;
+
+    location / {
+      set $kf_route crm;
+      proxy_pass http://app;
+    }
+
+    # Reserved for the session backend (A-08). Without it, the CRM would answer with its own page.
+    location /bff/ { return 404; }
+
+    # The three APIs share /api/v1, hence the prefix. It goes away with the sessions of Auth (F9-04).
+    location /auth/ { return 404; }
+    location /auth/api/v1/ {
+      set $kf_route crm_auth;
+      limit_req zone=client burst=200 nodelay;
+      client_max_body_size 4m;
+      proxy_pass http://auth/api/v1/;
+    }
+
+    location /operational/ { return 404; }
+    location /operational/api/v1/ {
+      set $kf_route crm_operational;
+      limit_req zone=client burst=200 nodelay;
+      # Attachments of 10 MB plus their form.
+      client_max_body_size 11m;
+      proxy_pass http://operational/api/v1/;
+    }
+    # Channels and providers enter through the API host.
+    location /operational/api/v1/ingest/ { return 404; }
+    location /operational/api/v1/public/ { return 404; }
+
+    location /agent/ { return 404; }
+    location /agent/api/v1/ {
+      set $kf_route crm_agent;
+      limit_req zone=client burst=200 nodelay;
+      client_max_body_size 6m;
+      # The model may take 60 s.
+      proxy_read_timeout 120s;
+      proxy_pass http://agent/api/v1/;
+    }
+    location /agent/api/v1/agent/internal/ { return 404; }
+
+    location /internal/ { return 404; }
+    location /docs { return 404; }
+    location = /openapi.json { return 404; }
+  }
+
+  # Public API: channels, providers, forms and widgets.
+  server {
+    listen 8443 ssl;
+    http2 on;
+    server_name ${GATEWAY_API_HOST};
+    set $kf_route none;
+
+    location / { return 404; }
+
+    location /api/v1/public/ {
+      set $kf_route api_public;
+      limit_req zone=client burst=200 nodelay;
+      proxy_pass http://operational/api/v1/public/;
+    }
+    location /api/v1/public/webhooks/ {
+      set $kf_route api_webhooks;
+      proxy_pass http://operational/api/v1/public/webhooks/;
+    }
+    location ~ ^/api/v1/forms/[^/]+/submissions$ {
+      set $kf_route api_forms;
+      limit_req zone=client burst=200 nodelay;
+      proxy_pass http://operational;
+    }
+    location = /api/v1/integrations/leads {
+      set $kf_route api_leads;
+      limit_req zone=client burst=200 nodelay;
+      proxy_pass http://operational;
+    }
+    location = /api/v1/mcp {
+      set $kf_route api_mcp;
+      limit_req zone=client burst=200 nodelay;
+      proxy_pass http://operational;
+    }
+    location /api/v1/ingest/whatsapp/ {
+      set $kf_route api_ingest;
+      # Only Baileys sends these, from inside. Refused rather than dropped, so that a mistake is visible.
+      if ($http_x_baileys_token) { return 403; }
+      if ($http_x_kronflow_tenant) { return 403; }
+      if ($http_x_flowkron_tenant) { return 403; }
+      proxy_pass http://operational/api/v1/ingest/whatsapp/;
+    }
+    location /api/v1/voice/media-stream/ {
+      set $kf_route api_voice;
+      limit_req zone=client burst=200 nodelay;
+      # A held call sends no audio.
+      proxy_read_timeout 5m;
+      proxy_send_timeout 5m;
+      proxy_pass http://operational/api/v1/voice/media-stream/;
+    }
+    location = /api/v1/webhooks/resend {
+      set $kf_route api_resend;
+      proxy_pass http://mail;
+    }
+  }
+
+  # KronIAM. Its own host because its public address does not admit a path.
+  server {
+    listen 8443 ssl;
+    http2 on;
+    server_name ${GATEWAY_IDENTITY_HOST};
+    set $kf_route none;
+
+    location / {
+      set $kf_route identity;
+      limit_req zone=client burst=200 nodelay;
+      proxy_pass http://kroniam;
+    }
+
+    location /internal/ { return 404; }
+    location /docs { return 404; }
+    location = /openapi.json { return 404; }
+  }
+
+  # Landing and its contact form.
+  server {
+    listen 8443 ssl;
+    http2 on;
+    server_name ${GATEWAY_LANDING_HOST};
+    set $kf_route none;
+
+    location / {
+      set $kf_route landing;
+      proxy_pass http://landing;
+    }
+
+    # Straight to the service: through the landing, it would see the gateway as the client.
+    # Data requests (dsar) are not public.
+    location /product/ { return 404; }
+    location = /product/api/v1/contact/csrf/ {
+      set $kf_route landing_contact;
+      limit_req zone=client burst=200 nodelay;
+      proxy_pass http://auth/api/v1/contact/csrf/;
+    }
+    location = /product/api/v1/contact/messages/ {
+      set $kf_route landing_contact;
+      limit_req zone=client burst=200 nodelay;
+      proxy_pass http://auth/api/v1/contact/messages/;
+    }
+
+    location /internal/ { return 404; }
+    location /docs { return 404; }
+    location = /openapi.json { return 404; }
+  }
+}

@@ -9,3 +9,5 @@ include:
   - ./deploy/compose/frontend.yml
   - ./deploy/compose/email.yml
   - ./deploy/compose/whatsapp.yml
+  - ./deploy/compose/kroniam.yml
+  - ./deploy/compose/gateway.yml

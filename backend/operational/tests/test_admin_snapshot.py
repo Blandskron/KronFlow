@@ -2,6 +2,7 @@ import json
 import unittest
 
 from app.services import admin_snapshot as s
+from app.services.admin_migrations import migrate
 from sqlalchemy import create_engine, event, inspect, select
 from sqlalchemy.exc import IntegrityError
 from test_message_identity import PostgresCase
@@ -103,11 +104,14 @@ def dump(doc):
 
 
 def resume_test(case, engine):
+    migrate(engine)
     raw = dump(sample())
+
+    prefix = "product_admin." if engine.dialect.name == "postgresql" else "main."
 
     def interrupt(conn, cursor, statement, params, context, many):
         if (
-            statement.startswith("INSERT INTO shadow_roles")
+            statement.startswith("INSERT INTO " + prefix + "roles")
             and context.compiled_parameters[0]["id"] == 2
         ):
             raise RuntimeError("simulated interruption")
@@ -135,8 +139,9 @@ def resume_test(case, engine):
 
 class SnapshotTests(unittest.TestCase):
     def setUp(self):
-        self.engine = create_engine("sqlite://")
+        self.engine = s.bind(create_engine("sqlite://"))
         self.addCleanup(self.engine.dispose)
+        migrate(self.engine)
 
     def test_resume(self):
         resume_test(self, self.engine)
@@ -150,6 +155,7 @@ class SnapshotTests(unittest.TestCase):
             ("invitations", {"role_code": "missing"}),
             ("tenants", {"schema_name": "forbidden"}),
             ("tenants", {"slug": "lab-2"}),
+            ("tenants", {"created_at": "2026-12-20T21:00:00-03:00"}),
             ("roles", {"id": 2}),
             ("role_permissions", {"permission_id": 99}),
             ("memberships", {"user_id": 99}),
@@ -161,7 +167,9 @@ class SnapshotTests(unittest.TestCase):
                 doc[section][0].update(change)
                 with self.assertRaises(s.SnapshotError):
                     s.import_snapshot(self.engine, dump(doc))
-        self.assertFalse(inspect(self.engine).get_table_names())
+        with self.engine.connect() as conn:
+            for table in s.GLOBAL + s.SCOPED + (s.manifest,):
+                self.assertIsNone(conn.execute(select(table)).first())
 
     def test_envelope(self):
         for invalid in (
@@ -187,9 +195,9 @@ class SnapshotTests(unittest.TestCase):
 
 
 class SnapshotPostgresTests(PostgresCase):
-    def test_shadow_only(self):
+    def test_own_schema_only(self):
         before = set(inspect(self.engine).get_table_names())
-        self.assertFalse(before.intersection(s.metadata.tables))
+        self.assertNotIn(s.SCHEMA, inspect(self.engine).get_schema_names())
         resume_test(self, self.engine)
         # A writer bypassing the parser must still not cross tenant boundaries.
         with self.assertRaises(IntegrityError), self.engine.begin() as conn:
@@ -199,5 +207,9 @@ class SnapshotPostgresTests(PostgresCase):
                 .values(role_id=2)
             )
         self.assertEqual(
-            set(inspect(self.engine).get_table_names()) - before, set(s.metadata.tables)
+            set(inspect(self.engine).get_table_names()), before
+        )
+        self.assertEqual(
+            set(inspect(self.engine).get_table_names(schema=s.SCHEMA)),
+            {table.name for table in s.metadata.tables.values()},
         )

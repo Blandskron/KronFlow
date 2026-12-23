@@ -12,7 +12,7 @@ from sqlalchemy import inspect, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.contracts import audit_correlation
+from app.core.contracts import job_correlation_id
 from app.core.tenant_resolver import TenantContext
 from app.services.tenant_data import bind_tenant_session
 from app.tenant_models.action_outbox import ActionOutboxJob
@@ -89,7 +89,7 @@ def enqueue_outbox_action(
     now = _utc_now()
     ready_at = _utc_now(available_at) if available_at is not None else now
     digest = canonical_payload_hash(payload)
-    resolved_correlation = correlation_id or audit_correlation.get()
+    resolved_correlation = correlation_id or job_correlation_id()
 
     inserted_id = db.scalar(
         insert(ActionOutboxJob)

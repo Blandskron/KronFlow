@@ -150,7 +150,7 @@ class ErrorEnvelopeTests(unittest.TestCase):
         self.assertEqual(body["meta"]["request_id"], "req-123")
         self.assertEqual(response.headers["X-Request-ID"], "req-123")
         self.assertNotIn("db-internal-host", response.text)
-        self.assertIn("request_id=req-123", logs.output[0])
+        self.assertEqual(logs.records[0].request_id, "req-123")
         self.assertNotIn("db-internal-host", logs.output[0])
 
     def test_exception_headers_are_preserved(self):

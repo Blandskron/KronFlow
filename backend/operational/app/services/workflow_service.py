@@ -10,7 +10,7 @@ from sqlalchemy import inspect, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.contracts import audit_correlation
+from app.core.contracts import audit_correlation, job_scope
 from app.core.tenant_resolver import TenantContext
 from app.schemas.workflow import WorkflowCreateIn, WorkflowDraftUpdateIn, WorkflowGraphIn
 from app.services.action_outbox_service import enqueue_outbox_action
@@ -1224,7 +1224,8 @@ def process_tenant_workflows(
             db.add(run)
             db.flush()
             summary["runs_started"] += 1
-            outcome = _advance_run_in_tx(db, tenant, run, graph, current=current)
+            with job_scope(event.correlation_id, tenant.auth_tenant_id):
+                outcome = _advance_run_in_tx(db, tenant, run, graph, current=current)
             summary[f"runs_{outcome}"] = summary.get(f"runs_{outcome}", 0) + 1
 
     if max_event_id > sub.last_event_id:
@@ -1250,9 +1251,11 @@ def process_tenant_workflows(
             summary["runs_failed"] += 1
             continue
         summary["runs_resumed"] += 1
-        outcome = _advance_run_in_tx(
-            db, tenant, run, dict(rev.graph_json or {}), current=current, resuming_from_wait=True,
-        )
+        origin = db.scalar(select(DomainEvent.correlation_id).where(DomainEvent.event_id == run.trigger_event_id))
+        with job_scope(origin, tenant.auth_tenant_id):
+            outcome = _advance_run_in_tx(
+                db, tenant, run, dict(rev.graph_json or {}), current=current, resuming_from_wait=True,
+            )
         summary[f"runs_{outcome}"] = summary.get(f"runs_{outcome}", 0) + 1
 
     db.commit()

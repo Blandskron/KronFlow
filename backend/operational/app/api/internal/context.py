@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import require_internal_token
+from app.core.security import internal_caller
 from app.core.tenant_resolver import TenantContext, ensure_runtime_is_usable
 from app.public_models.tenant_runtime import TenantRuntime
 from app.schemas.context import (
@@ -55,7 +55,13 @@ from app.services.context_service import (
 router = APIRouter(
     prefix="/internal/tenants/{tenant_id}/context",
     tags=["Internal Context"],
-    dependencies=[Depends(require_internal_token)],
+    dependencies=[Depends(internal_caller("agent"))],
+)
+# Auth reads and creates documents to seed the demo workspace.
+shared_router = APIRouter(
+    prefix="/internal/tenants/{tenant_id}/context",
+    tags=["Internal Context"],
+    dependencies=[Depends(internal_caller("agent", "auth"))],
 )
 
 
@@ -74,13 +80,13 @@ def resolve_internal_tenant(tenant_id: int, db: Session) -> TenantContext:
     )
 
 
-@router.post("/documents", response_model=ContextDocumentRead, status_code=status.HTTP_201_CREATED)
+@shared_router.post("/documents", response_model=ContextDocumentRead, status_code=status.HTTP_201_CREATED)
 def create_document(tenant_id: int, payload: ContextDocumentCreate, db: Session = Depends(get_db)):
     tenant = resolve_internal_tenant(tenant_id, db)
     return create_context_document(db, tenant, payload)
 
 
-@router.get("/documents", response_model=list[ContextDocumentRead])
+@shared_router.get("/documents", response_model=list[ContextDocumentRead])
 def list_documents(tenant_id: int, db: Session = Depends(get_db)):
     tenant = resolve_internal_tenant(tenant_id, db)
     return list_context_documents(db, tenant)

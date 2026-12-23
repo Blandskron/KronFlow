@@ -47,6 +47,7 @@ def authenticate_client(
             detail={"code": "AUTH_INVALID", "message": "Credencial interna inválida."},
             headers={"WWW-Authenticate": "Bearer"},
         )
+    request.state.caller = match
     return ClientIdentity(client_id=match)
 
 

@@ -16,6 +16,7 @@
   ],
   "commands": [
     "admin_writer",
+    "auth_usage_report",
     "bootstrap_local_workspace",
     "contact_cutover",
     "ensure_superuser",

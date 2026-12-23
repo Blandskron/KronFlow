@@ -23,17 +23,20 @@ Vincula la cuenta en **WhatsApp → Generar código QR** dentro del CRM y escane
 
 ## API interna
 
-Todas las rutas salvo `/health` exigen `Authorization: Bearer <BAILEYS_INTERNAL_TOKEN>` (≥ 32 caracteres, comparación en tiempo constante). Toda respuesta lleva `Cache-Control: no-store` y `X-Request-ID` (se refleja el recibido si es seguro, `[A-Za-z0-9._:-]{1,128}`; si no, se genera). Un método no admitido en una ruta conocida responde `405` con `Allow`. Inventario y contratos completos en [AUDIT.md](AUDIT.md#4-endpoints).
+Todas las rutas salvo `/health` exigen `Authorization: Bearer` con la credencial de quien llama (≥ 32 caracteres, comparación en tiempo constante). La de otro servicio recibe `403 caller_not_allowed`. Toda respuesta lleva `Cache-Control: no-store` y `X-Request-ID` y `X-Correlation-ID` (se reflejan los recibidos si son seguros, `[A-Za-z0-9._:-]{1,128}` y no solo 7 a 15 dígitos; si no, se generan). Un método no admitido en una ruta conocida responde `405` con `Allow`. Inventario y contratos completos en [AUDIT.md](AUDIT.md#4-endpoints).
 
 | Método | Ruta | Consumidor | Resultado |
 | --- | --- | --- | --- |
 | `GET`/`HEAD` | `/health` | Docker healthcheck | `200 {status, service: "kronflow-baileys"}` |
-| `GET` | `/internal/baileys/tenants/{id}/session` | IAM | Estado, QR (data URL PNG) y diagnóstico; no crea estado para empresas sin sesión |
-| `POST` | `/internal/baileys/tenants/{id}/session` | IAM | Inicia o retoma el vínculo; `409 workspace_inactive` si Operational no está listo |
-| `DELETE` | `/internal/baileys/tenants/{id}/session` | IAM | Desconecta y borra las credenciales locales de esa empresa |
+| `GET` | `/internal/baileys/tenants/{id}/session` | Auth, Operational | Estado, QR (data URL PNG) y diagnóstico; no crea estado para empresas sin sesión |
+| `POST` | `/internal/baileys/tenants/{id}/session` | Auth, Operational | Inicia o retoma el vínculo; `409 workspace_inactive` si Operational no está listo |
+| `DELETE` | `/internal/baileys/tenants/{id}/session` | Auth, Operational | Desconecta y borra las credenciales locales de esa empresa |
 | `POST` | `/internal/baileys/tenants/{id}/messages` | worker de Operational | `{phone, text, idempotency_key?}` → `200 sent`, `409 sent:false`, `422`, `413` o `502 sent:null` |
-| `POST` | `/internal/baileys/session/start` | laboratorio (sin consumidor en el repo) | Sesión única con `BAILEYS_INGEST_TENANT_CODE` + `BAILEYS_INGEST_KEY` |
-| `GET` | `/internal/baileys/session` | laboratorio (sin consumidor en el repo) | Estado y QR de la sesión única |
+| `POST` | `/internal/baileys/session/start` | operador, en laboratorio (sin consumidor en el repo) | Sesión única con `BAILEYS_INGEST_TENANT_CODE` + `BAILEYS_INGEST_KEY` |
+| `GET` | `/internal/baileys/session` | operador, en laboratorio (sin consumidor en el repo) | Estado y QR de la sesión única |
+| `GET` | `/internal/baileys/metrics` | operador | `kronflow_whatsapp_sessions{status}`: sesiones por estado, sin identificar empresas |
+
+Cada mensaje entrante lleva un único `X-Correlation-ID` hacia Operational y Agent. Se deriva de la clave aleatoria del mensaje, sin el teléfono, así que es el mismo tras un reinicio o una reentrega.
 
 El diagnóstico por empresa incluye causa normalizada, última conexión, hasta ocho transiciones, intentos y próximo reintento. Tras cinco reintentos automáticos se puede iniciar otro ciclo sin borrar el vínculo; la pérdida de credenciales exige volver a vincular. El QR solo vive en memoria y se oculta al vencer, al cerrar el socket o en otro proceso.
 
@@ -41,13 +44,15 @@ El diagnóstico por empresa incluye causa normalizada, última conexión, hasta 
 
 | Variable | Por defecto | Uso |
 | --- | --- | --- |
-| `BAILEYS_INTERNAL_TOKEN` / `BAILEYS_INTERNAL_TOKEN_FILE` | — (obligatorio) | Bearer de las rutas internas y `X-Baileys-Token` hacia Operational/agent |
+| `BAILEYS_INTERNAL_TOKEN`, `AGENT_SERVICE_TOKEN` | — (obligatorias) | [Credenciales que envía](../../deploy/README.md#credenciales-entre-servicios) a Operational y a Agent en `X-Baileys-Token` |
+| `AUTH_CALLER_TOKEN`, `OPERATIONAL_CALLER_TOKEN`, `OPERATOR_TOKEN` | — (obligatorias) | Credenciales que recibe. Las cinco admiten también `<NOMBRE>_FILE` |
 | `OPERATIONAL_SERVICE_URL` | `http://operational:8001` | Ingesta, consentimiento, turnos y recibos |
 | `AGENT_CORE_URL` | `http://agent:8002` | Generación de respuestas |
 | `BAILEYS_SESSIONS_DIR` | `./sessions` | Volumen de credenciales (`tenant-{id}/`, `legacy/`) |
 | `BAILEYS_INGEST_TENANT_CODE`, `BAILEYS_INGEST_KEY` | vacío | Solo la sesión de laboratorio |
 | `PORT`, `BAILEYS_BIND_HOST` | `3001`, `127.0.0.1` (`0.0.0.0` en la imagen) | Escucha HTTP |
-| `LOG_LEVEL` | `info` | Logs JSON (pino) con `tenant` y `request_id`; nunca teléfonos, textos, QR ni tokens |
+| `LOG_LEVEL` | `info` | Logs JSON (pino) con los [campos comunes](../operational/README.md#registros-latido-y-métricas) y una lista cerrada; nunca teléfonos, textos, QR ni tokens |
+| `METRICS_ENABLED` | `true` | `false` desactiva `/internal/baileys/metrics` |
 
 La sesión de laboratorio usa `legacy/`. Un volumen creado antes con `creds.json` en la raíz sigue usando la raíz.
 

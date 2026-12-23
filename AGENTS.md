@@ -18,6 +18,8 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
+| KronIAM (en transición) | `deploy/compose/kroniam.yml` | Imagen externa `blandskron/kroniam:latest`; Auth sigue siendo la única autoridad | `8090` | [deploy/README.md](deploy/README.md#kroniam) |
+| Gateway (en paralelo) | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas; nadie depende de él todavía | `8443` | [deploy/README.md](deploy/README.md#gateway) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `8081` (`4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `8080` (`4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
 | Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) · [Auditoría frontend](frontend/audit/FINAL_REPORT.md) |
@@ -34,7 +36,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 2. **Tres fronteras estrictas de autenticación:**
    - **Browser → APIs:** `Authorization: Bearer <JWT RS256>` (nunca aceptar refresh tokens como access tokens).
    - **Ingesta de canales → Operational:** `X-Tenant-Code` + `X-Ingest-Key` (o firma HMAC-SHA256 verificada por ruta de webhook).
-   - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` compartido; jamás expuesto a clientes públicos ni invocado desde Angular.
+   - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` con [una credencial por pareja de servicios](deploy/README.md#credenciales-entre-servicios); jamás expuesto a clientes públicos ni invocado desde Angular.
 3. **Compatibilidad criptográfica y de sesión:**
    - Preservar defaults `JWT_ISSUER=kronflow-auth`, `JWT_AUDIENCE=kronflow`, `SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`, montajes `/run/kronflow` y claves `localStorage` (`kronflow.access_token`, `kronflow.refresh_token`, `kronflow.tenant_id`, `theme`).
    - Ventana de transición del renombrado *Flowkron* → *KronFlow*: los valores heredados (`flowkron-auth-service`, `flowkron`, prefijo Redis `flowkron:jwt_revoked:`, cabeceras `X-Flowkron-*`, claves `flowkron.*`) se **aceptan pero nunca se emiten** (`JWT_LEGACY_ISSUERS`, `JWT_LEGACY_AUDIENCES`, `SIGNING_KEY_ENCRYPTION_LEGACY_SALTS`). Su retiro está planificado en `backend/auth/apps/shared/legacy.py`.

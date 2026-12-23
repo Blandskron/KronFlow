@@ -1,0 +1,51 @@
+# KronIAM, the identity provider KronFlow is migrating to. Auth remains the only authority:
+# no service depends on this one yet. SQLite over HTTP, for this machine only.
+x-kroniam: &kroniam
+  image: blandskron/kroniam:latest
+  volumes:
+    - kroniam-data:/data
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  kroniam-init:
+    <<: *kroniam
+    network_mode: none
+    environment:
+      KRONIAM_PUBLIC_URL: http://localhost:${KRONIAM_PORT:-8090}
+      OWNER_EMAIL: ${KRONIAM_OWNER_EMAIL:-admin@example.com}
+    # Nobody sees this random password. The owner chooses theirs with a one-time link:
+    # docker compose exec kroniam kroniam recover owner --email admin@example.com
+    entrypoint: ["sh", "-euc"]
+    command:
+      - |
+        umask 077
+        kroniam migrate
+        python -c 'import secrets; print(secrets.token_urlsafe(32))' > /tmp/password
+        kroniam create-owner --exists-ok --email "$$OWNER_EMAIL" --password-file /tmp/password
+    healthcheck:
+      disable: true
+
+  kroniam:
+    <<: *kroniam
+    depends_on:
+      kroniam-init:
+        condition: service_completed_successfully
+    environment:
+      # Opened by the browser and also the issuer: changing it later breaks every registered client.
+      KRONIAM_PUBLIC_URL: http://localhost:${KRONIAM_PORT:-8090}
+      KRONIAM_INTERNAL_URL: http://kroniam:8000
+    ports:
+      # Always loopback: plain HTTP is only acceptable inside this machine.
+      - "127.0.0.1:${KRONIAM_PORT:-8090}:8000"
+    restart: unless-stopped
+    networks: [kroniam-network]
+
+volumes:
+  kroniam-data:
+
+networks:
+  # Apart from kronflow-network, so that it cannot reach PostgreSQL, Redis or internal routes.
+  kroniam-network:

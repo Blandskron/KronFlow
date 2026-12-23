@@ -2,17 +2,19 @@
 
 Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Gestiona usuarios humanos, registro y verificación por correo, Google Identity Services, tenants y membresías, RBAC, sesiones, JWT RS256, MFA TOTP, service accounts, API keys y auditoría. También coordina el aprovisionamiento del runtime de cada tenant con `operational`.
 
+> **Retirada planificada.** Este servicio se sustituirá por KronIAM 1.0.0 y por módulos propios de Operational. Hasta completar la fase 9 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas) sigue siendo la única autoridad de identidad. El destino de cada ruta está en el [inventario](../../ARCHITECTURE.md#inventario-y-destino).
+
 ## Piloto administrativo de la tarea 12
 
-Sin `ADMIN_PILOT_URL` se conserva el flujo normal. Auth siempre autentica, aplica MFA, comprueba los tokens de invitación y firma JWT. La [fachada temporal](apps/tenants/admin_facade.py) mantiene las URLs, permisos de entrada, serializers y respuestas DRF. En el modo product consume los permisos y planes calculados por [Operational](../operational/README.md#escritor-administrativo-aislado). El ORM de Django prepara la modificación dentro de una transacción y conserva una proyección de compatibilidad. La decisión de aceptar la escritura pertenece a Operational. Las invitaciones se envían tras confirmar la transacción. En ese modo `email_sent=false` no confirma entrega.
+Sin `ADMIN_PILOT_URL` se conserva el flujo normal. Auth siempre autentica, aplica MFA, comprueba los tokens de invitación y firma JWT. La [fachada temporal](apps/tenants/admin_facade.py) mantiene las URLs, permisos de entrada, serializers y respuestas DRF. En el modo product consume los permisos y planes calculados por [Operational](../operational/README.md#escritor-administrativo-aislado). El ORM de Django prepara la modificación dentro de una transacción y conserva una proyección de compatibilidad. Unos disparadores de PostgreSQL anotan qué filas cambian y solo esas viajan a Operational. La decisión de aceptar la escritura pertenece a Operational. Las invitaciones se envían tras confirmar la transacción. En ese modo `email_sent=false` no confirma entrega.
 
-**Solo para un laboratorio pequeño, una instalación por base.** Configurar todas las réplicas igual y detener jobs externos de administración durante el ensayo. El piloto serializa solicitudes con un bloqueo transaccional PostgreSQL. Lee el conjunto administrativo completo y transfiere la propuesta completa al cambiar datos. No habilitar con datos reales ni en despliegues mixtos. Fijar `ADMIN_PILOT_URL` al servicio aislado mediante HTTPS (HTTP solo en loopback) y suministrar `ADMIN_PILOT_INTERNAL_TOKEN` por un canal privado. Redis de revocación debe estar disponible y compartido con los dos verificadores. Activar `JWT_REVOCATION_REQUIRED=true` en Operational y Agent antes de ingresar al piloto. En ese modo ambos deniegan tokens si no pueden verificar la revocación. No compartir credenciales de bases de datos.
+**Desactivado por defecto y validado solo en laboratorio.** Configurar todas las réplicas igual y detener jobs externos de administración. Las peticiones comparten un bloqueo de PostgreSQL y avanzan a la vez. Solo las órdenes `admin_writer` las detienen, el tiempo de comparar el conjunto completo. No habilitar con datos reales antes de la [fase 9](../../ARCHITECTURE.md#fases-y-tareas) ni en despliegues mixtos. Fijar `ADMIN_PILOT_URL` al servicio aislado mediante HTTPS (HTTP solo en loopback) y suministrar `ADMIN_PILOT_INTERNAL_TOKEN` por un canal privado. Redis de revocación debe estar disponible y compartido con los dos verificadores. Activar `JWT_REVOCATION_REQUIRED=true` en Operational y Agent antes de ingresar al piloto. En ese modo ambos deniegan tokens si no pueden verificar la revocación. No compartir credenciales de bases de datos.
 
 Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py admin_writer ACCIÓN` siguiendo este orden.
 
 | Acción | Resultado requerido |
 | --- | --- |
-| status, arm | Comparar la copia inicial. Instalar las siete barreras PostgreSQL de escritura mediante un rol autorizado en la copia de Auth. Las escrituras ORM externas se rechazan incluso en sombra. |
+| status, arm | Comparar la copia inicial. Instalar las barreras y los disparadores de PostgreSQL mediante un rol autorizado en la copia de Auth. No son migraciones de Django y `disarm` los retira. Las escrituras ORM externas se rechazan incluso en sombra, también crear, borrar o desactivar personas. |
 | freeze, sync | Congelar cambios, drenar la operación previa y reconciliar el delta hacia Operational. Se espera `mode=frozen_auth` y `parity=True`. |
 | activate, status | Permitir product únicamente si coinciden las filas, roles, permisos efectivos y planes. Una caída o discrepancia bloquea el acceso administrativo. La salida de sesión permanece disponible. |
 | freeze, rollback, status | Congelar product. La proyección inversa se mantiene en cada operación. Resolver la última propuesta y exigir igualdad completa antes de devolver escritura a Auth. Si diverge, mantener la pausa e investigar. No restaurar una copia anterior. |
@@ -21,6 +23,25 @@ Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py ad
 Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escritor previo. Nunca deshabilitar la fachada como mecanismo de conmutación. La barrera evita escrituras accidentales de otros procesos, pero no sustituye los permisos de PostgreSQL. El ensayo reproducible se describe en [despliegue](../../deploy/README.md#ensayo-de-corte-administrativo).
 
 **Autoridad de identidad (tarea 22).** `IDENTITY_AUTHORITY_ENFORCED` vale `false` y Auth autoriza a todas las personas sin consultar a nadie. Solo en el laboratorio, con `true`, el [control](apps/shared/authority.py) pregunta al piloto si Auth conserva la autoridad antes de aceptar un token o sesión, emitir, renovar, introspeccionar o restablecer una contraseña. Una denegación o una caída bloquean. [Evidencias](../../ARCHITECTURE.md#tarea-22-validación-por-perfil-y-autoridad-única).
+
+## Informe de uso antes de migrar
+
+Tarea F1-02 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas). La ejecuta el operador en su instalación, con Auth en marcha:
+
+```powershell
+docker compose exec auth python manage.py auth_usage_report
+```
+
+[La orden](apps/security/management/commands/auth_usage_report.py) no escribe nada y muestra un JSON sin nombres, correos ni secretos.
+
+| Bloque | Para qué sirve |
+| --- | --- |
+| `people` | Tamaño de la importación, quién reinscribirá MFA y cuántos correos corregir (`needs_manual_review`) |
+| `credentials` | Último uso de cada cuenta de servicio. `seeded` marca las creadas al instalar. `not_tracked`: Auth no registra el uso de las claves de API |
+| `live_refresh_tokens` | Tokens de renovación vigentes, con los emitidos como *Flowkron* aparte |
+| `tenants`, `rows_to_move` | Volumen para dimensionar el traslado y las pruebas de carga |
+
+En una instalación muy pequeña los totales pueden señalar a una persona concreta: no publicar el resultado.
 
 ## Capacidades implementadas
 
@@ -32,7 +53,7 @@ Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escri
 - MFA TOTP, JWKS y rotación de claves de firma.
 - Credenciales de máquina y API keys administrativas por tenant.
 - Aprovisionamiento y rotación de ingest key en el servicio operacional.
-- OpenAPI/Swagger, healthcheck y logs JSON con IDs de correlación.
+- OpenAPI/Swagger, healthcheck y logs JSON en el [formato común](../operational/README.md#registros-latido-y-métricas), con una línea por petición. Los IDs de correlación se envían a Operational, Mail y Baileys.
 
 Límites importantes: este servicio no autentica requests mediante `Authorization: ApiKey`; solo administra esas claves. Tampoco contiene los datos operacionales schema-per-tenant: estos viven en el servicio operacional.
 
@@ -78,16 +99,17 @@ El Compose levanta `app`, `postgres` y `redis`. No incluye credenciales funciona
 | --- | --- |
 | `DJANGO_SECRET_KEY` | Secreto de Django; obligatorio y no trivial en producción |
 | `DJANGO_DEBUG` | Activa debug local |
-| `DATABASE_URL` | Base de datos; SQLite es solo el fallback local sin Docker |
-| `REDIS_URL` | Cache y broker/result backend de Celery |
+| `DATABASE_URL` | Base de datos; SQLite es solo el fallback local sin Docker. En Compose usa un [rol propio](../../deploy/README.md#roles-de-postgresql), limitado a `auth_` |
+| `REDIS_URL` | Caché, marcas de revocación y configuración de Celery (sin tareas). En Compose usa un [usuario propio](../../deploy/README.md#usuarios-de-redis) |
 | `CORS_ALLOWED_ORIGINS` | Orígenes frontend permitidos |
 | `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH` | Par RS256 de Simple JWT |
 | `SIGNING_KEY_ENCRYPTION_KEY` | Protege claves privadas administradas en base de datos |
 | `OPERATIONAL_SERVICE_URL` | Base URL del servicio operacional |
-| `OPERATIONAL_INTERNAL_TOKEN` | Credencial para sus endpoints internos |
+| `OPERATIONAL_INTERNAL_TOKEN` | [Credencial de Auth](../../deploy/README.md#credenciales-entre-servicios) para los endpoints internos de Operational |
+| `BAILEYS_INTERNAL_TOKEN` | Credencial de Auth para la sesión de WhatsApp en Baileys |
 | `APP_PUBLIC_URL` | Base URL usada en enlaces de invitación |
 | `EMAIL_*` / `DEFAULT_FROM_EMAIL` | SMTP y remitente |
-| `TRUSTED_PROXY_COUNT` | Proxies de confianza delante del servicio (default `0`: se ignora `X-Forwarded-For`); fija la IP usada en throttling, bloqueo de login, sesiones y auditoría |
+| `TRUSTED_PROXY_COUNT` | Proxies de confianza delante del servicio (default `0`: se ignora `X-Forwarded-For`); fija la IP usada en throttling, bloqueo de login, sesiones y auditoría. [Cuándo cambiarlo](../../deploy/README.md#gateway) |
 | `PASSWORD_RESET_MAX_ATTEMPTS` | Intentos fallidos antes de invalidar un código de recuperación (default `5`) |
 | `JWT_LEGACY_ISSUERS` / `JWT_LEGACY_AUDIENCES` | Valores previos al renombrado aceptados (nunca emitidos); vaciar para cerrar la ventana de transición |
 | `SIGNING_KEY_ENCRYPTION_LEGACY_SALTS` | Salts anteriores para descifrar claves de firma; se re-cifran con el salt vigente al usarse |

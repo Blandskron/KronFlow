@@ -4,6 +4,8 @@
 
 See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READINESS.md) for current Community v2.0 (`tenant_schema_v22`) boundaries, invariants and verification.
 
+**Current state:** [topology](#service-topology--monorepo-boundaries) · [contracts](#integration-contracts--service-boundaries). **Planned, in Spanish:** [target architecture](#arquitectura-objetivo) · [evolution roadmap](#roadmap-de-evolución) · [KronIAM migration](#roadmap-de-migración-a-kroniam).
+
 ## Service topology & monorepo boundaries
 
 | Boundary | Directory & docs | Responsibilities |
@@ -16,7 +18,9 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | Agent | [backend/agent](backend/agent/README.md) | FastAPI: channel-agnostic conversational runtime, business context extraction/RAG, simulation and optional Groq LLM calls |
 | Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis and delivery through Resend |
 | WhatsApp lab | [backend/baileys](backend/baileys/README.md) | Node/TypeScript: optional private QR pairing per tenant, consent-gated text ingestion with durable turn handoff, and idempotent human replies for the outbox worker |
-| Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`), credential init and smoke verification |
+| Identity provider (in transition) | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack on its own network and volume. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
+| Gateway (in parallel) | [deploy/gateway](deploy/README.md#gateway) | Unprivileged NGINX: TLS, one host per surface and a closed list of routes. It runs beside the published ports and no service depends on it yet |
+| Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `gateway`), credential init and smoke verification |
 
 ```mermaid
 flowchart LR
@@ -44,7 +48,7 @@ Services never share internal ORM models, SQL queries or domain repositories; ev
 2. **Three strict authentication boundaries:**
    - **Dashboard Angular (`frontend/app`) → `auth` / `operational` / `agent`:** `Authorization: Bearer <JWT RS256>` issued by IAM with `tenant_id`, `roles`, `permissions` and `subscription` claims. Refresh tokens are rejected for API resource access.
    - **Channel adapters (`baileys` / external WhatsApp) → `operational` ingest:** Rotatable `X-Tenant-Code` + `X-Ingest-Key` (never end-user JWTs).
-   - **Service-to-service internal routes (`/internal/*`):** Shared `X-Internal-Token` (`auth` → `operational` runtime provisioning; `agent` → `operational` context persistence); never exposed to public clients.
+   - **Service-to-service internal routes (`/internal/*`):** One `X-Internal-Token` per pair of services (`auth` → `operational` runtime provisioning; `agent` → `operational` context persistence); never exposed to public clients.
 3. **Standard response & error semantics:** Responses follow standard JSON envelopes (`success`, `data`, optional `meta`/`links` and stable pagination), `snake_case` backend payloads, ISO 8601 UTC timestamps and domain-prefixed error codes (`AUTH_*`, `OPERATIONAL_*`, `AI_*`, `TENANT_*`, `WHATSAPP_*`, `PLATFORM_*`).
 4. **AI metadata & versioned events:** Conversational AI responses expose model confidence, retrieval `sources`, prepared typed `actions` and `requires_human` handoff state for HITL approval (`at-most-once` execution). Domain events and webhook envelopes carry `event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `tenant_id` and `correlation_id`.
 5. **Backward-compatible cryptographic defaults:** Existing JWT issuer (`JWT_ISSUER=kronflow-auth`), audience (`JWT_AUDIENCE=kronflow`), encryption salt (`SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`), `/run/kronflow` container secret mounts and browser storage keys remain preserved to protect existing deployments and session continuity. Values from before the *Flowkron* → *KronFlow* rename (issuer `flowkron-auth-service`, audience `flowkron`, the `flowkron:jwt_revoked:` Redis prefix, `X-Flowkron-*` headers and `flowkron.*` storage keys) are accepted during a bounded transition window but never emitted; `backend/auth/apps/shared/legacy.py` records the removal plan.
@@ -53,48 +57,1347 @@ IAM issues signing keys at bootstrap and shares the public key with validation s
 
 See [AGENTS.md](AGENTS.md) for invariants/skills and [deploy/README.md](deploy/README.md) for local and smoke deployment notes.
 
+## Arquitectura objetivo
+
+Análisis del 22 de diciembre de 2026 sobre el código de `develop`. Describe a dónde va KronFlow y por qué. **Nada de esta sección está implementado salvo donde se dice.** El orden de trabajo está en el [roadmap de evolución](#roadmap-de-evolución) y el detalle de identidad en el [roadmap de KronIAM](#roadmap-de-migración-a-kroniam).
+
+**Conclusión.** KronFlow ya está dividido en los servicios adecuados. Lo que falta no es dividir más, sino una entrada única, redes y credenciales separadas, sesiones fuera del navegador y límites internos claros en Operational. Solo se añaden dos piezas: un gateway NGINX y el BFF como proceso propio.
+
+### Situación actual (AS-IS)
+
+La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus llamadas. Medidas del código:
+
+| Servicio | Tamaño y superficie | Estado propio | Quién lo llama |
+| --- | --- | --- | --- |
+| Auth | 7.600 líneas, 91 operaciones, 20 modelos | Schema `auth_`, claves JWT, avatares, Redis 0 | CRM, landing |
+| Operational | 33.200 líneas, 240 operaciones: 171 de panel, 32 internas, 25 de ingesta, 9 públicas y 3 de salud. 80 tablas por tenant y 16 comunes | Schemas `operational` y `tenant_*`, adjuntos, Redis 2 | CRM, Auth, Agent, Baileys, webhooks, webchat, MCP, formularios |
+| Worker | Mismo código que Operational. Un proceso que recorre los tenants cada 2 s | Ninguno: usa la cola en PostgreSQL | Nadie: consulta la base |
+| Agent | 29 operaciones y 3 de salud | Ninguno en producción: delega en Operational | CRM, Baileys, Operational (webchat) |
+| Mail | 5 operaciones | Redis 1: idempotencia y webhooks vistos | Auth, worker, Resend |
+| Baileys | 7 operaciones, una réplica | Credenciales de WhatsApp en volumen | Auth, worker |
+| KronIAM 1.0.0 | Imagen oficial | Volumen propio con SQLite | Nadie todavía |
+
+**Acceso.** Angular guarda access y refresh token en `localStorage` y llama a tres orígenes distintos (`:8000`, `:8001`, `:8002`) con `Authorization` y `X-Tenant-ID`. Auth firma el JWT con tenant, roles, permisos y plan. Operational y Agent validan firma y revocación en Redis, cada uno con [su copia](backend/agent/app/core/security.py) del mismo código. El BFF existe como [piloto](backend/operational/app/identity_bff.py), fuera de Compose.
+
+**Lo que ya está bien y se conserva.** Aislamiento por schema con `schema_translate_map`, [outbox](backend/operational/app/services/action_outbox_service.py) transaccional con arrendamiento y estado `unknown` que nunca se reenvía a ciegas, turnos de WhatsApp durables, firmas de webhook, consentimiento comprobado antes de enviar, contenedores sin root y validación por contrato en CI.
+
+| ID | Hallazgo | Evidencia | Efecto | Tarea |
+| --- | --- | --- | --- | --- |
+| H1 | No hay entrada única. PostgreSQL, Redis y tres API publican puerto, aunque solo en loopback por defecto | [backend.yml](deploy/compose/backend.yml), [infrastructure.yml](deploy/compose/infrastructure.yml) | Sin sitio común para TLS, límites ni bloqueo de `/internal`, que comparte puerto con la API pública | A-05, A-07 |
+| H2 | Una sola red para todos menos KronIAM | `kronflow-network` | Un compromiso de Mail o Baileys alcanza la base y Redis | A-07 |
+| H3 | Auth y Operational entraban a PostgreSQL con el mismo usuario, que era el superusuario creado por la imagen. **Resuelto** | [database_roles.sql](deploy/bootstrap/database_roles.sql) | La propiedad de los datos era una convención, no un permiso | A-03 |
+| H4 | Redis no tenía contraseña y todos los servicios compartían acceso. **Resuelto** | [initialize.py](deploy/bootstrap/initialize.py) | Cualquier servicio podía borrar marcas de revocación o sesiones | A-04 |
+| H5 | Un `X-Internal-Token` era común para Auth, Operational y Agent, y cuatro servicios conocían el de Baileys. **Resuelto**. Baileys sigue eligiendo el tenant en una cabecera, ahora con una credencial solo suya | [initialize.py](deploy/bootstrap/initialize.py), [tenant_resolver.py](backend/operational/app/core/tenant_resolver.py) | No se sabía quién llamaba ni se podía limitar a cada uno | F7-02 |
+| H6 | Operational contaba la ingesta por IP de conexión y en memoria. **Resuelto**: la cuota se comparte en Redis y la IP del cliente llega por el gateway, cuando A-07 lo active | [admission.py](backend/operational/app/core/admission.py) | Tras un proxy, todos los clientes parecían uno | A-06 |
+| H7 | Tokens en `localStorage` y CSP con `connect-src https:` | [token-storage.ts](frontend/app/src/app/core/utils/token-storage.ts), [nginx.conf](frontend/app/nginx.conf) | Un XSS podría robar la sesión y enviarla fuera | F3-03, A-13 |
+| H8 | Auth mezcla identidad, administración comercial, contacto, privacidad y control de WhatsApp | [Inventario](#inventario-y-destino) | No se puede retirar de una vez | F5 |
+| H9 | Operational reúne CRM, canales, campañas, comercio, voz, flujos, IA y privacidad. 24 de los 52 módulos de servicio dependen del de aprovisionamiento de tenants, y 35 lanzan `HTTPException`. No hay ciclos entre ellos | `app/services` | El dominio conoce el protocolo HTTP. La falta de ciclos permite ordenar sin separar | A-09 |
+| H10 | Baileys llama a Agent, guarda la respuesta en Operational y decide textos de consentimiento | [ingest.ts](backend/baileys/src/ingest.ts), [turn-pipeline.ts](backend/baileys/src/turn-pipeline.ts) | Lógica de negocio en el adaptador, y otra copia si llega otro canal | A-12 |
+| H11 | El webchat espera a Agent 8 s en la misma petición. Agent espera al modelo hasta 60 s | [webchat_service.py](backend/operational/app/services/webchat_service.py), [config.py](backend/agent/app/core/config.py) | Respuesta de reserva para el visitante mientras el modelo sigue trabajando y consumiendo | A-11 |
+| H12 | Mail registra rebotes y quejas, pero no los comunica | [webhooks.py](backend/mail/app/webhooks.py), MAIL-20 | Se puede seguir escribiendo a direcciones que fallan. Tampoco hay ruta publicada para el webhook | A-10 |
+| H13 | Baileys generaba un `X-Request-ID` nuevo por salto. El webchat y el worker no enviaban ninguno. No había métricas y el worker no tenía sonda. **Resuelto** | [json_logs.py](backend/operational/app/core/json_logs.py), [metrics_service.py](backend/operational/app/services/metrics_service.py) | Un mensaje no se podía seguir de punta a punta y un worker parado no se notaba | A-02 |
+| H14 | Cada integración saliente tenía su propio cliente HTTP y sus comprobaciones. **Resuelto** | [outbound.py](backend/operational/app/core/outbound.py) | Políticas de destino, tiempo y tamaño desiguales | A-01 |
+| H15 | Celery está configurado en Auth sin ninguna tarea | [celery.py](backend/auth/config/celery.py) | Dependencia sin uso. Se va con Auth | F9-04 |
+
+### Qué merece ser un servicio
+
+Se separa un proceso solo si cumple alguna de estas condiciones: otra frontera de confianza, estado o ciclo de vida incompatible, tecnología distinta, o una carga que perjudica a las demás. Tener muchas líneas no es motivo.
+
+| Componente | Decisión | Motivo | Cuándo |
+| --- | --- | --- | --- |
+| **NGINX** | Servicio nuevo, con imagen oficial y configuración versionada | Resuelve H1. Los NGINX de las dos apps siguen sirviendo sus archivos | Etapa 2 |
+| **BFF** | Proceso e imagen propios | Guarda tokens y secretos de cliente y no debe tener acceso a la base. Hoy solo importa [dos piezas](backend/operational/app/services/bff_oidc.py) de Operational, así que extraerlo es barato | Etapa 3 |
+| **KronIAM** | Independiente, imagen oficial | Producto externo con contrato publicado | Arranca ya. Autoridad en la etapa 7 |
+| **Operations** (`backend/operational`) | Un servicio y un worker con la misma imagen. **Sin dividir** | Contacto, consentimiento, conversación, campaña y outbox comparten transacciones. Separarlos exigiría consistencia distribuida sin un beneficio medido | Límites internos en la etapa 4 |
+| **Agent** | Se mantiene independiente y sin estado | Llamadas lentas al modelo, datos que salen a un tercero y escalado propio | Ya lo es |
+| **Baileys** | Se mantiene independiente. Se reduce a adaptador | Node, conexión permanente, credenciales en disco y una sola réplica | Etapa 8 |
+| **Email** (`backend/mail`) | Se mantiene independiente | Única pieza con la clave de Resend y receptor de sus webhooks. **No necesita cola propia**: los reintentos ya son del outbox | Eventos en la etapa 8 |
+| **Frontend** | CRM y landing separados, como hoy | El CRM habla solo con el BFF. La landing no tiene sesión y no lo necesita | Etapa 5 |
+| Voz, campañas, integraciones, analítica | Dentro de Operations | Ninguna cumple las condiciones con lo medido hoy | Revisar con los datos de A-14 |
+
+**Cuándo reconsiderar.** Voz, si sus conexiones largas degradan la API. Campañas, si su cola retrasa las respuestas de personas aun con dos workers. Analítica, si sus consultas compiten con la operación. En los tres casos se mide primero.
+
+### Decisiones
+
+Complementan las [D1 a D10](#decisiones-de-arquitectura) de identidad. Las marcadas con † necesitan al propietario.
+
+| ID | Decisión | Alternativa descartada |
+| --- | --- | --- |
+| AD1 | Monolito modular en Operations más servicios satélite | Un servicio por dominio: multiplica fallos parciales y despliegues sin necesidad demostrada |
+| AD2 † | **KronIAM aporta identidad, sesión, factores y la condición de persona activa. Tenants, membresías, roles, permisos y planes siguen en Operations** | Delegarlos en KronIAM 1.0.0: su API es de solo lectura (B2), el token lleva una sola organización, los roles valen por aplicación y no conoce planes. Reconsiderar cuando publique API de escritura |
+| AD3 | El gateway no autentica ni autoriza personas. Encamina, termina TLS, limita y bloquea | Validar tokens en NGINX: duplicaría la regla y ocultaría fallos de la API |
+| AD4 | El BFF no contiene reglas de negocio ni lee la base. Compone respuestas solo si una medición muestra que varias llamadas perjudican a una pantalla | Un endpoint por pantalla desde el principio: acopla dos despliegues |
+| AD5 | Canales, webhooks, webchat, MCP y formularios van del gateway a Operations, **sin pasar por el BFF** | Una sola puerta para todo: una caída de sesiones pararía WhatsApp |
+| AD6 | La cola sigue en PostgreSQL | Kafka, RabbitMQ o NATS: se pierde la transacción única entre dato y efecto. Reconsiderar si dos servicios distintos deben consumir el mismo evento, o si dos workers no cumplen el retraso acordado |
+| AD7 | HTTP con contrato OpenAPI entre servicios | gRPC o malla de servicios: no hay volumen que lo justifique |
+| AD8 | Una credencial por par de servicios, en archivo y rotable | mTLS desde el inicio. Se adopta si los servicios dejan de compartir una red privada |
+| AD9 | Un clúster PostgreSQL para KronFlow, con un rol y un schema por propietario. KronIAM usa otro | Una base por servicio: Agent y Mail no guardan nada propio |
+| AD10 | Quien publica una respuesta CORS es el servicio. El gateway no añade cabeceras CORS | CORS en NGINX: los orígenes del webchat dependen de cada widget y están en la base |
+
+### Arquitectura objetivo (TO-BE)
+
+```mermaid
+flowchart TB
+  P[Persona] --> G
+  X["WhatsApp externo, Meta, Shopify, Mercado Pago, Twilio, webchat, MCP, formularios"] --> G
+  RS[Resend] -->|webhook firmado| G
+  subgraph borde[Red edge]
+    G["NGINX · 443"]
+    CRM[CRM Angular]
+    L[Landing]
+  end
+  G --> CRM
+  G --> L
+  G -->|/bff/| BFF[BFF]
+  G -->|host de identidad| K[KronIAM 1.0.0]
+  G -->|rutas públicas y de canal| O[Operations]
+  G -->|solo su webhook| M[Email]
+  BFF -->|código, renovación, revocación| K
+  BFF -->|token de Operations| O
+  BFF -->|token de Agent| A[Agents]
+  O -->|introspección| K
+  A -->|introspección| K
+  O <-->|turno, contexto| A
+  W[Worker de Operations] --> M
+  W --> B[Baileys]
+  B -->|eventos y recibos| O
+  M -->|rebotes y quejas| O
+  subgraph datos[Red data, sin salida]
+    PG[("PostgreSQL: Operations")]
+    R[("Redis: sesiones, límites, idempotencia")]
+  end
+  O --> PG
+  W --> PG
+  O --> R
+  BFF --> R
+  M --> R
+  K --> KP[("PostgreSQL de KronIAM, red propia")]
+```
+
+Auth no aparece porque desaparece en la [fase 9](#fase-9-cambio-de-autoridad-y-retirada-de-auth). Hasta entonces convive detrás del mismo gateway.
+
+#### Responsabilidades y límites
+
+| Servicio | Responde de | No hace | Contrato |
+| --- | --- | --- | --- |
+| NGINX | TLS, encaminado por host y ruta, límites por IP, tamaños, `/internal` cerrado, identificador de petición | Autenticar personas, CORS, reglas de negocio | Tabla de rutas de esta sección |
+| BFF | Sesión, OIDC, renovación, CSRF, proxy a dos API, composición medida | Decidir permisos, leer la base, atender canales | `/bff/*`. Conserva `ApiResponse` y los códigos de error de cada API |
+| KronIAM | Credenciales, factores, federación, sesión de identidad, tokens | Tenants, planes, permisos del CRM | [Contrato 1.0.0](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/contrato.md) |
+| Operations | Dominio, tenants, roles, planes, consentimiento, outbox, auditoría del producto, orquestación de turnos | Hablar con el modelo, con Resend o con el socket de WhatsApp | OpenAPI. `/api/v1`, `/api/v1/public`, `/api/v1/ingest`, `/internal` |
+| Agents | Generar respuestas, extraer texto, recuperar contexto, depurar datos personales antes del modelo, **proponer** acciones | Ejecutar acciones, guardar datos, elegir tenant | OpenAPI. `/api/v1/agent` y su ruta interna |
+| Baileys | Socket, QR, credenciales, normalizar mensajes, enviar y dar recibos | Decidir consentimiento, llamar a Agents, redactar textos | Rutas internas de [su README](backend/baileys/README.md) |
+| Email | Remitentes autorizados, idempotencia, límites, reintento corto, eventos del proveedor | Decidir destinatarios, guardar contenido, plantillas de campaña | [`/api/v1/emails/send`](backend/mail/README.md) |
+
+**Plantillas de correo.** Las de campaña son datos del tenant y siguen en Operations. Las de verificación y recuperación pasan a KronIAM (F6-04). Las de producto, como invitaciones, viven junto a la regla que las envía. Email las recibe ya resueltas: moverlas allí solo se justifica con un segundo emisor.
+
+#### Rutas del gateway
+
+| Host | Ruta | Destino | Protección propia del destino |
+| --- | --- | --- | --- |
+| CRM | `/` | CRM Angular | Ninguna: archivos |
+| CRM | `/bff/*` | BFF | Cookie, CSRF y origen |
+| CRM, en la transición | `/auth/*`, `/operational/*`, `/agent/*`, sin el prefijo al reenviar | API actuales | Bearer. Los tres servicios usan `/api/v1`, de ahí el prefijo |
+| API | `/api/v1/public/*`, `/api/v1/forms/{token}/submissions`, `/api/v1/integrations/leads`, `/api/v1/mcp` | Operations | Firma, credencial con alcance o token de formulario |
+| API | `/api/v1/ingest/whatsapp/*` | Operations | Clave de ingesta. Rechazar aquí `X-Baileys-Token` y `X-KronFlow-Tenant`, que son internas |
+| API | `/api/v1/voice/media-stream/*` | Operations | Credencial con alcance. WebSocket |
+| API | `/api/v1/webhooks/resend` | Email | Firma Svix |
+| Identidad | `/` | KronIAM | La suya. Host propio: su URL pública no admite ruta |
+| Landing | `/` y `/product/api/v1/contact/*` | Landing y contacto | CSRF y límites |
+| Todos | `/internal/*`, `/api/v1/agent/internal/*`, `/docs`, `/openapi.json` | 404 en el gateway | `X-Internal-Token` como segunda barrera |
+
+Lista cerrada: lo que no figura responde 404. Los hosts definitivos se fijan en F1-03. Las direcciones de webhook ya registradas en proveedores mantienen su ruta.
+
+#### Datos y redes
+
+| Dueño | Datos | Acceso |
+| --- | --- | --- |
+| Operations | `operational`, `product_admin`, `tenant_*`, adjuntos | Rol propio, sin superusuario, con permiso para crear schemas de tenant. El worker usa el mismo |
+| Auth, hasta F9-05 | `auth_`, avatares | Rol propio, sin acceso a lo anterior |
+| KronIAM | Base y claves propias | Solo KronIAM. Nadie más conoce su contraseña |
+| BFF | Sesiones cifradas en Redis | Usuario de Redis limitado a su prefijo |
+| Email | Idempotencia en Redis | Usuario limitado a su prefijo |
+| Baileys | Credenciales de WhatsApp | Volumen exclusivo y una réplica |
+| Agents | Nada | Sin acceso a PostgreSQL |
+
+| Red | Miembros | Salida a Internet |
+| --- | --- | --- |
+| `edge` | Gateway, CRM, landing, BFF, Operations, KronIAM y Email | Solo publica el gateway: 443, y 80 para redirigir |
+| `services` | BFF, Operations, worker, Agents, Baileys, Email, KronIAM por su dirección interna | No |
+| `data` | PostgreSQL, Redis y quienes los usan | No |
+| `identity-data` | KronIAM y su PostgreSQL | No |
+| `egress` | Operations, worker, Agents, Baileys, Email y KronIAM | Sí |
+
+En producción solo se publica el gateway. En desarrollo, un archivo opcional puede abrir puertos de diagnóstico en loopback. KronFlow debe seguir arrancando con un único comando.
+
+### Flujos principales
+
+#### Entrada y petición con tenant
+
+```mermaid
+sequenceDiagram
+  actor P as Persona
+  participant G as NGINX
+  participant F as BFF
+  participant K as KronIAM
+  participant O as Operations
+  P->>G: GET /bff/login
+  G->>F: petición con identificador
+  F-->>P: redirección con PKCE, state y nonce
+  P->>K: credenciales y segundo factor
+  K-->>P: código
+  P->>F: /bff/callback
+  F->>K: canje del código
+  F->>O: contexto de (iss, sub), ruta interna
+  O-->>F: actor y tenants activos
+  F-->>P: cookie opaca HttpOnly y token CSRF
+  P->>F: GET /bff/api/operational/... con X-Tenant-ID
+  F->>F: sesión, origen, CSRF y renovación única
+  F->>O: token de Operations y X-Tenant-ID
+  O->>K: introspección
+  O->>O: vínculo, membresía, plan, permiso y schema
+  O-->>P: ApiResponse
+```
+
+El tenant viaja como selección. Operations lo contrasta con la membresía en cada petición, y ni el gateway ni el BFF pueden concederlo. Para el recorrido hacia Agents, el BFF usa otro token y Agents pide el contexto a Operations.
+
+#### Mensaje de WhatsApp
+
+```mermaid
+sequenceDiagram
+  participant B as Baileys
+  participant O as Operations
+  participant W as Worker
+  participant A as Agents
+  B->>O: mensaje normalizado, identidad del proveedor
+  O->>O: deduplica, comprueba consentimiento y guarda el turno
+  O-->>B: 202 aceptado
+  W->>O: toma el turno con arrendamiento
+  W->>A: genera respuesta, credencial del par y tenant
+  A->>O: contexto y reglas
+  A-->>W: texto, fuentes y propuesta
+  W->>O: guarda respuesta preparada
+  W->>O: comprueba baja y toma humana
+  W->>B: envío con clave de idempotencia
+  B-->>O: recibos enviado, entregado, leído o fallido
+```
+
+Es el objetivo de A-12. Hoy quien toma el turno y llama a Agents es Baileys, con las mismas garantías durables. El webchat pasa a usar el mismo recorrido en A-11.
+
+#### Correo y rebote
+
+```mermaid
+sequenceDiagram
+  participant O as Operations
+  participant W as Worker
+  participant M as Email
+  participant R as Resend
+  O->>O: dato y trabajo en la misma transacción
+  W->>O: reclama y revalida consentimiento
+  W->>M: envío con clave de idempotencia
+  M->>R: HTTPS
+  R-->>M: aceptado
+  M-->>W: message_id
+  W->>O: completado
+  R->>M: rebote o queja, firmado
+  M->>O: evento interno por message_id
+  O->>O: localiza el tenant y registra la supresión
+```
+
+### Comunicación y contexto
+
+| Origen → destino | Modo | Autenticación | Tiempo máximo hoy | Si falla |
+| --- | --- | --- | --- | --- |
+| BFF → Operations y Agents | Síncrono | Token de la audiencia | 120 s | 503 sin cerrar la sesión |
+| Operations y Agents → KronIAM | Síncrono | Cliente de introspección | Fijar en F3-02 | 503 a personas. Los canales siguen |
+| Agents → Operations | Síncrono | Credencial del par y tenant en la ruta | 15 s | No responde sin contexto |
+| Operations → Agents (webchat) | Síncrono, pasa a durable en A-11 | Credencial del par | 8 s | Respuesta de reserva |
+| Baileys → Operations | Síncrono sobre cola durable | Credencial del par | 5 a 70 s | Reintento acotado. `BAJA` siempre se reintenta |
+| Worker → Email, Baileys y webhooks | Asíncrono por outbox | Credencial del par o firma HMAC | 15 s | Reintento o `unknown` |
+| Email → Operations (eventos) | Asíncrono, nuevo en A-10 | Credencial del par | Por definir | Resend reintenta ante una respuesta de error |
+
+Reglas comunes:
+
+- **Tenant.** Lo decide la membresía para personas, la clave de ingesta o la firma para canales, y el identificador de la ruta para servicios. El receptor comprueba siempre `TenantRuntime` activo. Nunca viaja `schema_name`.
+- **Persona.** No se propaga en cabeceras de confianza. Quien necesita saber quién es valida su propio token.
+- **Permisos.** Se comprueban en el servicio dueño del dato. El BFF y Angular solo ocultan opciones.
+- **Tiempos.** Cada salto espera menos que quien lo llama. H11 incumple esta regla.
+- **Contratos.** Se añade sin romper. Un cambio incompatible convive con el anterior y requiere aprobación.
+
+#### Eventos, colas e idempotencia
+
+| Efecto | Mecanismo | Clave | Garantía |
+| --- | --- | --- | --- |
+| Campañas, correo, respuestas humanas, webhooks y avisos | `action_outbox_jobs`, `SKIP LOCKED`, arrendamiento de 120 s, 5 intentos | `idempotency_key` y huella del contenido | Un envío iniciado sin respuesta queda `unknown` y no se repite a ciegas |
+| Turnos de WhatsApp | Cola de turnos en el schema del tenant | Identidad del mensaje del proveedor | Reanuda solo etapas seguras |
+| Propuestas de IA | Aprobación humana | Una ejecución por propuesta | Como máximo una vez |
+| Webhooks entrantes | Firma por ruta y registro del evento | `(provider, external_event_id)` | Repetirlos no duplica |
+| Webhooks salientes | Outbox y HMAC | `event_id` | Al menos una vez: el receptor deduplica |
+| Ciclo de vida del tenant | `tenant_lifecycle_jobs` | Generación del trabajo | Reanudable, en piloto hasta F5-03 |
+| Eventos de dominio | Tabla por tenant con cursor y repetición | `event_id` | Orden por tenant |
+
+Un trabajo agotado o `unknown` debe verse en métricas y resolverse con una acción registrada, no solo en la base.
+
+### Operación
+
+**Salud.** `live` dice que el proceso responde y no consulta a nadie. `ready` comprueba solo lo imprescindible para atender. KronIAM no forma parte del `ready` de Operations: su caída no debe sacar los canales de servicio. El worker publica un latido con la hora del último ciclo.
+
+**Registros.** JSON por salida estándar con `service`, `request_id`, `correlation_id` y, si procede, identificador de tenant. Sin tokens, correos, teléfonos ni contenido, como ya exigen los filtros actuales. El gateway no registra la consulta de `/bff/callback`, que lleva códigos.
+
+**Métricas mínimas.** Latencia y errores por ruta, espera de introspección, trabajos pendientes y antigüedad del más viejo por tipo, trabajos `unknown`, renovaciones y sesiones, estado de los sockets de WhatsApp, consumo del modelo y 429 por límite. Sin identificar personas. El extremo de métricas no se publica.
+
+| Caída | Personas | Canales y worker |
+| --- | --- | --- |
+| KronIAM | 503 sin datos. Sesión conservada | Siguen |
+| BFF o sus sesiones en Redis | Sin acceso, o entrar de nuevo | Siguen |
+| Redis completo | 503 | Siguen, con límites en memoria. Email responde 503 y el outbox reintenta |
+| Agents o el modelo | CRM disponible sin simulador | El turno espera. Webchat avisa |
+| Email o Baileys | CRM disponible | El trabajo espera en el outbox |
+| Worker | CRM disponible | Los efectos se acumulan sin perderse. Alerta por antigüedad |
+| PostgreSQL | 503 | Los proveedores reintentan sus webhooks |
+
+**Escalado.** BFF, Agents, Operations y worker admiten varias réplicas por diseño. Hay que probarlo en A-14. Baileys y KronIAM son de una sola réplica (B9).
+
+### Estrategia de migración
+
+1. **Añadir, mover, retirar.** La pieza nueva arranca al lado, recibe tráfico después y la antigua se quita al final, en cambios distintos.
+2. **Un interruptor por cambio**, desactivado por defecto hasta que pase su validación. Una sola autoridad y un solo escritor en todo momento.
+3. **Rutas y datos compatibles.** Los contratos públicos, `v3–v22`, los volúmenes y las claves de `localStorage` se conservan durante la convivencia.
+4. **Volver atrás sin perder datos.** El gateway se revierte cambiando la dirección pública. Las credenciales admiten la anterior y la nueva durante la rotación. La identidad usa la [regla R](#contrato-objetivo-y-coexistencia).
+5. **Primero medir.** Sin una línea base de latencia y errores no se puede decir si una etapa empeoró algo.
+
+## Roadmap de evolución
+
+Integra las tareas de identidad (`F`), que conservan identificador, alcance y evidencia en el [roadmap de KronIAM](#roadmap-de-migración-a-kroniam), con las de arquitectura (`A`), definidas aquí. **Manda el orden de las etapas.** Dentro de una etapa mandan las dependencias de cada tarea.
+
+```mermaid
+flowchart LR
+  E1[1 Cimientos] --> E2[2 Entrada única]
+  E2 --> E3[3 Identidad y BFF]
+  E1 --> E4[4 Operations]
+  E3 --> E4
+  E3 --> E5[5 Frontend]
+  E4 --> E5
+  E5 --> E6[6 Validación]
+  E6 --> E7[7 Corte y retirada]
+  E4 --> E8[8 Mejoras posteriores]
+```
+
+**Qué cambia en las prioridades y por qué**
+
+- **F7-02 pasa de la fase 7 a la etapa 1.** Esperaba a F5-03, pero separar credenciales no necesita mover el ciclo de vida, y todo lo posterior se apoya en saber qué servicio llama. El par de Auth se mantiene hasta F9-03.
+- **El gateway va antes que KronIAM en producción.** F2-02 necesita un proxy con TLS y es mejor construirlo una vez para todos.
+- **El BFF se extrae antes de completarlo** (A-08 antes de F3-03), para no llevar secretos de cliente a la imagen de Operations.
+- **F5-03, F5-04, F7-01 y A-09** pueden avanzar sin esperar decisiones sobre identidad.
+- **A-09 a A-12 pasan al final.** Mejoran canales y código, pero Auth se puede retirar sin ellas. F6-04 pasa a la etapa 4.
+
+#### Sin usuarios reales
+
+El 22 de diciembre de 2026 el propietario confirmó que ninguna instalación suya tiene usuarios reales. Cambia lo siguiente:
+
+- **F4-01, F4-02 y F9-01 no son necesarias.** No hay personas que importar, activar ni pasar por un piloto. Se conservan aquí por si aparecen.
+- **F9-02 es un corte único**, sin lotes ni 14 días de espera: se invalidan todas las sesiones y claves de Auth a la vez.
+- **F7-01 no espera 30 días** de observación.
+- **F1-03 sigue pendiente.** El dominio definitivo se elige antes de la primera persona real.
+
+**Condición.** Si alguna instalación recibe usuarios reales antes de F9-02, estas tareas vuelven. KronFlow es público: quien tenga una instalación propia con usuarios no podrá conservar sus accesos al actualizar a la versión sin Auth, y las notas de esa versión deben decirlo.
+
+### Etapas
+
+**Definición de terminado, común a todas.** Un cambio por tarea y revisable. Suites, lint, build, OpenAPI y ambos Compose en verde según [AGENTS.md](AGENTS.md#5-validación-proporcional-paridad-con-ci). Smoke estándar y demo desde cero con un solo comando. Reversión ensayada. Sin secretos ni datos personales en Git o registros. Evidencia y límites anotados aquí, y README del servicio al día. A esto se suma lo propio de cada etapa.
+
+Complejidad: **B** baja, **M** media, **A** alta.
+
+#### Etapa 1. Cimientos seguros
+
+- **Objetivo y alcance:** Reducir lo que un fallo puede alcanzar y poder medir, sin cambiar el comportamiento del producto.
+- **Tareas:** F1-01 (hecha), F2-01 (hecha), F4-04 (hecha), A-01 (hecha), A-02 (hecha), A-03 (hecha), A-04 (hecha), F7-02 (hecha), F1-02 (hecha), F2-03 (hecha) · F1-03 B
+- **Orden:** Solo queda F1-03.
+- **Prioridad:** P0
+- **Riesgos:** Perder el acceso a la base al cambiar de rol, o cortar un servicio al rotar. Se ensaya sobre una copia y con doble credencial.
+- **Validación funcional:** El CRM, WhatsApp simulado, campañas y correo dan el mismo resultado que antes.
+- **Validación técnica:** Actualización desde la versión publicada con volúmenes existentes. Línea base de latencia y errores guardada.
+- **Validación de seguridad:** Matriz de cada servicio contra cada base, prefijo de Redis y ruta interna: solo pasa lo previsto.
+- **Puerta de salida y terminado:** Ningún servicio usa el superusuario de PostgreSQL, Redis exige credencial, cada par tiene la suya y un mensaje se sigue de punta a punta por su identificador.
+
+#### Etapa 2. Entrada única
+
+- **Objetivo y alcance:** Un solo punto público con TLS, límites y rutas internas cerradas. KronIAM en perfil de producción detrás de él.
+- **Tareas:** A-05 (hecha), A-06 (hecha) · A-07 A · F2-02 A · F2-04 M
+- **Orden:** A-07. F2-02 tras F1-03. F2-04 al final.
+- **Dependencias:** Etapa 1. F1-03 solo para F2-02 y F2-04.
+- **Prioridad:** P0
+- **Riesgos:** Contar a todos los clientes como uno (H6), romper webhooks registrados o cortar cargas grandes y WebSocket.
+- **Validación funcional:** Webchat, formularios, webhooks firmados, voz, subida de adjuntos y recorrido completo del CRM por el gateway.
+- **Validación técnica:** Comparación con la línea base. Recarga de configuración sin cortar conexiones.
+- **Validación de seguridad:** Barrido de puertos y rutas desde fuera, cabeceras de IP falsificadas y `/internal` inalcanzable.
+- **Puerta de salida y terminado:** Solo el gateway publica puerto en el perfil de producción y volver a la entrada anterior está ensayado.
+
+#### Etapa 3. Identidad y BFF
+
+- **Objetivo y alcance:** Acceso completo con KronIAM a través del BFF, con datos sintéticos y desactivado por defecto.
+- **Tareas:** A-08 M · F3-01 M · F3-02 A · F3-03 A · F3-04 A · F3-05 A
+- **Orden:** A-08 y F3-01, F3-02, F3-03, F3-04 y F3-05.
+- **Dependencias:** Etapa 2 y F1-03.
+- **Prioridad:** P0
+- **Riesgos:** Mezclar autoridades, perder MFA en acciones críticas o cerrar sesiones por una renovación repetida.
+- **Validación funcional:** Entrada, varias pestañas, cambio de tenant, expiración y salida.
+- **Validación técnica:** Dos procesos del BFF y caída de Redis o KronIAM.
+- **Validación de seguridad:** Confusión de emisor, audiencia cruzada, CSRF, fijación y repetición del código. Ningún token en el navegador.
+- **Puerta de salida y terminado:** Retirada de acceso en 60 segundos o menos en todos los casos medidos y MFA exigido en la API.
+
+#### Etapa 4. Operations dueño del dominio
+
+- **Objetivo y alcance:** Que ningún proceso comercial necesite Django.
+- **Tareas:** F4-03 M · F5-01 A · F5-02 M · F5-03 A · F5-04 A · F5-05 A · F6-04 M · F7-01 B
+- **Orden:** F5-03, F5-04 y F7-01 pueden empezar ya. El resto, tras F3-03 y F3-05. F6-04 tras F5-02.
+- **Dependencias:** F4-04, hecha. Etapa 3 para F4-03, F5-01, F5-02 y F5-05.
+- **Prioridad:** P0. F6-04 y F7-01 son P1
+- **Riesgos:** Dos escritores, efectos duplicados al cambiar de coordinador o una reorganización demasiado grande.
+- **Validación funcional:** Alta, invitación, planes, suspensión, purga, contacto y derechos de la persona, iguales que con Auth.
+- **Validación técnica:** Matriz `v3–v22` y comparación en sombra sin diferencias.
+- **Validación de seguridad:** Aislamiento A/B, último propietario y administrador de plataforma con MFA.
+- **Puerta de salida y terminado:** Ningún efecto de producto pasa por Django.
+
+#### Etapa 5. Frontend desacoplado
+
+- **Objetivo y alcance:** Que el CRM conozca una sola interfaz y no guarde tokens.
+- **Tareas:** F6-01 A · F6-02 A · F6-03 B · A-13 M
+- **Orden:** F6-01, F6-02, A-13. F6-03 tras F5-04.
+- **Dependencias:** Etapas 3 y 4, y A-07.
+- **Prioridad:** P1
+- **Riesgos:** Pantallas sin equivalente al dejar Auth. Se inventarían antes las 91 operaciones.
+- **Validación funcional:** Recorrido completo por rol y todos los estados de `kronflow-state-view`.
+- **Validación técnica:** Lint, unitarias, build y número de llamadas por pantalla frente a la línea base.
+- **Validación de seguridad:** CSP limitada al propio origen y almacenamiento del navegador sin tokens.
+- **Puerta de salida y terminado:** Con sesión de KronIAM, cero llamadas fuera de `/bff/` y axe sin infracciones en claro y oscuro.
+
+#### Etapa 6. Validación conjunta
+
+- **Objetivo y alcance:** Probar todo junto, con datos sintéticos, y ensayar el corte.
+- **Tareas:** A-14 A · F8-01 A · F8-02 A · F8-03 M · F8-04 M
+- **Orden:** A-14. F8-01, F8-02 y F8-03. F8-04 al final.
+- **Dependencias:** Etapas 1 a 5.
+- **Prioridad:** P0
+- **Riesgos:** Dar por probado con datos sintéticos lo que solo falle con uso real.
+- **Validación funcional:** Regresión completa por rol y por canal.
+- **Validación técnica:** Carga, caídas, dos réplicas y restauración cronometrada.
+- **Validación de seguridad:** Modelo de amenazas del conjunto y, si es posible, revisión externa.
+- **Puerta de salida y terminado:** Ensayo general sin diferencias y aprobación escrita del propietario.
+
+#### Etapa 7. Corte y retirada
+
+- **Objetivo y alcance:** Cambiar de autoridad de una vez y retirar Auth.
+- **Tareas:** F9-02 M · F9-03 M · F9-04 A · F9-05 M
+- **Orden:** El de su numeración. Cada una necesita aprobación propia.
+- **Dependencias:** Etapa 6.
+- **Prioridad:** P0. F9-03 es P1, y F9-04 y F9-05, P2
+- **Riesgos:** La destrucción final es irreversible. Si antes del corte aparecen usuarios reales, vuelven las tareas de migración.
+- **Validación funcional:** Recorrido completo por rol, entrando solo con KronIAM.
+- **Validación técnica:** Instalación limpia y actualización sin Auth.
+- **Validación de seguridad:** Ningún JWT de Auth anterior al corte da acceso.
+- **Puerta de salida y terminado:** KronIAM es la única autoridad, no queda ninguna ruta de transición en el gateway y los datos de Auth se destruyen con acta.
+
+#### Etapa 8. Mejoras que no condicionan la retirada
+
+- **Objetivo y alcance:** Que cada canal sea un adaptador, que ninguna respuesta dependa de una espera larga y que Operations tenga límites internos comprobables.
+- **Tareas:** A-09 A · A-10 M · A-11 M · A-12 A
+- **Orden:** A-09 puede empezar cuando convenga. A-10 y A-11 en paralelo, A-12 después.
+- **Dependencias:** A-07, F5-03 y F7-02. Ninguna tarea de las etapas anteriores espera a esta.
+- **Prioridad:** P1
+- **Riesgos:** Respuestas duplicadas durante el cambio de quien toma los turnos. Solo uno los toma en cada momento.
+- **Validación funcional:** WhatsApp y webchat con toma humana, baja durante la generación y reinicio a mitad.
+- **Validación técnica:** Caída de Agents, Email y Baileys con recuperación sin intervención.
+- **Validación de seguridad:** Firmas inválidas, repetición de eventos y supresión aplicada en el tenant correcto.
+- **Puerta de salida y terminado:** Cero duplicados en los ensayos de interrupción, supresión automática tras un rebote permanente y CI que rechaza una dependencia no permitida entre módulos.
+
+**Fuera de las etapas:** F7-03 (P2, bloqueada por KronIAM), que no condiciona nada, y F4-01, F4-02 y F9-01, que [no hacen falta sin usuarios reales](#sin-usuarios-reales).
+
+### Tareas de arquitectura
+
+##### A-01 · Salida HTTP única
+
+- **Prioridad y estado:** P0 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Un solo cliente, [outbound.py](backend/operational/app/core/outbound.py), para las llamadas de Operational a direcciones externas, con la misma política de destino, redirecciones, tiempo y tamaño (H14).
+- **Dependencias:** Ninguna.
+- **Componentes:** Worker, conectores, MCP y webchat de `backend/operational`.
+- **Riesgos y mitigación:** Bloquear un destino legítimo: cada rechazo lleva un código propio (`outbound_*`). El cliente ignora las variables de proxy: una instalación que salga a Internet solo por proxy necesita una excepción antes de actualizar.
+- **Aceptación:** Cumplida. Solo HTTPS a direcciones públicas, conectando a la dirección comprobada. Sin seguir redirecciones, con tiempo total y tamaño limitados. Los servicios internos usan otra función, que solo admite direcciones de configuración.
+- **Pruebas:** [test_outbound.py](backend/operational/tests/test_outbound.py), con un servidor TLS real: destinos no permitidos, cambio de DNS, certificado ajeno, redirección, respuesta grande y lenta. En Windows y Linux, más una llamada real a Google y las suites de Auth, Operational y Agent. Una prueba impide abrir conexiones desde otro módulo.
+- **Reversión:** Revertir la integración afectada, no la política común.
+- **Límites:** No se probó con cuentas reales de Meta, HubSpot o MCP, ni con el stack Compose. El tiempo máximo no incluye la resolución DNS. KronIAM, el BFF y el control de sesión de Baileys conservan sus clientes, que solo llaman a direcciones de configuración.
+
+##### A-02 · Trazabilidad y señales
+
+- **Prioridad y estado:** P1 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Seguir una operación entre servicios y detectar un proceso parado o una cola atrasada (H13).
+- **Dependencias:** Ninguna.
+- **Componentes:** Auth, Operational (API y worker), Agent, Mail, Baileys y el healthcheck del worker en Compose.
+- **Cómo funciona:**
+  - `X-Correlation-ID` identifica la operación y `X-Request-ID` cada salto. Viajan solo entre servicios propios, nunca a terceros.
+  - Baileys deriva el identificador de la clave aleatoria del mensaje, sin el teléfono. Por eso se conserva tras un reinicio o una reentrega, sin migración de tenants.
+  - Los trabajos del outbox guardan el identificador de la petición que los creó, y el worker lo recupera al ejecutarlos.
+  - Registros JSON con una lista cerrada de campos: [json_logs.py](backend/operational/app/core/json_logs.py). El registro de accesos anterior desaparece porque escribía la URL completa, que puede llevar un teléfono.
+  - El worker deja un latido antes de cada trabajo: [worker_heartbeat.py](backend/operational/app/services/worker_heartbeat.py).
+  - Métricas en `GET /internal/metrics` de Operational y Agent, y en `GET /internal/baileys/metrics`, siempre con credencial interna.
+- **Riesgos y mitigación:** Datos personales en registros o etiquetas: las etiquetas salen de listas cerradas y de la plantilla de la ruta. Un identificador formado solo por 7 a 15 dígitos se sustituye, porque puede ser un teléfono.
+- **Aceptación:** Cumplida en una pila Compose aparte. Un mensaje de WhatsApp sintético se reconstruyó con un solo identificador: 13 líneas de Baileys, Operational y Agent. Con el worker colgado, el contenedor pasó a `unhealthy` a los 42 s y la métrica a 0 a los 40 s. Con el worker parado, la métrica cambió a los 41 s.
+- **Pruebas:** [test_trace_and_signals.py](backend/operational/tests/test_trace_and_signals.py), [trace.test.mjs](backend/baileys/test/trace.test.mjs) y una por cada uno de los demás servicios: recorrido por WhatsApp, webchat y worker, trabajo `unknown` y atrasado visibles, identificadores malformados y búsqueda de correos, teléfonos y tokens. Smoke de demo correcto. Ningún dato personal en las 302 líneas JSON que produjo.
+- **Línea base:** 19 mensajes seguidos en un portátil compartido con otras cargas, con el modelo local y sin errores. Sirve para comparar, no como objetivo.
+
+| Paso | Mediana | Máximo |
+| --- | --- | --- |
+| Turno completo en Agent | 65 ms | 206 ms |
+| Admitir el mensaje (`turns/enqueue`) | 49 ms | 141 ms |
+| Reclamar el turno (`turns/next`) | 36 ms | 112 ms |
+| Autorizar el envío (`begin-send`) | 34 ms | 94 ms |
+| Guardar la respuesta (`prepare`) | 28 ms | 53 ms |
+| Consultar consentimiento | 13 ms | 39 ms |
+
+- **Reversión:** `METRICS_ENABLED=false`. Las cabeceras y la tabla `worker_heartbeats` son compatibles con la versión anterior.
+- **Límites:**
+  - Son señales, no avisos: nada las recoge ni alerta todavía. Compose marca el worker como `unhealthy`, pero no lo reinicia.
+  - Sin conexión real a WhatsApp, a un modelo externo ni a Resend.
+  - Los acuses de entrega de WhatsApp no llevan el identificador del mensaje original.
+  - Faltan como métricas la espera de introspección, las renovaciones, las sesiones y el consumo del modelo. Auth y Mail solo tienen registros.
+  - Los contadores HTTP son de cada proceso y se pierden al reiniciar. Con varias réplicas del worker, el latido compartido solo falla cuando paran todas; el healthcheck sí es de cada una.
+  - Un barrido de retención de más de 40 s en un solo tenant puede marcar el worker como `unhealthy` sin estarlo.
+  - El arranque de gunicorn, las migraciones, nginx, PostgreSQL, Redis y KronIAM no usan este formato.
+
+##### A-03 · Roles por servicio en PostgreSQL
+
+- **Prioridad y estado:** P0 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Que cada servicio entre con su rol y solo alcance sus schemas (H3).
+- **Dependencias:** Ninguna.
+- **Componentes:** [database_roles.sql](deploy/bootstrap/database_roles.sql), [initialize.py](deploy/bootstrap/initialize.py), `postgres-roles` en [infrastructure.yml](deploy/compose/infrastructure.yml) y el arranque de Auth.
+- **Diseño:** Un paso repetible, previo a los servicios, crea los dos roles y traspasa schemas, tablas, vistas, secuencias, funciones y tipos. Reconoce los tenants por el prefijo `tenant_`, que Operational impone, sin leer ninguna tabla. En `public` solo mueve lo que era del operador. [Permisos, actualización y base propia](deploy/README.md#roles-de-postgresql).
+- **Riesgos y mitigación:** Una tabla en uso puede bloquear el traspaso: todo va en una transacción con 60 s de espera, así que se completa o no cambia nada.
+- **Aceptación:** Cumplida. Auth no lee `operational`, `public` ni los tenants, y Operational no lee `auth_`. Aprovisionar, actualizar y purgar funcionan sin superusuario.
+- **Pruebas:** [test_database_roles.py](backend/operational/tests/test_database_roles.py): matriz de permisos, tenants `v3–v22` del superusuario y de otro propietario, purga, vuelta al superusuario y base nueva. En Compose, con datos sintéticos: arranque estándar y demo desde cero, actualización de un volumen *Flowkron* con 235 objetos, vuelta a la versión anterior, rotación de ambas contraseñas y restauración de una copia. El smoke comprueba ahora los permisos en cada ejecución de la CI.
+- **Reversión:** Desplegar la versión anterior, que usa el superusuario. Lo que cree entretanto se traspasa al volver a actualizar.
+- **Límites:**
+  - Un `.env` privado con `DATABASE_URL` u `OPERATIONAL_DATABASE_URL` conserva su credencial.
+  - API y worker comparten rol, y ese rol alcanza todos los tenants: el aislamiento entre ellos sigue siendo de la aplicación.
+  - Falta probarlo en un PostgreSQL gestionado, donde el operador no es superusuario.
+
+##### A-04 · Redis por servicio
+
+- **Prioridad y estado:** P1 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Credencial y prefijo propios para cada servicio (H4), y sitio reservado para las sesiones del BFF.
+- **Dependencias:** Ninguna.
+- **Componentes:** [initialize.py](deploy/bootstrap/initialize.py), `redis` en [infrastructure.yml](deploy/compose/infrastructure.yml) y la dirección de Redis de cada servicio, que ahora se lee de su volumen de configuración.
+- **Diseño:** Un usuario por servicio, limitado por prefijo y por comando. Operational y Agent solo leen las revocaciones. Los prefijos no cambian, así que no hay datos que migrar. [Claves, caducidades y operación](deploy/README.md#usuarios-de-redis).
+- **Riesgos y mitigación:** El `.env.example` anterior traía una dirección sin contraseña que habría dejado fuera a quien lo copió: `init` la ignora.
+- **Aceptación:** Cumplida. Un servicio no puede leer ni borrar claves de otro, y sin credencial no hay acceso.
+- **Pruebas:** El smoke evalúa la matriz de usuario, prefijo y comando en cada ejecución de la CI. [test_bootstrap_credentials.py](backend/operational/tests/test_bootstrap_credentials.py) cubre las direcciones antiguas y externas. En Compose, con datos sintéticos, una sesión cerrada siguió cerrada en los tres servicios tras actualizar, agotar la memoria, cortar Redis de golpe y volver a la versión anterior.
+- **Reversión:** Desplegar la versión anterior, con los mismos datos.
+- **Límites:**
+  - Un corte brusco puede perder el último minuto de cambios.
+  - No hay tope de memoria. Si se agotara, Redis rechaza escrituras: las revocaciones existentes se respetan, pero Auth responde 500 y no puede registrar otras nuevas.
+  - Con un Redis propio, todos los servicios menos Mail usan la credencial que indique el operador.
+  - El tráfico va sin cifrar dentro de la red de Compose (A-07).
+
+##### A-05 · Gateway NGINX en paralelo
+
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026
+- **Objetivo y alcance:** Añadir el gateway con la [tabla de rutas](#rutas-del-gateway), sin mover todavía el tráfico (H1).
+- **Dependencias:** A-02.
+- **Componentes:** [nginx.conf.template](deploy/gateway/nginx.conf.template), [gateway.yml](deploy/compose/gateway.yml), los hosts permitidos de Auth y la CI.
+- **Diseño:**
+  - Imagen oficial fijada por digest, sin privilegios ni disco escribible. Un host por superficie, con nombres `*.kronflow.localhost` hasta F1-03. [Uso y certificado](deploy/README.md#gateway).
+  - Una ruta sale del gateway ya normalizada, así que `..`, `//` o `%2f` no alcanzan una interna.
+  - Sobrescribe `X-Forwarded-For` y `X-Forwarded-Proto`, y elimina las credenciales entre servicios que lleguen de fuera.
+  - Nunca repite una petición, ni siquiera por una conexión reutilizada que se cierra: abre una nueva cada vez.
+  - Es el único que envía `Strict-Transport-Security`. Las demás cabeceras son de cada servicio.
+  - El formulario de contacto va directo a Auth, no a través de la landing, para no perder la dirección del cliente. La solicitud de datos (`dsar`) no se publica.
+  - En el host del CRM, `/operational` no da acceso a `ingest` ni a `public`: entran por el de la API.
+- **Riesgos y mitigación:** Un `.env` que fije `DJANGO_ALLOWED_HOSTS` rechaza los hosts nuevos con 400: está avisado en la guía y en el CHANGELOG.
+- **Aceptación:** Cumplida, salvo `/bff/*`, que responde 404 hasta que A-08 cree el servicio. El stack arranca con el mismo comando.
+- **Pruebas:** [gateway_smoke.py](deploy/bootstrap/gateway_smoke.py), dentro del smoke estándar y del de demo en cada ejecución de la CI:
+  - 14 direcciones que cubren las rutas de la tabla, y 47 no publicadas o disfrazadas, que responden 404.
+  - Contacto con CSRF, adjunto de 10 MB idéntico al bajar, uno mayor rechazado y voz por WebSocket.
+  - Servicio parado y de vuelta sin reiniciar el gateway, y registros sin credenciales, rutas ni direcciones.
+  - Aparte, con servidores de eco: cabeceras falsificadas, escritura fallida sin repetir, HTTP/2 y recuperación en 3 s tras cambiar la IP de un servicio.
+- **Reversión:** Retirar `gateway.yml`. Nadie depende de él aún.
+- **Límites:**
+  - El CRM se ve por el gateway, pero no permite entrar: su build llama a los puertos directos (A-07).
+  - KronIAM recibe las peticiones, pero solo contesta en sus rutas de salud: rechaza un host que no es su dirección pública (F2-02).
+  - Los avatares, en `/media/`, no están en la tabla. A-07 decide su dirección.
+  - Sin puerto 80 y sin comparar la latencia con la línea base.
+  - No se probó con webhooks reales de Meta, Twilio, Shopify, Mercado Pago ni Resend.
+
+##### A-06 · Identidad de red y límites
+
+- **Prioridad y estado:** P0 · `Hecha` el 23 de diciembre de 2026
+- **Objetivo y alcance:** Que cada servicio conozca la IP real solo a través del gateway y que los límites funcionen con varias réplicas (H6).
+- **Dependencias:** A-04, A-05.
+- **Componentes:** [network.py](backend/operational/app/core/network.py), [admission.py](backend/operational/app/core/admission.py), [rate_limit.py](backend/operational/app/core/rate_limit.py) y el [gateway](deploy/gateway/nginx.conf.template).
+- **Diseño:**
+  - `TRUSTED_PROXY_COUNT` vale ahora para Auth y Operational, con la misma regla. Sigue en `0`: mientras los puertos directos estén abiertos, cualquiera podría falsificar la dirección. **A-07 lo pone en `1` al cerrarlos.**
+  - La cuota de ingesta por origen, 600 por minuto, se comparte en Redis. El tope de 3.000 sigue siendo de cada proceso, porque lo protege a él.
+  - El gateway corta a 50 peticiones por segundo y cliente, con ráfagas de 200. No limita webhooks ni ingesta: los proveedores envían mucho desde pocas direcciones.
+  - Cada credencial de integración (leads, MCP y voz) admite 600 peticiones por minuto. Antes no tenían límite.
+  - **Corregido de paso:** con Redis caído, la pausa entre intentos vencía antes de empezar y cada petición volvía a esperar. El aviso escribía además la clave, que puede llevar una IP.
+- **Riesgos y mitigación:** Una integración que supere las 600 por minuto recibe ahora `429` con `Retry-After`. Se ajusta con `CREDENTIAL_RATE_LIMIT_PER_MINUTE`.
+- **Aceptación:** Cumplida con `TRUSTED_PROXY_COUNT=1`. Dos clientes tras el gateway tienen cuotas separadas y una cabecera falsa no cambia la cuota.
+- **Pruebas:** [test_network_limits.py](backend/operational/tests/test_network_limits.py). En Compose, con Redis real y dos réplicas de Operational tras el gateway:
+
+| Caso | Resultado |
+| --- | --- |
+| Un cliente envía 700 | 601 admitidas y 99 con `429`, repartidas entre las dos réplicas |
+| El mismo, con una dirección falsa | `429` en las 20 |
+| Otro cliente a la vez | Las 20 admitidas |
+| Redis caído, 50 peticiones | 4,1 s en total la primera vez, antes 19,5 s. Después, 300 en 0,7 s |
+| Límite del gateway, 800 peticiones a un servidor de prueba | Webhooks sin ningún `429`. En webchat, `429` a más de la mitad |
+
+- **Reversión:** `TRUSTED_PROXY_COUNT=0` y acceso directo.
+- **Límites:**
+  - Dos réplicas pueden admitir alguna petición de más cuando coinciden en el último hueco.
+  - `KRONIAM_TRUSTED_PROXIES` queda en F2-02: pide direcciones de red y hoy KronIAM se usa por su puerto directo.
+  - Los webhooks de proveedores solo tienen la firma: no hay un límite por credencial.
+
+##### A-07 · Traslado del tráfico y redes separadas
+
+- **Prioridad y estado:** P0 · `Lista`
+- **Objetivo y alcance:** Pasar todo el tráfico por el gateway y aplicar las [redes objetivo](#datos-y-redes) (H1, H2).
+- **Subtareas:** Compilar Angular y landing con rutas del mismo origen mediante sus argumentos actuales. Revisar las direcciones de los avatares. Mover webhooks y widgets. Crear redes y conectar cada servicio solo a las suyas. Quitar los puertos publicados, dejar un archivo opcional para diagnóstico y fijar `TRUSTED_PROXY_COUNT=1`. Actualizar smoke, laboratorios y guías.
+- **Dependencias:** A-05, A-06.
+- **Componentes:** `deploy/`, argumentos de build de las apps, `smoke.py`.
+- **Riesgos y mitigación:** Un origen nuevo no ve el `localStorage` anterior y pide entrar otra vez: avisar o conservar el origen. Quien use hoy los puertos directos necesita aviso previo y convivencia.
+- **Aceptación:** Desde fuera solo responde el gateway. Email y Baileys no alcanzan PostgreSQL. Smoke estándar y demo pasan por la nueva entrada.
+- **Pruebas:** Barrido de puertos, matriz de conectividad entre contenedores, actualización de una instalación existente y sesión abierta durante el cambio.
+- **Reversión:** Volver a publicar los puertos con el archivo de diagnóstico y las direcciones anteriores.
+
+##### A-08 · BFF como servicio propio
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Mover el piloto a su propia imagen, sin código ni credenciales de Operational, conservando su comportamiento.
+- **Subtareas:** Crear el servicio con `identity_bff`, `bff_oidc` y `bff_store`. Sustituir las utilidades importadas de `external_identity`. Llevar sus pruebas. Añadirlo a Compose y al gateway, desactivado. Publicar su contrato.
+- **Dependencias:** A-04, A-05, F7-02.
+- **Componentes:** `backend/operational`, nuevo `backend/bff`, CI, `AGENTS.md`.
+- **Riesgos y mitigación:** Divergencia al copiar validación de tokens: prueba compartida de contrato. Que crezca con lógica de negocio: sin acceso a la base y revisión de cada ruta nueva.
+- **Aceptación:** La imagen no contiene el dominio ni la contraseña de PostgreSQL. `run_bff.py` pasa sin cambios de resultado.
+- **Pruebas:** Las 27 del piloto, recorrido en Chromium, dos procesos y claves de sesión rotadas.
+- **Reversión:** Arrancar el módulo anterior, que se retira en un cambio posterior.
+
+##### A-09 · Límites internos de Operations
+
+- **Prioridad y estado:** P1 · `Lista`
+- **Objetivo y alcance:** Ordenar el monolito por dominios con dependencias permitidas, sin cambiar rutas, tablas ni comportamiento (H9).
+- **Subtareas:** Asignar cada módulo a un dominio: administración, contactos y consentimiento, conversaciones, ventas, campañas, automatización e IA, integraciones, privacidad y núcleo. Escribir las dependencias permitidas y comprobarlas en CI con la situación actual como punto de partida. Separar el arranque de schemas de las utilidades que usan 24 módulos. Cambiar `HTTPException` por errores de dominio, empezando por lo que ejecuta el worker.
+- **Dependencias:** Ninguna.
+- **Componentes:** `backend/operational/app`.
+- **Riesgos y mitigación:** Un cambio enorme e imposible de revisar: un dominio por cambio y sin mezclar funcionalidad.
+- **Aceptación:** La CI falla ante una dependencia nueva no permitida. El worker no depende de FastAPI. OpenAPI idéntico.
+- **Pruebas:** Suite completa por cambio, comparación de OpenAPI y matriz `v3–v22`.
+- **Reversión:** Revertir el dominio afectado.
+
+##### A-10 · Rebotes y quejas de correo
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Que un rebote permanente o una queja suprima el contacto en su tenant (H12). Retoma MAIL-20.
+- **Subtareas:** Publicar la ruta del webhook. Entregar el evento a Operations por una ruta interna antes de darlo por visto. Localizar el tenant por el identificador del envío. Registrar supresión y auditoría. Mostrar el estado del envío.
+- **Dependencias:** A-07, F7-02.
+- **Componentes:** `backend/mail`, `backend/operational`.
+- **Riesgos y mitigación:** Perder el evento entre los dos: responder error a Resend hasta que Operations confirme. Suprimir a quien no toca: solo por identificador exacto, nunca por correo entre tenants.
+- **Aceptación:** Tras un rebote permanente, la siguiente campaña excluye al contacto. Uno temporal no lo suprime.
+- **Pruebas:** Firma inválida, evento repetido, desconocido, Operations caído y mismo correo en dos tenants.
+- **Reversión:** Desactivar la entrega. El registro actual continúa.
+
+##### A-11 · Webchat durable
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Aceptar el mensaje, generar la respuesta fuera de la petición y entregarla después (H11).
+- **Subtareas:** Generalizar la cola de turnos a varios canales de forma aditiva. Ejecutar la llamada a Agents en el worker, con cupo propio para no frenar otros efectos. Entregar por la consulta de mensajes existente. Cancelar o descartar una respuesta que llega tarde.
+- **Dependencias:** A-02.
+- **Componentes:** `webchat_service.py`, turnos, worker, `backend/agent`.
+- **Riesgos y mitigación:** El widget ya instalado espera la respuesta en la misma llamada: mantener ese modo y ofrecer el nuevo por versión. Una migración de tenant nueva exige subir versión y probar la matriz.
+- **Aceptación:** Un modelo lento no bloquea la petición ni produce respuesta doble. La toma humana detiene la automática.
+- **Pruebas:** Agente lento, caído y duplicado, reinicio del worker y widget anterior.
+- **Reversión:** Volver al modo síncrono por widget.
+
+##### A-12 · Baileys como adaptador
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Que Operations decida consentimiento, textos y llamada a Agents, y Baileys solo conecte, envíe y dé recibos (H10).
+- **Subtareas:** Mover a Operations los comandos `ACEPTO` y `BAJA` y sus textos. Hacer que el worker tome los turnos de WhatsApp. Enviar por la ruta de mensajes existente. Retirar la credencial de Baileys en Agents. Quitar las rutas de laboratorio sin consumidor, previa confirmación.
+- **Dependencias:** A-11, F5-03, F7-02.
+- **Componentes:** `backend/baileys`, turnos, worker, `backend/agent`.
+- **Riesgos y mitigación:** Dos consumidores del mismo turno: selector por tenant y drenaje antes de cambiar. Una `BAJA` debe bloquear también lo ya generado: se comprueba justo antes de enviar.
+- **Aceptación:** Baileys no conoce la dirección de Agents. Sin nuevo QR. Mismo resultado en todos los casos de turnos.
+- **Pruebas:** Interrupción en cada etapa, `BAJA` durante la generación, envío incierto, reinicio y cuenta autorizada al final.
+- **Reversión:** Devolver el tenant al modo anterior tras drenar.
+
+##### A-13 · BFF como única interfaz del CRM
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Cerrar los accesos directos del CRM a las API para las sesiones de KronIAM y limitar la CSP (H7).
+- **Subtareas:** Una sola dirección base en Angular. CSP con `connect-src 'self'`. Medir llamadas por pantalla y la consulta periódica de WhatsApp (2,5 s) y bandeja (10 s). Componer solo lo que la medición justifique. Preparar la retirada de las rutas `/auth`, `/operational` y `/agent`, que ocurre en F9-04.
+- **Dependencias:** A-07, F6-02.
+- **Componentes:** `frontend/app`, BFF, gateway.
+- **Riesgos y mitigación:** Una CSP estricta puede romper el acceso con Google de las sesiones antiguas: conservar su excepción hasta F9-04. Más carga en la introspección: se mide en F8-02.
+- **Aceptación:** Con sesión de KronIAM, cero peticiones fuera del origen. Contratos de datos sin cambios para las pantallas.
+- **Pruebas:** Captura de red del recorrido completo, informe de CSP, sesión antigua y nueva en paralelo.
+- **Reversión:** Restaurar la CSP y las direcciones anteriores en la build.
+
+##### A-14 · Capacidad y recuperación conjunta
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Demostrar que el conjunto escala y se recupera, con objetivos fijados en F1-03.
+- **Subtareas:** Dos réplicas de Operations, Agents, BFF y worker. Reparto justo entre tenants y cupo por tipo de efecto. Límite de conexiones a PostgreSQL. Copia coordinada de bases, adjuntos, claves y credenciales de WhatsApp. Guía de restauración en orden, con las bajas reaplicadas.
+- **Dependencias:** A-02, A-07, F1-03, F2-04.
+- **Componentes:** Todos, `deploy/README.md`, `RELEASE_READINESS.md`.
+- **Riesgos y mitigación:** Copias tomadas en momentos distintos: definir qué se reconcilia y cómo. Un tenant con una campaña grande retrasa a los demás: medirlo antes de cambiar el reparto.
+- **Aceptación:** Sin duplicados con dos workers. Una campaña grande no retrasa las respuestas humanas más del límite acordado. Restauración completa dentro del RTO y el RPO.
+- **Pruebas:** Carga creciente, réplica eliminada a mitad, restauración en un equipo limpio y comprobación de bajas.
+- **Reversión:** Volver a una réplica. No cambia datos.
+
 ## Roadmap de migración a KronIAM
 
-**Diagnóstico del 21 de diciembre de 2026, KronFlow `658c839`.** Actualización de imagen y piloto del 22 de diciembre de 2026. **Bloqueado el cambio de autoridad**. Se puede desacoplar el dominio y ensayar en laboratorio. Auth sigue siendo el único emisor operativo hasta cumplir las puertas de cada fase.
+**Objetivo.** Adoptar KronIAM (`blandskron/kroniam:latest`, hoy 1.0.0) como proveedor de identidad y retirar `backend/auth` por completo, sin perder capacidades de KronFlow y usando solo interfaces públicas y documentadas de KronIAM.
 
-### Evidencia y límites
+**Diagnóstico del 22 de diciembre de 2026, KronFlow `e8b9212`.** Sustituye al del 21 de diciembre (`658c839`), hecho sobre versiones de desarrollo. **El cambio de autoridad sigue bloqueado** y Auth es el único emisor operativo. No se ha encontrado una carencia documentada de KronIAM 1.0.0 que impida retirar Auth. KronIAM 1.0.0 arranca con el resto de KronFlow y es la única versión del proyecto, pero ningún servicio lo usa todavía. De las tareas F2 a F9 están hechas F2-01 y F4-04. F1-02 y F2-03 están en curso.
 
-- Imagen oficial de [Docker Hub](https://hub.docker.com/r/blandskron/kroniam/tags) fijada en [Compose de laboratorio](deploy/compose/kroniam-lab.yml) como `blandskron/kroniam:0.5.0.dev2@sha256:54cb363e46db7f017afe38f2a9e861ea31954a735308f3d4b0974c0d6006b387`. El pull confirmó el digest y la etiqueta OCI señaló la [revisión 809e197](https://github.com/Blandskron/KronIAM/tree/809e197b176a1c383aded2004f37e571d493ba46).
-- En un contenedor sin red externa, con /data efímero y propietario sintético, live y ready devolvieron 200. El descubrimiento OIDC publicó issuer `http://localhost:8090`, PKCE S256 y extremos de autorización, token, userinfo, introspección, revocación y salida. JWKS devolvió una clave. El ensayo posterior figura en la [tarea 21](#tarea-21-oidc-con-kroniam-dev2).
-- El [estado de esta revisión](https://github.com/Blandskron/KronIAM/blob/809e197b176a1c383aded2004f37e571d493ba46/docs/ESTADO.md) declara E3 y parte de E5, organizaciones y grupos. El [OpenAPI](https://github.com/Blandskron/KronIAM/blob/809e197b176a1c383aded2004f37e571d493ba46/docs/api/openapi-v1.json) contiene seis rutas de lectura para cuenta, personas, miembros de organización y auditoría. No demuestra escritura SCIM, exportación integral ni borrado por API. La revisión identifica correo como paquete sin publicar y Google y MFA como siguientes. No asumir equivalencia con Auth ni importar contraseñas, factores, sesiones o claves.
+**Cómo leerlo.** [Capacidades y brechas](#kroniam-100-capacidades-y-brechas) · [Inventario de Auth](#inventario-y-destino) · [Decisiones](#decisiones-de-arquitectura) · [Contrato objetivo](#contrato-objetivo-y-coexistencia) · [Fases](#fases-y-tareas) · [Criterios obligatorios](#criterios-obligatorios-y-dónde-se-validan) · [Historial](#historial-tareas-01-a-23)
+
+### KronIAM 1.0.0: capacidades y brechas
+
+Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/KronIAM/tree/v1.0.0), commit `7d62434`. Índice de la imagen en Docker Hub: `sha256:ed891092c202f29339f5c445661fee2bd3cf5195a5e9b549771a83d5cca75c7e`, para `amd64` y `arm64`. **Descargada y ejecutada en KronFlow el 22 de diciembre de 2026** en `amd64`, con ese digest, ese commit en su etiqueta OCI y SBOM adjunto. No lleva procedencia (B10).
+
+**Imagen en uso.** Por decisión del propietario, desde el 22 de diciembre de 2026 el proyecto usa `blandskron/kroniam:latest`, que sigue la rama principal de KronIAM. Ese día era el commit `58c456b`, con logotipos y documentación nuevos sobre 1.0.0, y pasó completo el laboratorio de las tareas 21 a 23. Un cambio de KronIAM llega sin un cambio aquí: lo detecta la CI. KronIAM recomienda fijar una versión estable en producción, y F2-02 debe decidirlo.
+
+- **Documentado:** lo afirma KronIAM en 1.0.0.
+- **Verificado:** KronFlow lo probó con la imagen 1.0.0 y datos sintéticos ([tareas 21 a 23](#historial-tareas-01-a-23) y F2-01).
+
+| Capacidad | Documentado en 1.0.0 | Verificado en KronFlow |
+| --- | --- | --- |
+| Código con PKCE S256, descubrimiento, JWKS, `iss` en la respuesta | Sí, PKCE obligatorio para todo cliente | 1.0.0 |
+| Tokens de acceso | [Opacos](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/contrato.md), 10 minutos. Su forma no es contrato | 1.0.0 |
+| Renovación, revocación, introspección y salida | Sí. Renovación de 30 días con rotación. La salida también por `POST`, nuevo en 1.0 | 1.0.0. Salida por `POST` con `latest` |
+| Rotación de la clave de firma | Sí, con solapamiento y `--compromised` | 1.0.0 |
+| Correo SMTP, verificación, recuperación, registro abierto y código | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/correo.md), desactivados por defecto. KronIAM los probó con un servidor simulado | No |
+| TOTP, códigos de recuperación, passkeys, Google, Microsoft, GitHub y OIDC | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/acceso.md). Los proveedores se probaron con simulaciones | Solo TOTP, con `latest` |
+| Organizaciones, grupos, invitaciones y políticas de acceso | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/organizaciones.md), desde la consola | Solo `organization` y la política de segundo factor, con `latest` |
+| Importación de personas | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/importar.md): repetible, con ensayo y correspondencia de `sub`. Sin contraseñas, roles ni factores | No |
+| Exportar y borrar la propia cuenta | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/personas.md#tus-datos), por la persona en su cuenta | No |
+| PostgreSQL, TLS, copia y actualización | [Sí](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/produccion.md), con Compose de producción | Solo copia y restauración con SQLite |
+| `client_credentials` | [Solo para leer el directorio de miembros](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/organizaciones.md#directorio-de-miembros-para-una-aplicación) | No |
+
+**Brechas reevaluadas.** Un bloqueo se cierra solo con la evidencia indicada en su tarea.
+
+| ID | Brecha en 1.0.0 | Efecto en KronFlow | Estado y tarea |
+| --- | --- | --- | --- |
+| B1 | [Sin cuentas de servicio, claves de API ni identidades de agente](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/13-roadmap.md) (E6 y E7 sin hacer) | KronIAM no puede sustituir credenciales de máquina | Persiste. No bloquea: no se halló consumidor de las de Auth en el repositorio. F7-01, F7-03 |
+| B2 | API [solo de lectura](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/12-interfaces-y-documentacion.md#api). Sin SCIM ni webhooks | KronFlow no puede crear, invitar ni suspender personas en KronIAM, ni recibe aviso de bajas | Persiste. Se diseña sin ello. F4-01, F5-02, F5-04 |
+| B3 | La introspección no da `iat`, `acr` ni `auth_time` | Las API no saben si hubo MFA. El momento de emisión se deduce de `exp` | Persiste. F3-05 |
+| B4 | La salida [no avisa a las demás aplicaciones](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/contrato.md#salir) | Cerrar sesión en KronIAM no cierra la del CRM | Persiste. F3-04 |
+| B5 | Un recurso por aplicación | Dos autorizaciones encadenadas, una para Operational y otra para Agent | Persiste. Resuelto en el BFF y verificado con 1.0.0 |
+| B6 | No se importan contraseñas ni factores | Cada persona fija contraseña (15 caracteres o más) y reinscribe su MFA | Persiste por diseño. Sin efecto mientras no haya usuarios reales |
+| B7 | Activar a cada persona importada exige un enlace creado en la consola | Coste manual. No se documenta una activación por lotes | Persiste. Sin efecto mientras no haya usuarios reales |
+| B8 | [El correo de una cuenta no se puede cambiar](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/personas.md#sesiones-y-contraseña) | Hay que corregirlo antes de importar | Persiste. La persona debe crear su cuenta con el correo correcto |
+| B9 | [Una sola réplica](https://github.com/Blandskron/KronIAM/blob/v1.0.0/CHANGELOG.md) | KronIAM es punto único de fallo del acceso humano | Persiste. Umbral en F1-03, prueba en F8-02 |
+| B10 | [Sin revisión de seguridad externa](https://github.com/Blandskron/KronIAM/blob/v1.0.0/SECURITY.md), sin plazo de respuesta, un solo mantenedor, imagen sin firma ni procedencia | Riesgo para datos reales | Persiste. Lo acepta o no el propietario. F1-03, F8-01 |
+| B11 | [Conformidad OIDC](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/conformidad/README.md): 2 módulos pasan, 30 fallan y 3 se omiten, medida con una versión anterior a la 1.0. KronIAM atribuye 27 fallos a exigir PKCE | No afecta a clientes con PKCE, pero no hay resultado de 1.0.0 | Persiste. F2-03 cubre nuestro uso |
+| B12 | Latencia de introspección sin medir con red y TLS | Se consulta en cada petición | Persiste. F8-02 |
+| B13 | [El issuer no se puede cambiar](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/09-imagen-y-operacion.md#cambios-en-una-instalación-en-uso) sin migrar cada cliente. Las passkeys dependen del dominio | El dominio definitivo se elige antes de la primera persona real | Decisión. F1-03 |
+| — | Falta de versión estable, correo, MFA, Google, importación y privacidad personal en las versiones previas | Eran los bloqueos de las antiguas tareas 21 y 24 | Documentado en 1.0.0, **sin verificar**. F2-03, F5-04, F8-03 |
+
+**Brechas propias de KronFlow**, halladas al auditar el código de las tareas 12 a 23.
+
+| ID | Hallazgo | Tarea |
+| --- | --- | --- |
+| K1 | Las API distinguen el emisor por [la forma del token](backend/operational/app/core/external_identity.py) (`is_opaque`), que KronIAM excluye de su contrato | F3-02 |
+| K2 | El [BFF](backend/operational/app/identity_bff.py) descarta `acr`, `amr` y `auth_time`, y Operational no comprueba MFA. Hoy solo [Auth](backend/auth/apps/shared/permissions.py) lo exige en acciones críticas | F3-05 |
+| K3 | Una persona sin tenant activo no obtiene sesión en el BFF, así que no podría crear su empresa | F3-03, F5-01 |
+| K4 | La configuración del BFF y de las API solo admite HTTPS o loopback. Rechazaría la [dirección interna](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/06-decisiones.md#adr-16) `http://kroniam:8000` | F2-02 |
+| K5 | Si KronIAM no responde, las API contestan 401, igual que con un token inválido | F3-02 |
+| K6 | Una sesión anterior al corte puede seguir abierta hasta 10 minutos, y una respuesta en curso hasta 120 segundos | F3-04 |
+| K7 | Las tareas 13 a 15 son pilotos, con un tope de 500 mensajes de contacto. La base desechable, el bloqueo global y la copia completa de las tareas 12 y 22 quedaron resueltos en F4-04 | F5-03, F5-04 |
+| K8 | Django Admin y el superusuario son hoy la administración de plataforma | F5-05 |
 
 ### Inventario y destino
 
-Rutas actuales relativas a `/api/v1/`. Las decisiones de destino describen la propuesta.
+Rutas actuales relativas a `/api/v1/`. Referencia verificada: 70 rutas, 91 operaciones y 20 modelos ([inventario](deploy/bootstrap/iam_baseline.json)). El destino es la propuesta de este roadmap.
 
 | Superficie actual | Destino y condición de paridad |
 | --- | --- |
-| [Auth](backend/auth/README.md) · `auth/options, signup, signup/complete, login, google, email/*, password/*, mfa/*` | KronIAM controla credenciales, verificación, recuperación, federación y factores. Dev2 cubre parte del ciclo. Separar el registro personal del onboarding comercial. Mantener los flujos habilitados hasta probar E4, incluidos códigos de recuperación. |
-| `auth/refresh, verify, introspect, jwks, logout, logout-all`, `sessions/`, `security/signing-keys/` | KronIAM gestiona sesiones de identidad y claves propias. E3 y la validación en las API están probadas en laboratorio ([tarea 22](#tarea-22-validación-por-perfil-y-autoridad-única)), sin habilitar. KronFlow conserva invalidación de acceso al producto. No transferir SigningKey, UserSession, refresh, enlaces de verificación/reset ni semillas MFA. |
-| `auth/me, profile, profile/avatar, me/export, me/erase`, `audit/` | Identidad personal y auditoría IAM en el proveedor. Preferencias CRM, medios de UserProfile, AuditLog histórico, derechos sobre datos del producto y evidencias de borrado en KronFlow. Coordinar solicitudes por ámbito sin borrar una identidad compartida al salir de un tenant. |
-| [Tenants](backend/auth/apps/tenants/models.py) · `tenants/`, onboarding, invitaciones, perfil público de privacidad, `rbac/permissions, roles, membership-roles` | Módulo de administración de KronFlow en Operational. Preservar Tenant, plan, estado y referencias de suscripción, TenantMembership, TenantInvitation, TenantRole, Permission, RolePermission y MembershipRole. Una organización IAM no implica pertenencia a un tenant. |
-| [Servicios de tenant](backend/auth/apps/tenants/services.py), TenantOperationalRuntime | Reconciliar con TenantRuntime de Operational. Trasladar provisión, ciclo de vida, rotación de ingesta, purga, semilla demo y gestión de sesión [Baileys](backend/baileys/README.md). Conservar contratos internos y efectos durables. |
-| `auth/client-credentials`, `security/service-accounts, api-keys` | E6 para principales técnicos y credenciales universales. KronFlow conserva permisos, propietario, restricciones por tenant, claves de ingesta y firmas de canales. Inventariar uso efectivo de cada clave antes de decidir reemplazo. |
-| [Landing](frontend/landing/README.md) · `contact/csrf, messages, messages/dsar` | ContactMessage, consentimiento, retención y atención de derechos pasan al producto. Conservar cookie CSRF, X-CSRFToken, límites y protección frente a abuso. [Mail](backend/mail/README.md) mantiene envíos de producto e idempotencia. El IAM configura su correo independientemente. |
-| [Angular](frontend/app/src/app/core/interceptors/auth.interceptor.ts) | Actualmente bearer, X-Tenant-ID y reintento de refresh en 401. Mantener ApiResponse/ApiError y almacenamiento heredado solo para sesiones antiguas. Adaptar guards, perfil, administración, selector y mocks visuales. |
-| [Operational](backend/operational/app/core/security.py) y [Agent](backend/agent/app/core/security.py) | Hoy verifican RS256, tenant y revocación Redis. El contexto incluye user_id/sub, roles y permisos, y Operational usa membership_id y subscription. El proveedor externo no tiene que emitirlos. Worker conserva outbox, consentimiento y HITL. |
-| [Compose](deploy/compose/backend.yml), [smoke](deploy/bootstrap/smoke.py) y [CI](.github/workflows/validate.yml) | Dependencias en esquema auth_, Redis, PEM compartido de lectura, media, bootstrap, alias, healthchecks y URLs. El smoke llama a Django y extrae un enlace del log de Auth. Reemplazar esas comprobaciones y la cobertura de privacidad antes de retirar Django. |
+| [Auth](backend/auth/README.md) · `auth/options, signup, signup/complete, login, google, email/*, password/*, mfa/*` | KronIAM controla credenciales, verificación, recuperación, federación y factores. La 1.0.0 documenta todo el ciclo, sin verificar aquí. Separar el registro personal del onboarding comercial. Mantener los flujos de Auth hasta F9-02. **F3, F4-02, F5-01** |
+| `auth/refresh, verify, introspect, jwks, logout, logout-all`, `sessions/`, `security/signing-keys/` | KronIAM gestiona sesiones de identidad y claves propias. Probado en laboratorio ([tarea 22](#tarea-22-validación-por-perfil-y-autoridad-única)), sin habilitar. KronFlow conserva invalidación de acceso al producto. No transferir SigningKey, UserSession, refresh, enlaces de verificación/reset ni semillas MFA. **F3-02 a F3-04** |
+| `auth/me, profile, profile/avatar, me/export, me/erase`, `audit/` | Identidad personal y auditoría IAM en el proveedor. Preferencias CRM, medios de UserProfile, AuditLog histórico, derechos sobre datos del producto y evidencias de borrado en KronFlow. Coordinar solicitudes por ámbito sin borrar una identidad compartida al salir de un tenant. **F5-04** |
+| [Tenants](backend/auth/apps/tenants/models.py) · `tenants/`, onboarding, invitaciones, perfil público de privacidad, `rbac/permissions, roles, membership-roles` | Módulo de administración de KronFlow en Operational. Preservar Tenant, plan, estado y referencias de suscripción, TenantMembership, TenantInvitation, TenantRole, Permission, RolePermission y MembershipRole. Una organización IAM no implica pertenencia a un tenant. **F4-03, F4-04, F5-01, F5-02** |
+| [Servicios de tenant](backend/auth/apps/tenants/services.py), TenantOperationalRuntime | Reconciliar con TenantRuntime de Operational. Trasladar provisión, ciclo de vida, rotación de ingesta, purga, semilla demo y gestión de sesión [Baileys](backend/baileys/README.md). Conservar contratos internos y efectos durables. **F5-03** |
+| `auth/client-credentials`, `security/service-accounts, api-keys` | Retirar, no sustituir: KronIAM 1.0.0 no ofrece equivalente (B1) y no se halló consumidor en el repositorio. Medir antes el uso real. KronFlow conserva claves de ingesta, credenciales con alcance de Operational y firmas de canales. **F7-01, F7-02** |
+| [Landing](frontend/landing/README.md) · `contact/csrf, messages, messages/dsar` | ContactMessage, consentimiento, retención y atención de derechos pasan al producto. Conservar cookie CSRF, X-CSRFToken, límites y protección frente a abuso. [Mail](backend/mail/README.md) mantiene envíos de producto e idempotencia. El IAM configura su correo independientemente. **F5-04, F6-03, F6-04** |
+| [Angular](frontend/app/src/app/core/interceptors/auth.interceptor.ts) | Actualmente bearer, X-Tenant-ID y reintento de refresh en 401. Mantener ApiResponse/ApiError y almacenamiento heredado solo para sesiones antiguas. Adaptar guards, perfil, administración, selector y mocks visuales. **F6-02** |
+| [Operational](backend/operational/app/core/security.py) y [Agent](backend/agent/app/core/security.py) | Hoy verifican RS256, tenant y revocación Redis. El contexto incluye user_id/sub, roles y permisos, y Operational usa membership_id y subscription. El proveedor externo no tiene que emitirlos. Worker conserva outbox, consentimiento y HITL. **F3-02, F6-01** |
+| [Compose](deploy/compose/backend.yml), [smoke](deploy/bootstrap/smoke.py) y [CI](.github/workflows/validate.yml) | Dependencias en esquema auth_, Redis, PEM compartido de lectura, media, bootstrap, alias, healthchecks y URLs. El smoke llama a Django y extrae un enlace del log de Auth. Reemplazar esas comprobaciones y la cobertura de privacidad antes de retirar Django. **F9-03, F9-04** |
+| Django Admin, `ensure_superuser` y rol de plataforma | Administración de plataforma propia en Operational, con MFA. Ser propietario de KronIAM no concede acceso a KronFlow. **F5-05** |
+
+### Decisiones de arquitectura
+
+Propuestas de este roadmap. Las marcadas con † necesitan la confirmación del propietario en F1-03.
+
+| ID | Decisión | Motivo |
+| --- | --- | --- |
+| D1 | KronIAM es un producto externo. Se consume su imagen, OIDC, introspección, directorio, manifiesto y órdenes documentadas. Nunca su base de datos ni su HTML | Es lo único que su contrato mantiene |
+| D2 | Los tokens de acceso son opacos y se validan por introspección. El emisor lo determina el canal o la configuración, no el aspecto del token | Contrato 1.0.0 |
+| D3 | La persona es `(iss, sub)`. El correo es un dato de contacto y nunca vincula | El correo puede coincidir o cambiar de dueño |
+| D4 † | **Una organización de KronIAM para KronFlow, no una por tenant.** El `organization` del token se compara con la esperada y no resuelve el tenant | Crear organizaciones y miembros no tiene API, el token lleva una sola y el registro abierto crea la cuenta en la inicial. Reconsiderar por cliente empresarial cuando exista API de escritura |
+| D5 | Tenants, membresías, invitaciones, planes, roles y permisos quedan en Operational. Los `roles` de KronIAM no conceden nada | Son datos comerciales. El plan limita los permisos y cambia sin pasar por la identidad |
+| D6 | Se mantiene el BFF de la tarea 23 para el navegador | Los tokens no llegan a Angular, une las dos audiencias y ya resolvió renovación, CSRF y varias pestañas. La alternativa, un cliente público en Angular, expone tokens a XSS |
+| D7 | Introspección en cada petición, sin caché. Si F8-02 obliga a usarla, 30 segundos como máximo | KronIAM admite 60. El margen cubre el resto del camino hasta el límite de 60 segundos |
+| D8 | Tres fronteras separadas: personas por KronIAM, servicios por `X-Internal-Token` y canales por clave de ingesta o firma | Una caída de KronIAM no debe parar WhatsApp, webhooks, worker ni campañas |
+| D9 † | KronIAM tiene su propio SMTP. `backend/mail` conserva el correo del producto | KronIAM solo habla SMTP y Mail solo ofrece HTTP |
+| D10 | Contraseñas, factores, sesiones, enlaces y claves de firma no se migran | KronIAM no los admite, y copiarlos ampliaría la exposición |
 
 ### Contrato objetivo y coexistencia
 
+```mermaid
+flowchart LR
+  P[Persona en el CRM] -->|cookie opaca| BFF["BFF en /bff/"]
+  P -->|acceso, MFA y salida| K[KronIAM 1.0.0]
+  BFF -->|código, renovación y revocación| K
+  BFF -->|token de Operational| O[Operational]
+  BFF -->|token de Agent| A[Agent]
+  O -->|introspección| K
+  A -->|introspección| K
+  A -->|contexto interno| O
+  O -->|tenant, roles, plan| DB[("Administración y schemas de tenant")]
+  C["WhatsApp, webhooks y formularios"] -->|clave de ingesta o firma| O
+  O -->|X-Internal-Token| A
+  O --> M[Mail]
+```
+
 Propuesta de integración mediante un backend para Angular (BFF) en el origen del CRM. No emite JWT de identidad. Redirige al proveedor por Authorization Code con PKCE S256, valida state, nonce, retorno exacto, firma del ID token, issuer, audiencia y tiempo. Guarda tokens cifrados del lado servidor y entrega una cookie de sesión opaca HttpOnly, Secure en HTTPS, SameSite y protección CSRF para mutaciones. El navegador nunca recibe secretos de cliente. Cambiar el contrato de almacenamiento solo tras aprobación de la transición.
 
-El BFF presenta access tokens destinados a cada API. Ambos validadores exigen prueba de actividad y audiencia del recurso mediante introspección autenticada documentada. Para JWT comprobar además firma, algoritmo permitido, kid, emisor, vigencia y tipo según perfil publicado. Para opacos exigir metadatos equivalentes por introspección. Rechazar ID y refresh tokens como acceso. Si falta una audiencia válida para Agent, bloquear su acceso directo hasta disponer de un contrato compatible. No reenviar tokens de Operational a Agent.
+El BFF presenta access tokens destinados a cada API. Ambos validadores exigen prueba de actividad y audiencia del recurso mediante introspección autenticada documentada. KronIAM 1.0.0 emite tokens de acceso opacos: se exige `active`, issuer, audiencia, sujeto, vigencia y organización esperada por introspección, sin deducir nada de su forma. Solo el ID Token es un JWT, y lo valida el BFF. Rechazar ID y refresh tokens como acceso. Si falta una audiencia válida para Agent, bloquear su acceso directo hasta disponer de un contrato compatible. No reenviar tokens de Operational a Agent.
 
 Operational resuelve el vínculo único `(iss, sub) → actor_id` estable, la autoridad vigente y la membresía activa. Agent consulta el contexto por interfaz interna autenticada tras validar su token. Tratar X-Tenant-ID como selección, nunca como prueba. Verificar permisos, plan y runtime activo en servidor antes de aplicar `schema_translate_map`. Sin schema del cliente. Denegar ante vínculo ambiguo, revocación, proveedor o contexto indisponible. Mantener separadas las fronteras de ingesta y X-Internal-Token.
 
-Migrar por persona en todos sus tenants. Estados propuestos `legacy → vinculando → externo`. Mientras se vincula solo autoriza Auth. Exigir reautenticación reciente en ambos lados o recuperación supervisada con prueba de titularidad y auditoría. Nunca unir por correo. En una transacción exclusiva cambiar autoridad e incrementar generación, invalidar sesiones anteriores y exigir nueva entrada. Todos los caminos de acceso, renovación, reset, alta y vinculación consultan la autoridad vigente. Desactivar mecanismos heredados para cuentas cambiadas. Sin fallback al otro emisor ante error. Separar perfiles de validación y claves por configuración de confianza, sin descubrir URLs desde tokens. Mantener compatibilidad Flowkron solo en el perfil antiguo y sin emitir valores heredados.
+**Solo si hay usuarios reales** ([hoy no los hay](#sin-usuarios-reales)). Migrar por persona en todos sus tenants. Estados `legacy → linking → external → blocked`, ya probados en la tarea 22. Mientras se vincula solo autoriza Auth. Exigir reautenticación reciente en ambos lados o recuperación supervisada con prueba de titularidad y auditoría. Nunca unir por correo. En una transacción exclusiva cambiar autoridad e incrementar generación, invalidar sesiones anteriores y exigir nueva entrada. Todos los caminos de acceso, renovación, reset, alta y vinculación consultan la autoridad vigente. Desactivar mecanismos heredados para cuentas cambiadas. Sin fallback al otro emisor ante error. Separar perfiles de validación y claves por configuración de confianza, sin descubrir URLs desde tokens. Mantener compatibilidad Flowkron solo en el perfil antiguo y sin emitir valores heredados.
 
 **Regla de reversión R.** Detener altas y cortes, bloquear temporalmente al actor, revocar sesiones nuevas y antiguas, comprobar estado actual, bajas y MFA, incrementar generación y restablecer una sola autoridad mediante recuperación verificada y nueva autenticación. Si no puede garantizarse paridad, mantener el bloqueo y recuperar el proveedor. Nunca reactivar contraseñas obsoletas, restaurar revocaciones caducadas ni perder cambios posteriores al corte. Registrar decisiones sin tokens ni PII.
 
+### Criterios obligatorios y dónde se validan
+
+| Criterio | Condición verificable | Tareas |
+| --- | --- | --- |
+| Código con PKCE S256, `state`, `nonce`, issuer, firma y audiencia | Cada valor alterado se rechaza, con 1.0.0 | F2-03, F3-03 |
+| Identidad por `(iss, sub)` | Un correo coincidente hostil no accede ni vincula | F5-01, F5-02 |
+| Introspección, renovación, revocación y cierre | Token revocado inactivo en la petición siguiente. Renovación única entre pestañas y procesos | F2-03, F3-03 |
+| Retirada de acceso en 60 segundos como máximo | Medido de extremo a extremo para suspensión, baja, rol, tenant y autoridad | F3-04, F8-01 |
+| KronIAM no disponible | Las personas reciben 503 sin datos. Canales, worker y webhooks siguen | F3-02, F8-02 |
+| MFA y permisos efectivos en backend | Sin segundo factor, una acción crítica se deniega en la API, no solo en Angular | F3-05 |
+| Aislamiento multi-tenant | El tenant sale de la membresía. Ni `organization` ni `X-Tenant-ID` autorizan. `schema_translate_map` sin cambios | F4-03, F8-01 |
+| Planes, suscripciones, onboarding y permisos del CRM | Paridad con Auth, sin diferencias | F4-04, F5-01 |
+| WhatsApp, webhooks, correo, agentes, campañas, consentimiento y HITL | Mismos resultados antes, durante y después del corte | F5-03, F6-04, F7-02, F8-03 |
+| Copia y reversión | Ensayo cronometrado con conteos y huellas iguales | F2-04, F8-04 |
+| Retirada de residuos de Auth | Ninguna referencia activa a JWT heredados, claves, variables, endpoints o volúmenes | F9-03 a F9-05 |
+
 ### Fases y tareas
 
-P0 protege datos y contratos, P1 habilita adopción, P2 retira infraestructura. Los IDs entre paréntesis son dependencias. Cada fila requiere evidencia de la prueba y del ensayo de reversión en un entorno descartable.
+**Prioridad.** P0 protege datos, acceso o contratos. P1 habilita la adopción. P2 retira infraestructura.
+**Estado.** `Hecha`, `En curso`, `Lista` (puede empezar), `Pendiente` (espera sus dependencias), `Decisión` (espera al propietario), `Bloqueada` o `No necesaria`.
+**Reglas comunes.** Un cambio por tarea, desactivado por defecto hasta F9. Solo datos sintéticos hasta F9-02. Una única autoridad por persona en todo momento. Cada tarea ejecuta la [validación proporcional](AGENTS.md#5-validación-proporcional-paridad-con-ci) y registra aquí su evidencia y el ensayo de su reversión. «R» es la [regla de reversión](#contrato-objetivo-y-coexistencia).
+
+```mermaid
+flowchart LR
+  F1[F1 Diagnóstico] --> F2[F2 KronIAM 1.0.0]
+  F2 --> F3[F3 OIDC y sesiones]
+  F1 --> F5[F5 Desacoplar dominio]
+  F3 --> F4[F4 Administración propia]
+  F5 --> F6[F6 Servicios y Angular]
+  F3 --> F6
+  F1 --> F7[F7 Identidades técnicas]
+  F4 --> F8[F8 Validación]
+  F6 --> F8
+  F7 --> F8
+  F8 --> F9[F9 Corte y retirada]
+```
+
+Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la definición de terminado están en el [roadmap de evolución](#roadmap-de-evolución)**, que intercala estas tareas con las de arquitectura (`A`).
+
+| Fase | Resultado | Puerta de salida |
+| --- | --- | --- |
+| F1 | Diagnóstico y decisiones | Decisiones † firmadas y uso real medido |
+| F2 | KronIAM 1.0.0 reproducible, aislado y recuperable | Contrato completo verificado en CI y restauración ensayada |
+| F3 | Acceso completo con OIDC, sin datos reales | Revocación en 60 segundos o menos y MFA exigido en las API |
+| F4 | Administración en el producto | Paridad sin diferencias y cero vínculos por correo |
+| F5 | El dominio comercial no necesita Auth | Ningún efecto de producto pasa por Django |
+| F6 | CRM y landing funcionan sin rutas de Auth | Cero llamadas a Auth en el recorrido completo |
+| F7 | Cada identidad técnica tiene dueño y destino | Cero credenciales de máquina de Auth en uso |
+| F8 | Evidencia conjunta y ensayo general | Aprobación explícita del propietario |
+| F9 | KronIAM es la única autoridad y Auth no existe | Instalación limpia, CI y smoke sin Auth |
+
+#### Fase 1. Auditoría y diagnóstico
+
+##### F1-01 · Diagnóstico con KronIAM 1.0.0
+
+- **Prioridad y estado:** P0 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Auditar Auth y sus consumidores, leer el contrato 1.0.0 y reevaluar los bloqueos. Solo documentación.
+- **Dependencias:** Tareas 01 a 23.
+- **Componentes:** `ARCHITECTURE.md`.
+- **Riesgos y mitigación:** Tomar por probado lo documentado. Las tablas separan ambas cosas.
+- **Aceptación:** Cada superficie de Auth tiene destino y cada brecha tiene tarea.
+- **Pruebas:** Lectura del código en `e8b9212` y de la documentación en `v1.0.0`. Comprobación de enlaces.
+- **Reversión:** Revertir el cambio de documentación.
+
+##### F1-02 · Uso real por instalación
+
+- **Prioridad y estado:** P0 · `Hecha` el 22 de diciembre de 2026. El propietario confirmó que no hay usuarios reales, así que no hay instalación que medir
+- **Objetivo y alcance:** Medir, con recuentos y sin datos personales, qué usa cada instalación: personas activas, inactivas, sin correo verificado, con Google, con MFA y en varios tenants. También correos duplicados o erróneos, cuentas de servicio y claves de API usadas, y tokens *Flowkron* recientes.
+- **Dependencias:** F1-01.
+- **Componentes:** `backend/auth`, `deploy/bootstrap/iam_baseline.py`.
+- **Riesgos y mitigación:** Exponer datos personales: el informe solo da totales y se ejecuta en la instalación del operador.
+- **Aceptación:** Informe repetible. Consta el último uso de cada credencial de máquina y cuántas personas necesitan trato manual.
+- **Pruebas:** Fixture sintético con cada caso. Dos ejecuciones iguales y sin escrituras.
+- **Reversión:** No cambia datos. Retirar la orden.
+- **Evidencia, 22 de diciembre de 2026:** la orden [`auth_usage_report`](backend/auth/README.md#informe-de-uso-antes-de-migrar) no escribe y solo da totales, más el identificador interno y el último uso de cada credencial. En PostgreSQL 18 corre en una transacción de solo lectura, que rechazó una escritura de prueba. [Seis pruebas](backend/auth/apps/security/test_usage_report.py) cubren cada caso, dos ejecuciones iguales y la ausencia de datos personales. Auth pasó 119 pruebas en SQLite, con una omitida por ser exclusiva de PostgreSQL. La referencia mantiene 70 rutas, 91 operaciones y 20 modelos, y suma esta orden.
+- **Límite:** La confirmación es del propietario, no de una medición. Si hay dudas sobre una instalación, ejecutar la orden en ella. Auth no registra el uso de las claves de API.
+
+##### F1-03 · Decisiones del propietario
+
+- **Prioridad y estado:** P0 · `Decisión`
+- **Objetivo y alcance:** Confirmar D4 y D9. Fijar dominio e issuer definitivos, instancia dedicada o compartida con otros productos, MFA obligatorio u opcional, registro abierto o no, proveedores externos, y objetivos de disponibilidad, pérdida (RPO) y recuperación (RTO). Aceptar o no los riesgos B9 y B10.
+- **Dependencias:** F1-01. F1-02 para dimensionar.
+- **Componentes:** Gobierno, `RELEASE_READINESS.md`.
+- **Riesgos y mitigación:** Elegir un issuer provisional obligaría a migrar clientes y perder passkeys (B13): sin decisión no hay personas reales. En una instancia compartida, el registro abierto da entrada a todas las aplicaciones de la organización inicial.
+- **Aceptación:** Cada decisión queda anotada aquí con fecha, responsable y motivo.
+- **Pruebas:** Revisión de coherencia con F2 a F9.
+- **Reversión:** Se puede revisar libremente hasta la primera persona real.
+
+#### Fase 2. KronIAM 1.0.0 como microservicio
+
+##### F2-01 · KronIAM 1.0.0 en el stack
+
+- **Prioridad y estado:** P0 · `Hecha`
+- **Objetivo y alcance:** Una sola imagen de KronIAM en el proyecto, indicada en `kroniam.yml` (entonces `1.0.0` por digest, ahora `latest`), que arranca con `docker compose up --build --wait`, en el stack normal y en la demo. Por decisión del propietario deja de ser un perfil opcional.
+- **Dependencias:** F1-01.
+- **Componentes:** [kroniam.yml](deploy/compose/kroniam.yml), [smoke.py](deploy/bootstrap/smoke.py), [oidc-lab](deploy/bootstrap/oidc-lab/run.py) y [validate.yml](.github/workflows/validate.yml).
+- **Diseño:** `kroniam-init` crea la instancia y su propietario sin red, con una contraseña al azar que nadie ve. Después arranca `kroniam`, así que nunca se publica una instancia sin inicializar. Puerto solo en loopback, volumen y red propios, sistema de solo lectura y sin capacidades. Ningún servicio de KronFlow depende de él.
+- **Evidencia del 22 de diciembre de 2026**, desde una exportación limpia, sin `.env` y con volúmenes nuevos:
+  - El stack normal y la demo arrancaron con un solo comando y pasaron su smoke, que ahora comprueba `/health/live`, `/health/ready`, issuer y PKCE. Un segundo arranque no cambió nada.
+  - Desde KronIAM no se alcanzan PostgreSQL, Redis ni Operational.
+  - Copia cifrada y restauración en otro volumen: misma instancia, misma clave de firma y segunda inicialización rechazada.
+- **Límites:** HTTP y SQLite, solo para desarrollo. El perfil de producción es F2-02. No se ejecutó en `arm64` y falta la ejecución en CI.
+- **Reversión:** Quitar `kroniam.yml` de los dos Compose y conservar el volumen. Auth no cambia.
+
+##### F2-02 · Topología de servicio
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Definir KronIAM como microservicio de KronFlow con perfil de producción: PostgreSQL propio, TLS en el proxy, secretos en archivos, sistema de solo lectura, dirección interna y mantenimiento diario. Admitir también un KronIAM remoto.
+- **Dependencias:** F2-01, F1-03, A-05.
+- **Componentes:** `deploy/compose`, `deploy/bootstrap/initialize.py`, configuración del BFF y de las API.
+- **Riesgos y mitigación:** Compartir base o red ampliaría un compromiso: base, credenciales y red propias. Por HTTP interno los tokens viajan sin cifrar: admitirlo solo para el nombre configurado en una red privada, o usar TLS (K4). Sin `KRONIAM_TRUSTED_PROXIES`, los límites de acceso contarían a todos como un cliente.
+- **Aceptación:** Navegador y servicios ven el mismo issuer. PostgreSQL y el puerto interno no se publican. KronFlow arranca y atiende canales aunque KronIAM esté apagado.
+- **Pruebas:** Topología local y remota con TLS. Intento de acceso desde redes no autorizadas. Perfil de producción que rechaza HTTP y SQLite.
+- **Reversión:** Retirar el servicio y conservar su volumen. Auth no cambia.
+
+##### F2-03 · Contrato verificado con 1.0.0
+
+- **Prioridad y estado:** P0 · `Hecha`
+- **Objetivo y alcance:** Repetir con 1.0.0 los ensayos de las tareas 21, 22 y 23, y añadir lo nuevo: salida por `POST`, claim `organization`, `amr` y `acr`, y políticas de acceso.
+- **Dependencias:** F2-01.
+- **Evidencia del 22 de diciembre de 2026**, con `latest` (commit `58c456b`), por HTTP local y por HTTPS, en [contract.mjs](deploy/bootstrap/oidc-lab/contract.mjs) y [client.mjs](deploy/bootstrap/oidc-lab/client.mjs):
+  - `run.py`, `run_apis.py` y `run_bff.py` completos. Se rechazan issuer, `state`, `nonce`, firma del ID Token, verificador PKCE y audiencia incorrectos.
+  - Solo con contraseña, `amr` es `["pwd"]` y `acr`, `"1"`. Con TOTP, `amr` incluye `otp` y `mfa`, `acr` es `"2"` y el `sub` no cambia.
+  - Pedir `acr_values=2` no exige el segundo factor. `prompt=login` vuelve a pedir la contraseña y renueva `auth_time`.
+  - `organization` coincide en el ID Token, `userinfo` y la introspección. Esta última sigue sin dar `iat`, `amr`, `acr` ni `auth_time` (B3).
+  - Exigir segundo factor en la organización deja inactivos en el acto los tokens abiertos y rechaza su renovación.
+  - La salida por `POST` pide confirmación y vuelve con su `state`. Un retorno no registrado no se sigue ni cierra la sesión.
+- **Límites:** Sin probar passkeys, códigos de recuperación, antigüedad máxima del acceso ni varias organizaciones. La CI ejecuta los tres laboratorios en cada push. Las comprobaciones nuevas aún no han pasado por ella. El laboratorio usa textos de la consola de KronIAM, que no son contrato y pueden cambiar con `latest`.
+- **Componentes:** `deploy/bootstrap/oidc-lab`, CI `oidc-lab`.
+- **Riesgos y mitigación:** Dar por buenas pruebas de otra versión. Un fallo del proveedor se anota y se comunica: no se compensa con interfaces internas.
+- **Aceptación:** Pasan todas las comprobaciones de `run.py`, `run_apis.py` y `run_bff.py`. Cada diferencia con la tabla de capacidades abre una brecha.
+- **Pruebas:** Los tres ejecutores en local y en CI, con casos negativos de issuer, audiencia, firma, `state`, `nonce` y PKCE.
+- **Reversión:** Desactivar el piloto afectado. Auth no cambia.
+
+##### F2-04 · Copia, restauración y actualización
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Operar KronIAM: copia de PostgreSQL y de sus claves, restauración aislada, paso a una versión posterior, rotación de la clave de firma y recuperación del propietario.
+- **Dependencias:** F2-02.
+- **Componentes:** `deploy/README.md`, tareas del operador.
+- **Riesgos y mitigación:** La copia de PostgreSQL y las claves salen sin cifrar: cifrarlas y guardar la clave maestra aparte. Restaurar recupera bajas y claves filtradas: reaplicar el diario y rotar.
+- **Aceptación:** Restauración dentro del RTO de F1-03, mismo `sub`, mismos clientes y ninguna sesión previa válida.
+- **Pruebas:** Ensayo cronometrado en volumen y base nuevos, con baja posterior a la copia y clave comprometida.
+- **Reversión:** Restaurar la copia con la versión anterior. KronIAM no ofrece migraciones inversas.
+
+#### Fase 3. OpenID Connect, sesiones y tokens
+
+##### F3-01 · Registro declarativo de clientes
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Registrar KronFlow con manifiestos repetibles: una aplicación y un recurso para Operational, otra para Agent, un cliente web del BFF en cada una y un cliente de introspección por API.
+- **Dependencias:** F2-03, F1-03.
+- **Componentes:** `deploy/bootstrap`, secretos del operador.
+- **Riesgos y mitigación:** Un secreto compartido uniría audiencias: uno por cliente, en archivo y rotable. Retornos exactos, sin comodines.
+- **Aceptación:** Repetir el manifiesto responde sin cambios. Un cliente no puede introspeccionar el recurso de otro. Rotar un secreto no corta sesiones más allá de lo medido.
+- **Pruebas:** Alta, repetición, rotación, retorno alterado y audiencia cruzada.
+- **Reversión:** Desactivar los clientes. No afecta a Auth.
+
+##### F3-02 · Validación en Operational y Agent
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Llevar el perfil de la tarea 22 a calidad de producción. Elegir emisor por canal o configuración (K1), comprobar `organization` esperada y separar «token inválido» de «proveedor caído» (K5).
+- **Dependencias:** F2-02, F2-03.
+- **Componentes:** `external_identity.py` y `security.py` en `backend/operational` y `backend/agent`.
+- **Riesgos y mitigación:** Probar un emisor tras fallar el otro abriría un desvío: nunca hay segundo intento. Un cambio de forma del token no debe afectar.
+- **Aceptación:** 401 ante token inactivo, de otra audiencia, ID token o renovación. 503 sin datos si falta KronIAM o el contexto. Un token opaco con puntos se valida igual.
+- **Pruebas:** Unitarias con respuestas malformadas, lentas y truncadas. Ensayo HTTP con ambos emisores. Archivo idéntico en ambas API.
+- **Reversión:** Desactivar el perfil. Después de F9-02, volver a la versión anterior.
+
+##### F3-03 · BFF listo para producción
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Completar la tarea 23 sobre el servicio extraído en A-08: límite de peticiones en `/bff/login`, cookies `__Host-` probadas con TLS, conservar `acr`, `amr` y `auth_time`, y sesión limitada para quien aún no tiene empresa (K3).
+- **Dependencias:** F3-01, F3-02, A-08.
+- **Componentes:** `identity_bff.py`, `bff_oidc.py`, `bff_store.py`, `nginx.conf`, `deploy/compose`.
+- **Riesgos y mitigación:** La sesión sin tenant podría dar más de lo debido: solo permite crear empresa, aceptar invitación o salir. Perder Redis cierra sesiones, sin alternativa insegura.
+- **Aceptación:** Entrada, renovación única, cambio de tenant y salida por HTTPS. Sin tokens en el navegador ni en los registros. Una persona sin empresa solo alcanza esas tres acciones.
+- **Pruebas:** Recorrido de la tarea 23 con TLS, dos procesos y varias personas. CSRF, repetición, retorno malicioso y agotamiento del límite.
+- **Reversión:** Publicar Angular sin `BFF_PUBLIC_PATH` y cerrar las sesiones del BFF.
+
+##### F3-04 · Retirada de acceso en 60 segundos
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Garantizar y medir el límite para suspensión o baja en KronIAM, membresía, rol, plan, tenant, salida global y cambio de autoridad. Cerrar también la sesión del navegador y las respuestas largas (K6).
+- **Dependencias:** F3-02, F3-03.
+- **Componentes:** BFF, Operational, Agent, Angular.
+- **Riesgos y mitigación:** KronIAM no avisa (B2, B4): el BFF vuelve a comprobar cada sesión activa antes de 60 segundos. Más consultas cargan al proveedor: medir en F8-02.
+- **Aceptación:** En cada caso, ningún dato nuevo pasados 60 segundos y sesión cerrada en ese plazo, también en una pestaña inactiva y en una descarga en curso.
+- **Pruebas:** Prueba cronometrada por caso con reloj monotónico, dos pestañas y dos procesos. Informa del peor valor, no de la media.
+- **Reversión:** Volver a comprobar en cada petición, sin caché.
+
+##### F3-05 · MFA y autenticación reciente
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Mantener el MFA que Auth exige hoy en acciones críticas y de plataforma (K2). El BFF guarda en servidor cómo y cuándo entró la persona, y las API lo consultan por la frontera interna.
+- **Dependencias:** F3-03, F1-03.
+- **Componentes:** BFF, contexto de identidad, permisos de Operational, Angular.
+- **Riesgos y mitigación:** La introspección no da `acr` (B3) y `acr_values` no obliga: se comprueba el `acr` recibido. Nunca se acepta una cabecera del navegador. La política de segundo factor de la organización es una segunda barrera.
+- **Aceptación:** Con `acr` 1 la acción crítica devuelve un error propio y ofrece volver a entrar. Con `acr` 2 y acceso reciente, se permite. Una llamada directa a la API sin esa prueba se deniega.
+- **Pruebas:** Matriz acción por nivel. TOTP, código de recuperación y passkey. `acr` ausente o falsificado y acceso antiguo.
+- **Reversión:** Bloquear las acciones críticas para sesiones de KronIAM.
+
+#### Fase 4. Migración de personas, organizaciones y permisos
+
+##### F4-01 · Importación de personas
+
+- **Prioridad y estado:** `No necesaria` desde el 22 de diciembre de 2026: [sin usuarios reales](#sin-usuarios-reales)
+- **Objetivo y alcance:** Exportar de Auth el identificador, correo, nombre, estado y `google_subject`, e importarlos con `kroniam import-users`. Guardar la correspondencia entre `user_id` y `sub` como vínculo preparado, sin dar acceso.
+- **Dependencias:** F1-02, F2-04, F3-01, F4-04.
+- **Componentes:** Exportador en `backend/auth`, mapa de actores en `backend/operational`.
+- **Riesgos y mitigación:** Un correo ya existente en KronIAM es conflicto y se resuelve a mano, nunca se une. El archivo contiene datos personales: cifrado, con caducidad y borrado. Corregir correos antes (B8).
+- **Aceptación:** El ensayo no escribe. Dos importaciones dan los mismos `sub`. Recuentos iguales por estado. Los suspendidos siguen suspendidos. Ninguna contraseña, factor ni rol en el archivo.
+- **Pruebas:** Duplicados, bajas, Google, correo coincidente hostil, archivo alterado e interrupción.
+- **Reversión:** Restaurar la copia de KronIAM previa y descartar los vínculos preparados. Auth no cambia.
+
+##### F4-02 · Activación, vínculo y factores
+
+- **Prioridad y estado:** `No necesaria` desde el 22 de diciembre de 2026: [sin usuarios reales](#sin-usuarios-reales)
+- **Objetivo y alcance:** Llevar a cada persona a su cuenta de KronIAM: enlace de contraseña, verificación de correo, Google y reinscripción de MFA. El vínculo pasa a `linking` y solo cambia de autoridad con prueba de titularidad. Continúa la antigua tarea 24.
+- **Dependencias:** F4-01, F3-05. F1-03 para el correo y los proveedores.
+- **Componentes:** Mapa de actores, BFF, Angular, guía de soporte.
+- **Riesgos y mitigación:** Toma de cuenta: exigir acceso reciente en Auth y en KronIAM, o recuperación supervisada y auditada. Coste manual (B7): lotes pequeños y comprobar si la recuperación por correo activa a importados. Nadie pierde MFA: quien lo tenía no pasa sin él.
+- **Aceptación:** Cada actor tiene un único `(iss, sub)`. Un correo coincidente hostil no vincula. Hay salida probada para factor perdido, buzón perdido, persona suspendida y persona en varios tenants.
+- **Pruebas:** Esos casos con SMTP simulado y Google simulado, y después con cuentas de prueba autorizadas.
+- **Reversión:** Cancelar vínculos en `linking`. Auth sigue siendo la autoridad.
+
+##### F4-03 · Organización y tenants
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Aplicar D4: una organización de KronIAM para KronFlow y correspondencia explícita en configuración. Documentar qué cambiaría para dar una organización propia a un cliente empresarial.
+- **Dependencias:** F1-03, F3-02, F4-04.
+- **Componentes:** Contexto de identidad, configuración de las API.
+- **Riesgos y mitigación:** Confundir organización con tenant cruzaría datos de clientes. El tenant sale siempre de la membresía activa y nunca se guarda el UUID de la organización como `tenant_id`.
+- **Aceptación:** Con otra `organization`, 403. Con la esperada y sin membresía, 403. Cambiar de tenant no exige otro acceso. Suspender la organización corta a todos en 60 segundos.
+- **Pruebas:** Aislamiento A/B en ambas API, organización ajena, ausente y suspendida, y `X-Tenant-ID` manipulado.
+- **Reversión:** Desactivar el perfil externo.
+
+##### F4-04 · Membresías, roles y permisos en el producto
+
+- **Prioridad y estado:** P0 · `Hecha` en laboratorio. Desactivada por defecto: Auth sigue siendo el escritor hasta la fase 9
+- **Objetivo y alcance:** Convertir los pilotos 11, 12 y 22 en el almacén definitivo de actores, vínculos, tenants, membresías, roles y permisos en Operational, con escrituras por fila y migraciones propias, fuera de los schemas de tenant.
+- **Dependencias:** Tareas 11, 12 y 22. No depende de KronIAM.
+- **Componentes:** `admin_snapshot.py`, `admin_writer.py`, `identity_authority.py`, `admin_facade.py` en Auth.
+- **Riesgos y mitigación:** Dos escritores: barrera y revisión única, como en la tarea 12. El bloqueo global y la copia completa no escalan (K7). No alterar `v3–v22`.
+- **Aceptación:** Mismos ID. Cero diferencias de permisos efectivos frente a Auth. Retirar un rol rige en la petición siguiente. Siempre queda un propietario por tenant.
+- **Pruebas:** Comparación en sombra, concurrencia, interrupción, volumen definido con F1-02 y matriz de actualización.
+- **Reversión:** Congelar, conciliar el delta inverso y devolver la escritura a Auth.
+- **Resultado:** schema `product_admin` con [migraciones propias](backend/operational/app/services/admin_migrations.py) y [escritor por filas](backend/operational/app/services/admin_writer.py). Cada cambio compara la versión anterior de sus filas y reserva solo sus tenants y personas. La [fachada de Auth](backend/auth/apps/tenants/admin_facade.py) ya no copia ni compara todo en cada petición.
+- **Evidencia, 22 de diciembre de 2026:**
+  - El [ensayo de corte](deploy/bootstrap/admin_cutover_smoke.py) terminó con paridad completa en ida y vuelta. Cubre pérdida de respuesta, confirmación perdida, un tenant lento que no frena a otro, dos propietarios que se degradan a la vez, alta de empresa, purga y borrado de una persona.
+  - Las variantes de privacidad y contacto y los laboratorios de [APIs](deploy/bootstrap/oidc-lab/apis_smoke.py) y de [navegador](deploy/bootstrap/oidc-lab/bff_smoke.py) siguen pasando sobre el nuevo almacén.
+  - Volumen sintético en un portátil, con 1.000 tenants, 10.000 personas y 14.990 membresías, una empresa con unas 5.000: consulta de 10 ms y cambio confirmado de 27 ms de mediana en Operational, sin contar la red ni Auth. Quitar un permiso a un rol de esa empresa tardó 0,5 s. La comparación completa del operador, 2,2 s.
+- **Límites:** el volumen se eligió sin medidas reales: repetir la prueba si F1-02 da cifras mayores. Compose no incluye el proceso privado. Las tablas de `product_admin` guardan correos de invitación y aún no figuran en el inventario de datos: añadirlas en F5-04 antes de usar datos reales.
+
+#### Fase 5. Desacoplar el dominio comercial y operativo
+
+##### F5-01 · Alta comercial, planes y suscripciones
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Separar crear una cuenta (KronIAM) de crear una empresa (KronFlow). Llevar a Operational el onboarding, los planes, los límites y el cambio de plan.
+- **Dependencias:** F4-04, F3-03.
+- **Componentes:** `tenants/onboarding`, `entitlements.py`, Operational, Angular.
+- **Riesgos y mitigación:** El registro abierto da cuenta a cualquiera: sin empresa ni invitación no hay acceso a datos. Límite de altas por persona y por origen.
+- **Aceptación:** Una persona nueva crea empresa y queda como `TENANT_OWNER` con runtime activo. Repetir no duplica. Plan y estado iguales a los de Auth para los tenants existentes.
+- **Pruebas:** Alta completa, vínculo por `(iss, sub)` con un correo coincidente hostil, repetición, fallo a medias, plan suspendido y paridad de límites por plan.
+- **Reversión:** Devolver el onboarding a la fachada de Auth.
+
+##### F5-02 · Invitaciones y equipo
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Mantener las invitaciones de KronFlow, que dan membresía y rol. La persona crea o usa su cuenta de KronIAM y acepta dentro del CRM. No usar las invitaciones de KronIAM, que solo dan entrada a una organización.
+- **Dependencias:** F4-04, F5-01.
+- **Componentes:** Invitaciones y miembros, `backend/mail`, Angular.
+- **Riesgos y mitigación:** Un enlace reenviado daría acceso a otra persona: exigir que el `email` verificado del ID Token coincida con el invitado, solo como condición de aceptación y no como vínculo. Si no está verificado, aprobación de quien invita.
+- **Aceptación:** Un uso, con caducidad. Otra persona no puede aceptarla. Un segundo intento falla. Aceptar no cambia otras membresías.
+- **Pruebas:** Con y sin cuenta previa, correo distinto o sin verificar, repetición, anulación y último propietario.
+- **Reversión:** Pausar invitaciones y volver a la fachada de Auth.
+
+##### F5-03 · Ciclo de vida y WhatsApp
+
+- **Prioridad y estado:** P0 · `Lista`
+- **Objetivo y alcance:** Activar de forma permanente la tarea 13: provisión, suspensión, rotación de ingesta, demo, purga y sesiones de Baileys coordinadas por Operational, con rutas propias en vez de la fachada de Django.
+- **Dependencias:** F4-04.
+- **Componentes:** `tenants/{id}/runtime`, `tenants/{id}/whatsapp`, Operational, worker, `backend/baileys`.
+- **Riesgos y mitigación:** Duplicar efectos o cerrar sesiones de WhatsApp: claves idempotentes y cola durable. La purga es irreversible: conserva espera y autorización.
+- **Aceptación:** Sin duplicados al reintentar. Las sesiones emparejadas siguen sin nuevo QR. La clave de ingesta no cambia salvo rotación pedida.
+- **Pruebas:** Pruebas de la tarea 13, cambio de coordinador con sesión simulada activa y después cuenta autorizada.
+- **Reversión:** Pausar, drenar y devolver la coordinación según el [procedimiento](backend/operational/README.md#pausa-y-reversión).
+
+##### F5-04 · Contacto, privacidad y auditoría
+
+- **Prioridad y estado:** P0 · `Lista`
+- **Objetivo y alcance:** Activar de forma permanente las tareas 14 y 15 y conservar el histórico de auditoría de Auth. Coordinar los derechos de la persona entre los dos productos.
+- **Dependencias:** F4-04.
+- **Componentes:** `contact/*`, `me/export`, `me/erase`, avatares, `audit/`, retención, `compliance/data_inventory.yaml`.
+- **Riesgos y mitigación:** KronIAM no avisa cuando alguien borra su cuenta (B2). Se detecta al fallar el acceso y con una conciliación periódica del directorio, que sí lee `client_credentials`. Que falte en el directorio abre un caso y nunca borra datos sola.
+- **Aceptación:** Traslado por lotes sin el tope de 500 filas. Exportación con la parte de KronFlow y aviso de pedir la suya a KronIAM. Salir de un tenant no borra la identidad. Restaurar no resucita bajas.
+- **Pruebas:** Ensayos 14 y 15 con volumen, baja en KronIAM, baja solo en KronFlow, directorio caído e inventario PII.
+- **Reversión:** Pausar, conciliar y devolver según el [procedimiento](deploy/README.md#piloto-de-privacidad-de-producto).
+
+##### F5-05 · Administración de plataforma
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Sustituir Django Admin y el superusuario: rol de plataforma propio en KronFlow, con MFA, para activar planes, suspender tenants, atender mensajes y revisar auditoría.
+- **Dependencias:** F4-04, F3-05.
+- **Componentes:** Django Admin, `ensure_superuser`, `IsPlatformAdminWithMfa`, Operational.
+- **Riesgos y mitigación:** Equiparar propietario de KronIAM con administrador de KronFlow concentraría poder: son roles distintos. Quedarse sin administrador: orden local auditada para designar uno.
+- **Aceptación:** Cada uso actual de Django Admin tiene sustituto o retirada justificada. Sin MFA se deniega. Ningún rol de KronIAM da acceso de plataforma.
+- **Pruebas:** Matriz de permisos, primera instalación, último administrador y recuperación.
+- **Reversión:** Mantener Django Admin hasta F9-03.
+
+#### Fase 6. Servicios y aplicaciones Angular
+
+##### F6-01 · Rutas del producto en Operational
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Publicar en Operational el reemplazo de las rutas de `tenants/`, `rbac/`, `audit/` y perfil que usa el CRM. Mantener `ApiResponse` y códigos de error, y documentar cualquier diferencia.
+- **Dependencias:** F5-01 a F5-05.
+- **Componentes:** `backend/operational`, OpenAPI, `iam_baseline.json`.
+- **Riesgos y mitigación:** Romper clientes externos: las rutas de Auth siguen durante la convivencia y su retirada se anuncia. Un cambio incompatible requiere aprobación.
+- **Aceptación:** Cada una de las 91 operaciones de Auth consta como sustituida, cubierta por KronIAM o retirada.
+- **Pruebas:** Contratos por operación, permisos positivos y negativos, y aislamiento A/B.
+- **Reversión:** Volver a dirigir el tráfico a Auth.
+
+##### F6-02 · CRM Angular
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Dirigir entrada, alta, recuperación, MFA y contraseña a KronIAM. Conectar perfil, equipo, empresa y WhatsApp a Operational, hoy no disponibles en una sesión de KronIAM. Retirar al final formularios y almacenamiento heredados.
+- **Dependencias:** F3-03 a F3-05, F6-01, A-07.
+- **Componentes:** `frontend/app`: `auth-api.service.ts`, `tenant.service.ts`, interceptor, guards, login, ajustes, mocks visuales.
+- **Riesgos y mitigación:** Perder trabajo al caducar la sesión: volver a la misma página. El acceso ocurre en páginas de KronIAM, con otra marca: explicarlo antes de salir.
+- **Aceptación:** Todas las pantallas funcionan con sesión de KronIAM y con cada estado de `kronflow-state-view`. Ningún token en el navegador.
+- **Pruebas:** Lint, unitarias, build, recorrido completo por rol, y axe en claro y oscuro.
+- **Reversión:** Compilar sin `BFF_PUBLIC_PATH`: vuelve el acceso de Auth para quien siga en él.
+
+##### F6-03 · Landing
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Dirigir contacto y derechos a Operational y revisar los enlaces de alta y acceso.
+- **Dependencias:** F5-04.
+- **Componentes:** `frontend/landing`, `nginx.conf`, `CONTACT_API_BASE_URL`.
+- **Riesgos y mitigación:** Perder mensajes al cambiar: pausa breve con 503 y conciliación. Conservar CSRF, consentimiento y límites.
+- **Aceptación:** Mensaje único, con recibo. CSRF inválido rechazado. Los textos solo describen lo que existe.
+- **Pruebas:** Ensayo de la tarea 14 a través del Nginx real, lint, pruebas y build.
+- **Reversión:** Restaurar la URL anterior y sincronizar el delta.
+
+##### F6-04 · Correo de identidad y de producto
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Dejar en `backend/mail` invitaciones, avisos y campañas. Verificación y recuperación pasan al SMTP de KronIAM. Retirar la clave de remitente que usa Auth.
+- **Dependencias:** F1-03, F5-02.
+- **Componentes:** `backend/mail`, SMTP de KronIAM, plantillas.
+- **Riesgos y mitigación:** Dos remitentes confunden y afectan a la entrega: SPF, DKIM y DMARC para ambos, y textos coherentes. KronIAM envía 5 mensajes por hora y dirección como máximo.
+- **Aceptación:** Cada tipo de mensaje tiene un solo emisor. Un fallo del SMTP de KronIAM no detiene el correo del producto.
+- **Pruebas:** Captura en servidor simulado y, después, cuenta autorizada. Idempotencia de Mail sin cambios.
+- **Reversión:** Restaurar la clave de remitente de Auth.
+
+#### Fase 7. Identidades técnicas e integraciones
+
+##### F7-01 · Credenciales de máquina de Auth
+
+- **Prioridad y estado:** P1 · `Lista`
+- **Objetivo y alcance:** Retirar `client-credentials`, `introspect`, `service-accounts` y `api-keys`. Hoy no autentican ninguna petición en Operational ni Agent, y Auth [solo administra](backend/auth/README.md) sus claves de API.
+- **Dependencias:** F1-02.
+- **Componentes:** `backend/auth/apps/security`, `seed_iam_advanced`.
+- **Riesgos y mitigación:** Un consumidor externo no visible en el repositorio: comprobar antes el último uso con la orden de F1-02. Si aparece uno, usa las credenciales con alcance de Operational.
+- **Aceptación:** Ninguna credencial activa ni ruta que las emita. Ningún permiso `api_keys.manage` sin función.
+- **Pruebas:** Búsqueda de consumidores, desactivación reversible en laboratorio y suites completas.
+- **Reversión:** Reactivar la cuenta concreta con un secreto nuevo.
+
+##### F7-02 · Comunicación entre servicios y canales
+
+- **Prioridad y estado:** P0 · `Hecha` el 22 de diciembre de 2026
+- **Objetivo y alcance:** Conservar `X-Internal-Token` y la ingesta fuera de KronIAM (D8), con una credencial por pareja de servicios y quien llama identificado en los registros. La de Auth abre solo sus rutas y se retira en F9-03.
+- **Dependencias:** Ninguna.
+- **Componentes:** [initialize.py](deploy/bootstrap/initialize.py), `internal_caller` en [security.py](backend/operational/app/core/security.py), las rutas internas de Agent y [http.ts](backend/baileys/src/http.ts) de Baileys.
+- **Diseño:** Siete parejas y una credencial de operador por servicio. [Quién llama a quién y cómo rotar](deploy/README.md#credenciales-entre-servicios). Las firmas de Meta, Twilio, Shopify y Mercado Pago y las claves de ingesta no cambian.
+- **Riesgos y mitigación:** Cortar WhatsApp al rotar: el receptor admite la credencial nueva y la anterior hasta que se retira.
+- **Aceptación:** Cumplida. La credencial de una pareja no sirve en otra, y cada llamada interna registra su origen en `caller`. Con KronIAM apagado, un mensaje sintético de WhatsApp obtuvo respuesta a través de Operational y Agent. Webhooks, worker y campañas no dependen de KronIAM y pasan en sus pruebas, que no lo arrancan.
+- **Pruebas:** Todas las rutas internas de Operational contra cada credencial en [test_internal_callers.py](backend/operational/tests/test_internal_callers.py), y equivalentes en Agent y Baileys. [test_bootstrap_credentials.py](backend/operational/tests/test_bootstrap_credentials.py) cubre la actualización, la vuelta atrás y la rotación. El smoke repite la matriz entre contenedores en cada ejecución de la CI. En Compose se rotó la pareja de WhatsApp en marcha: Operational aceptó a Baileys en cada paso.
+- **Reversión:** Desplegar la versión anterior, que vuelve a compartir las credenciales. Ensayada, y también la actualización posterior.
+- **Límites:**
+  - El worker y la API de Operational comparten credenciales y figuran como `operational`.
+  - Auth y el worker usan la misma clave de Mail hasta que el operador cree un segundo cliente.
+  - Quien tenga la credencial de Baileys puede elegir el tenant.
+  - El tráfico va sin cifrar dentro de la red de Compose (A-07).
+
+##### F7-03 · Agentes, MCP e integraciones con KronIAM
+
+- **Prioridad y estado:** P2 · `Bloqueada` por B1
+- **Objetivo y alcance:** Evaluar cuentas de servicio, agentes y MCP cuando KronIAM los publique en una versión estable. Hasta entonces, agentes IA, Tool Hub y MCP conservan sus credenciales y el control HITL de KronFlow.
+- **Dependencias:** Publicación de E6 de KronIAM.
+- **Componentes:** `backend/agent`, Tool Hub, MCP.
+- **Riesgos y mitigación:** Usar `client_credentials` para otro fin que el directorio: KronIAM no lo admite y la introspección responde inactivo.
+- **Aceptación:** Informe que compare lo publicado con las necesidades y decida adoptar o no. **No condiciona la retirada de Auth.**
+- **Pruebas:** Prueba de concepto en laboratorio al publicarse.
+- **Reversión:** No aplica: no cambia el producto.
+
+#### Fase 8. Validación integral
+
+##### F8-01 · Seguridad y aislamiento
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Revisar el conjunto con modelo de amenazas: sesión, tokens, vínculo, tenants, revocación, secretos y dependencias. Buscar una revisión externa del recorrido de acceso.
+- **Dependencias:** F3-05, F4-03, F5-02, F6-02, F7-02, A-01, A-03, A-04, A-07.
+- **Componentes:** Todos los servicios, KronIAM, `SECURITY.md`, `compliance/`.
+- **Riesgos y mitigación:** B10. Sin revisión externa, la aceptación del riesgo es explícita y consta en `RELEASE_READINESS.md`. Vigilar avisos y nuevas versiones de KronIAM: solo la última recibe correcciones.
+- **Aceptación:** Ningún hallazgo crítico o alto abierto. Ningún cruce entre tenants. Límite de 60 segundos cumplido en todos los casos.
+- **Pruebas:** Matriz de ataque: confusión de emisor, audiencia cruzada, repetición, CSRF, fijación, correo hostil, `schema_name` y tenant ajeno. Gitleaks, `pip-audit`, `npm audit` y análisis de la imagen.
+- **Reversión:** No habilitar F9.
+
+##### F8-02 · Rendimiento y disponibilidad
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Medir la introspección y el contexto en cada petición, con TLS y red, y el comportamiento ante caídas. Decidir con datos si hace falta caché (D7).
+- **Dependencias:** F3-04, F2-02, A-14.
+- **Componentes:** Operational, Agent, BFF, Redis, KronIAM.
+- **Riesgos y mitigación:** Una réplica con 2 procesos de 8 hilos (B9, B12): puede saturarse. Límite de espera, corte rápido y reserva para canales. Más caché nunca a costa de los 60 segundos.
+- **Aceptación:** Latencia y errores dentro de los umbrales de F1-03, con la carga que fije esa decisión. Con KronIAM o Redis caídos, 503 rápido, canales activos y recuperación sin intervención.
+- **Pruebas:** Carga creciente, caída y vuelta de cada pieza, respuesta lenta y renovación masiva simultánea.
+- **Reversión:** Mantener a las personas en Auth.
+
+##### F8-03 · Regresión funcional y accesibilidad
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Demostrar que el CRM hace lo mismo con KronIAM: bandeja, contactos, oportunidades, propuestas, campañas, consentimiento, HITL, WhatsApp, webhooks y correo.
+- **Dependencias:** F6-01 a F6-04, F7-02, A-13.
+- **Componentes:** Todos, `deploy/bootstrap/smoke.py`, `frontend/app/tests`.
+- **Riesgos y mitigación:** Accesibilidad de páginas ajenas: KronIAM no declara conformidad WCAG ni las probó con lector de pantalla. Revisar el recorrido de acceso y comunicar los fallos.
+- **Aceptación:** Suites completas sin nuevas exclusiones. Cero infracciones de axe en el CRM. Recorrido de acceso completo con teclado y lector de pantalla, con resultado anotado.
+- **Pruebas:** CI completa, smoke estándar y demo con KronIAM, y recorrido manual por rol. Cuenta nueva, contraseña olvidada, factor perdido y proveedores externos elegidos en F1-03, con correo simulado.
+- **Reversión:** Corregir y repetir. No habilitar F9.
+
+##### F8-04 · Ensayo general de corte y reversión
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Ejecutar F9-02 y F9-03 de principio a fin con datos sintéticos: cortar, fallar a propósito, volver a la versión anterior y cortar de nuevo.
+- **Dependencias:** F8-01 a F8-03, F2-04.
+- **Componentes:** Todos, guía de operación en `deploy/README.md`.
+- **Riesgos y mitigación:** Un paso que solo conozca quien lo escribió: lo ejecuta otra persona siguiendo la guía.
+- **Aceptación:** Cero diferencias de permisos y cero datos de CRM perdidos. Tiempos dentro de RTO y RPO. El propietario aprueba F9 por escrito.
+- **Pruebas:** Un ensayo completo con vuelta atrás y otro con caída de KronIAM durante el corte.
+- **Reversión:** Es un entorno desechable: descartarlo.
+
+#### Fase 9. Cambio de autoridad y retirada de Auth
+
+##### F9-01 · Piloto autorizado
+
+- **Prioridad y estado:** `No necesaria` desde el 22 de diciembre de 2026: [sin usuarios reales](#sin-usuarios-reales)
+- **Objetivo y alcance:** Cambiar de autoridad a un grupo pequeño de personas completas, con todos sus tenants. Es el primer uso de datos reales.
+- **Dependencias:** F8-04 y aprobación explícita.
+- **Componentes:** Producción, soporte.
+- **Riesgos y mitigación:** Fijar antes los umbrales de parada. No hay vuelta automática a Auth: solo R por persona.
+- **Aceptación:** Durante el periodo acordado, cero accesos indebidos, cero pérdidas y métricas dentro de umbral. Cada persona entra solo por KronIAM.
+- **Pruebas:** Seguimiento de errores, latencia, revocación y decisiones por emisor. Copia previa verificada.
+- **Reversión:** Detener y aplicar R a las personas afectadas.
+
+##### F9-02 · Ampliación y cierre de Auth como emisor
+
+- **Prioridad y estado:** P0 · `Pendiente`
+- **Objetivo y alcance:** Dirigir todas las entradas y altas a KronIAM y dejar de emitir y renovar JWT, en un corte único. Cerrar la ventana *Flowkron*, prevista para el 31 de enero de 2027.
+- **Dependencias:** F8-04 y aprobación explícita.
+- **Componentes:** Auth, BFF, configuración de las API.
+- **Riesgos y mitigación:** Un usuario real no previsto: ejecutar antes el informe de F1-02 en cada instalación. Si aparece alguno, detener el corte y recuperar F4-01, F4-02 y F9-01.
+- **Aceptación:** Solo KronIAM da acceso. Las API rechazan todo JWT de Auth, también los emitidos antes del corte. Copia previa verificada.
+- **Pruebas:** Intento de acceso, renovación y alta heredados, y recorrido completo con KronIAM.
+- **Reversión:** Volver a la versión anterior con la copia previa. No hay cambios de personas que conciliar.
+
+##### F9-03 · Arranque sin Auth
+
+- **Prioridad y estado:** P1 · `Pendiente`
+- **Objetivo y alcance:** Instalar y operar KronFlow con Auth apagado. Reescribir bootstrap, smoke, demo, healthchecks, dependencias de Compose y CI para KronIAM.
+- **Dependencias:** F9-02, F7-02, F5-05, F6-01 a F6-04, F7-01.
+- **Componentes:** `deploy/`, `smoke.py`, `initialize.py`, `validate.yml`.
+- **Riesgos y mitigación:** El smoke lee hoy un enlace en el registro de Django y Agent espera a `auth`. Sustituir la comprobación, no eliminarla.
+- **Aceptación:** Instalación limpia estándar y demo, y con KronIAM remoto, sin Auth ni superusuario por defecto.
+- **Pruebas:** Smoke de ambos stacks, actualización desde la versión publicada y recuperación del administrador.
+- **Reversión:** Arrancar el manifiesto anterior con la emisión de Auth bloqueada.
+
+##### F9-04 · Retirada del código y la configuración
+
+- **Prioridad y estado:** P2 · `Pendiente`
+- **Objetivo y alcance:** Eliminar `backend/auth` y todo lo exclusivo: validación JWT y *Flowkron* en las API, marcadores de revocación, `/run/kronflow` de Auth, variables, alias, montajes, rutas y pantallas antiguas. Actualizar las invariantes 2 y 3 de `AGENTS.md`, documentos, inventario PII y CI. Publicar como versión mayor.
+- **Dependencias:** F9-03 y aprobación del cambio incompatible.
+- **Componentes:** Todo el repositorio.
+- **Riesgos y mitigación:** Borrar algo compartido: Redis, Mail, credenciales internas y volúmenes aún usados se conservan. Reducir cobertura: cada prueba retirada consta con su sustituta.
+- **Aceptación:** Búsqueda sin referencias activas a `JWT_*`, `jwt_public`, `jwt_revoked`, `flowkron`, `SIGNING_KEY_*`, `auth:8000` ni `backend/auth`, salvo historial. CI y smoke verdes.
+- **Pruebas:** CI completa, instalación limpia, actualización y comprobación de enlaces.
+- **Reversión:** Volver a la versión anterior con KronIAM como autoridad.
+
+##### F9-05 · Destrucción de datos y claves de Auth
+
+- **Prioridad y estado:** P2 · `Pendiente`
+- **Objetivo y alcance:** Eliminar el schema `auth_`, los volúmenes `kronflow-jwt-keys`, `kronflow-jwt-public`, `kronflow-auth-media` y `kronflow-iam-config`, y las claves de firma. Confirmar antes que no guardan datos reales sujetos a retención.
+- **Dependencias:** F9-04, fin de la ventana de reversión y aprobación explícita.
+- **Componentes:** PostgreSQL, volúmenes, copias, Redis.
+- **Riesgos y mitigación:** Es irreversible. Antes, comprobar que auditoría, avatares y pruebas de borrado están en su destino, y que ninguna copia vigente depende de las claves.
+- **Aceptación:** Inventario sin dependencias, copia final autorizada y restaurable, y acta de destrucción sin datos personales.
+- **Pruebas:** Restauración aislada y arranque completo sin los recursos retirados.
+- **Reversión:** Posible solo antes de destruir. Después, únicamente restauración aislada de lo permitido.
+
+**Validación por cambio.** Seguir [AGENTS.md](AGENTS.md) y [validate.yml](.github/workflows/validate.yml). En backend ejecutar Ruff y suites del servicio, checks Django mientras exista y generación OpenAPI de Operational. En ambas apps afectadas ejecutar lint, test y build, además de E2E. Validar ambos Compose con `config --quiet` y `.env.example`, smoke en proyectos desechables y gitleaks con redacción al cambiar secretos o historia. Mantener [RELEASE_READINESS.md](RELEASE_READINESS.md) como puerta de producción. Aprobar por separado cambios incompatibles, despliegues y destrucción.
+
+### Trazabilidad con el plan anterior
+
+Las tareas 01 a 23 conservan su número y su evidencia. Las pendientes se reparten así y dejan de usarse:
+
+| Antes | Ahora | Cambio |
+| --- | --- | --- |
+| 24 · Identidad y soporte | F3-05, F4-01, F4-02, F5-04 | Separa importar, activar, MFA y privacidad |
+| 25 · Integraciones | F7-01 a F7-03 | Ya no espera a E6 de KronIAM: Auth se retira sin sustituir sus credenciales de máquina |
+| 31 · Ensayo y piloto | F8-04, F9-01 | Separa ensayo sintético y primer uso con datos reales |
+| 32 · Ampliación | F9-02 | Añade el cierre de la ventana *Flowkron* |
+| 41, 42 y 43 · Retirada | F9-03, F9-04, F9-05 | Mismo alcance |
+| Pilotos 11 a 15, 22 y 23 | F3-02, F3-03, F4-04, F5-03, F5-04 | Lo validado en laboratorio pasa a calidad de producción, sin repetir el diseño |
+
+Donde la evidencia histórica dice «no activar antes de la tarea 31», léase F9-02. «Tarea 24» equivale a F4-02 y «tarea 25» a F7-01.
+
+### Historial: tareas 01 a 23
+
+Las tareas 21 a 23 se probaron primero con una versión previa de KronIAM. Sus ensayos se repitieron completos con la 1.0.0 el 22 de diciembre de 2026, con el mismo resultado. Las cifras de regresión son las de cada tarea en su momento. Los pilotos siguen desactivados por defecto.
 
 | ID y responsable | Objetivo y cambio | Aceptación y validación esencial | Rollback |
 | --- | --- | --- | --- |
@@ -109,24 +1412,13 @@ P0 protege datos y contratos, P1 habilita adopción, P2 retira infraestructura. 
 | 14 P0 · Landing y producto (11) · [Validada en laboratorio](#tarea-14-contacto-y-dsar) | Migrar contacto y DSAR con rutas compatibles y cambiar CONTACT_API_BASE_URL. | Conteos iguales, envío único, CSRF inválido rechazado, límites, correo y DSAR probados. | Pausar entradas, sincronizar delta y revertir proxy y URL. |
 | 15 P0 · Privacidad (12) · [Validada en laboratorio](#tarea-15-privacidad-de-producto) | Migrar preferencias, avatares, auditoría, exportación, anonimización y retención. Separar datos de cuenta y CRM. | Verificar inventario PII de CI, integridad de ficheros, acceso restringido y restauración sin resucitar borrados. | Revertir lecturas tras sincronizar cambios y reaplicar bajas. |
 | **2 · Integración condicionada a publicación** | | | |
-| 21 P0 · Plataforma y seguridad (03) · [Validada en laboratorio](#tarea-21-oidc-con-kroniam-dev2) | Elegir nueva imagen apta para el uso previsto. Configurar externamente issuer, clientes, recursos, redirecciones y secretos separados. Probar también proveedor remoto sin contenedor local. | E3 publicado y probado con biblioteca estándar, discovery, JWKS, PKCE, rotación, introspección, revocación y salida. Mismo issuer alcanzable por navegador y servicios. TLS remoto. | Retirar clientes de prueba y volver al laboratorio aislado. |
+| 21 P0 · Plataforma y seguridad (03) · [Validada en laboratorio](#tarea-21-oidc-con-kroniam) | Elegir nueva imagen apta para el uso previsto. Configurar externamente issuer, clientes, recursos, redirecciones y secretos separados. Probar también proveedor remoto sin contenedor local. | E3 publicado y probado con biblioteca estándar, discovery, JWKS, PKCE, rotación, introspección, revocación y salida. Mismo issuer alcanzable por navegador y servicios. TLS remoto. | Retirar clientes de prueba y volver al laboratorio aislado. |
 | 22 P0 · APIs (12,21) · [Validada en laboratorio](#tarea-22-validación-por-perfil-y-autoridad-única) | Implementar validación por perfil y resolución común de contexto en ambas APIs. Aplicar control de autoridad también a Auth. | Casos 401/403 para token incorrecto, audiencia cruzada, firma inválida, suspensión, Redis o introspección caídos y tenant ajeno. Probar rotación y compatibilidad legacy. | Desactivar perfil nuevo antes del piloto. Después aplicar R. |
 | 23 P1 · BFF y Angular (22) · [Validada en laboratorio](#tarea-23-sesión-del-navegador-con-bff) | Añadir entrada, callback, sesión, renovación serializada, logout y cambio de tenant detrás de selector de cohorte. Mantener HttpClient y restringir cabeceras por origen. | E2E de varias pestañas, expiración, CSRF, replay, offline, salida global y retorno malicioso. Sin tokens externos en almacenamiento web ni logs. | Cerrar sesiones BFF y desactivar ruta nueva según R. |
-| 24 P0 · Identidad y soporte (15,23) | Probar alta, enlace, recuperación, correo, Google, MFA y privacidad contra versión publicada. Exigir reinscripción de factores antes del corte y tratamiento de cuentas sin acceso. | Probar correo coincidente hostil, factor perdido, usuario suspendido, cuenta multi-tenant y borrado parcial. Sin degradar garantías ni duplicar actores. | Cancelar vínculos pendientes y revocar autorizaciones de prueba. |
-| 25 P1 · Integraciones (22) | Registrar máquinas con E6 publicado, mapear permisos y entregar credenciales nuevas por canal seguro. Cambiar un cliente por vez. | Probar client_credentials, expiración, revocación, scopes y audiencia. Cero acceso fuera del tenant. Canales y servicios internos pasan pruebas sin cambios de confianza. | Revocar credencial nueva y reprovisionar una única anterior con secreto nuevo. |
-| **3 · Corte gradual** | | | |
-| 31 P0 · Operaciones (13,14,24,25) | Ensayar corte y R con datos sintéticos, luego piloto autorizado de personas completas. Instrumentar errores, latencia, revocación y decisiones por proveedor. | Sin diferencias de autorización ni pérdida de datos. Probar caída de IAM, recuperación y bloqueo de tokens previos en ambas APIs. Acordar umbrales de disponibilidad antes del piloto. | Detener piloto ante cualquier acceso indebido, pérdida o umbral excedido y ejecutar R. |
-| 32 P1 · Soporte y operaciones (31) | Ampliar por lotes, dirigir altas nuevas al IAM, resolver inactivos y excepciones, cerrar emisión y refresh antiguos. | Todo actor habilitado tiene vínculo probado. Inactivos bloqueados y recuperables. Cero clientes antiguos y cero uso durante la mayor vigencia residual de sesiones, tokens y enlaces más margen de reloj. | Congelar lotes y aplicar R solo a afectados, conciliando altas nuevas. |
-| **4 · Retirada** | | | |
-| 41 P2 · Plataforma y QA (32) | Ensayar arranque sin Auth. Sustituir bootstrap Django, smoke por logs, dependencias y healthchecks por instalación documentada y E2E externo. | Checkout limpio estándar y demo, perfil remoto, recuperación de propietario y pruebas de regresión completas sin Auth ni superusuario predeterminado. | Restaurar manifiesto anterior con emisor antiguo bloqueado. |
-| 42 P2 · Mantenedores (41) | Retirar backend/auth, adaptadores legacy, jobs, dependencias exclusivas, alias, montajes, configuraciones, mocks y claves web obsoletas. Actualizar AGENTS, README, auditorías, CI y release gates. | Búsqueda de referencias activas vacía, cobertura equivalente de privacidad, CI y smoke verdes. Redis, Mail, claves internas y volúmenes aún usados intactos. | Revertir versión de aplicación e infraestructura conservando autoridad externa. |
-| 43 P2 · Datos y seguridad (42) | Tras ventana de reversión, retención y aprobación explícita, retirar esquema auth_, claves, medios duplicados y marcadores exclusivos. | Inventario sin dependencias, copia restaurable autorizada, acta de destrucción y prueba final de recuperación sin Auth. | Cancelar antes de destruir. Después solo restauración aislada de datos permitidos. Destrucción de claves irreversible. |
-
-**Validación por cambio.** Seguir [AGENTS.md](AGENTS.md) y [validate.yml](.github/workflows/validate.yml). En backend ejecutar Ruff y suites del servicio, checks Django mientras exista y generación OpenAPI de Operational. En ambas apps afectadas ejecutar lint, test y build, además de E2E. Validar ambos Compose con `config --quiet` y `.env.example`, smoke en proyectos desechables y gitleaks con redacción al cambiar secretos o historia. Mantener [RELEASE_READINESS.md](RELEASE_READINESS.md) como puerta de producción. Aprobar por separado cambios incompatibles, despliegues y destrucción.
 
 ### Evidencias de fase 0
 
-21 de diciembre de 2026. Base `658c839`, exportación de Git, cuentas ficticias y proyectos Docker separados. [Procedimiento repetible](deploy/README.md#ensayo-de-fase-0-de-kroniam). El ensayo no habilita el cambio de autoridad.
+21 de diciembre de 2026. Base `658c839`, exportación de Git, cuentas ficticias y proyectos Docker separados. [Procedimiento repetible](deploy/README.md#referencia-de-auth-y-restauración). El ensayo no habilita el cambio de autoridad.
 
 | Tarea | Resultado y evidencia de ejecución |
 | --- | --- |
@@ -142,7 +1434,7 @@ Cada operación pasó también una prueba de despacho DRF. El método esperado f
 
 Las dos [pruebas FK-15](backend/operational/tests/test_operational_restore.py) pasaron en 30,468 s en conjunto con PostgreSQL 17 descartable y Docker con `--init` (el primer intento sin init agotó el tiempo de cierre de pg_ctl). Validaron pg_dump cifrado y pg_restore, referencias, aislamiento de dos schemas, consentimiento, deduplicación y reaplicación de tombstones sin resurrección de PII. El tiempo incluye preparación y cierre. Los smoke usan PostgreSQL 18. Repetir con el motor y volumen de datos del entorno destino antes de un corte real.
 
-**03 · Laboratorio.** [Perfil independiente](deploy/compose/kroniam-lab.yml) validado con Compose, imagen oficial fijada por digest, bind 127.0.0.1:8090, red y volumen propios. Proyecto `kfiamzeroa71` con propietario de prueba creado por CLI. Copia cifrada creada y comprobada por KronIAM. Tras reiniciar, live y ready devolvieron HTTP 200. Se detuvo el origen y se restauró en otro volumen. Coincidió el ID de instancia, ready devolvió 200 y la CLI rechazó una segunda inicialización. Destino detenido, proyecto desmontado sin borrar volúmenes y archivos de copia y contraseña de prueba retirados. Sin cambios en servicios ni configuración de Auth.
+**03 · Laboratorio.** Instancia aislada con propietario sintético creado por CLI, copia cifrada, reinicio y restauración en otro volumen. Se hizo con una versión previa y la sustituye el ensayo de F2-01 con la 1.0.0.
 
 ### Evidencias de fase 1
 
@@ -207,13 +1499,13 @@ Las dos [pruebas FK-15](backend/operational/tests/test_operational_restore.py) p
 | [Ensayo aislado](deploy/bootstrap/privacy_cutover_smoke.py) con tres clústeres PostgreSQL, Redis y HTTP interno | Tres perfiles verificados. Pausa con 503 y exportación anónima con 401. Se actualizaron preferencias y avatar, se comparó SHA-256 de la imagen exportada y se comprobó igualdad de bytes al reconstruir el archivo. |
 | Alcance y retención | Auditoría de otro tenant rechazada con 403. La vista autorizada omitió correo e IP y conservó la acción. Se retiró un evento sintético de 366 días. La baja del último propietario devolvió 409. La del miembro eliminó el avatar y desvinculó sus eventos. |
 | [Restauración y fallos](backend/operational/tests/test_product_privacy.py) | Tras reintroducir un teléfono obsoleto se ejecutó la reversión dos veces. En ambas se verificaron dos perfiles supervivientes. La baja impidió reimportar los datos anteriores. Se rechazaron huellas incorrectas, revisiones obsoletas, campos de identidad y credenciales internas insuficientes. |
-| Regresión | Auth pasó 110 pruebas. Operational ejecutó 216, con 215 aprobadas y una de volumen opcional omitida. Pasaron inventario PII, Ruff, OpenAPI de Operational con 207 rutas, referencia de Auth con 70 rutas, 91 operaciones y 20 modelos, y configuración Compose estándar, demo y laboratorio dev2. |
+| Regresión | Auth pasó 110 pruebas. Operational ejecutó 216, con 215 aprobadas y una de volumen opcional omitida. Pasaron inventario PII, Ruff, OpenAPI de Operational con 207 rutas, referencia de Auth con 70 rutas, 91 operaciones y 20 modelos, y configuración Compose estándar, demo y laboratorio. |
 
 **Condiciones del retorno.** Seguir el [procedimiento de pausa, conciliación y reversión](deploy/README.md#piloto-de-privacidad-de-producto). La recuperación exige conservar el diario posterior al respaldo, verificar bajas de identidad y evitar reutilización de IDs. El ensayo introdujo datos antiguos deliberadamente en una base descartable. No certifica recuperación ante pérdida simultánea de ambos orígenes ni capacidad de producción.
 
-#### Tarea 21. OIDC con KronIAM dev2
+#### Tarea 21. OIDC con KronIAM
 
-Ensayo del 2026-12-22 con `blandskron/kroniam:0.5.0.dev2` fijada por [digest](deploy/compose/kroniam-lab.yml). [Instrucciones y reversión](deploy/README.md#laboratorio-oidc-de-la-tarea-21) · [Ejecutor](deploy/bootstrap/oidc-lab/run.py) · [Cliente](deploy/bootstrap/oidc-lab/client.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
+Ensayo del 2026-12-22 con `blandskron/kroniam:1.0.0` y repetido ese día con [`latest`](deploy/compose/kroniam.yml). [Instrucciones y reversión](deploy/README.md#laboratorio-oidc-de-la-tarea-21) · [Ejecutor](deploy/bootstrap/oidc-lab/run.py) · [Cliente](deploy/bootstrap/oidc-lab/client.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
 
 | Prueba | Resultado observado |
 | --- | --- |
@@ -227,22 +1519,22 @@ La validación habilita el trabajo de integración posterior. No se habilitó co
 
 #### Tarea 22. Validación por perfil y autoridad única
 
-**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:0.5.0.dev2`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Compose no expone ninguna variable del perfil y una prueba lo comprueba. No se usaron datos, cuentas ni claves reales. [Instrucciones y reversión](deploy/README.md#laboratorio-de-apis-de-la-tarea-22) · [Ejecutor](deploy/bootstrap/oidc-lab/run_apis.py) · [Ensayo](deploy/bootstrap/oidc-lab/apis_smoke.py) · [CI oidc-lab](.github/workflows/validate.yml).
+**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:1.0.0`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Compose no expone ninguna variable del perfil y una prueba lo comprueba. No se usaron datos, cuentas ni claves reales. [Instrucciones y reversión](deploy/README.md#laboratorio-de-apis-de-la-tarea-22) · [Ejecutor](deploy/bootstrap/oidc-lab/run_apis.py) · [Ensayo](deploy/bootstrap/oidc-lab/apis_smoke.py) · [CI oidc-lab](.github/workflows/validate.yml).
 
 | Pieza | Decisión |
 | --- | --- |
-| [Perfil externo](backend/operational/app/core/external_identity.py), idéntico en Operational y Agent | Dev2 emite access tokens opacos. Cada API los valida por introspección con su propio cliente y exige `active`, emisor, audiencia exacta, sujeto y vigencia. Las URL salen de la configuración, nunca del token. Los JWT siguen el perfil de Auth. Un fallo no prueba el otro emisor. Sin caché, la revocación rige en la petición siguiente. |
+| [Perfil externo](backend/operational/app/core/external_identity.py), idéntico en Operational y Agent | KronIAM emite access tokens opacos. Cada API los valida por introspección con su propio cliente y exige `active`, emisor, audiencia exacta, sujeto y vigencia. Las URL salen de la configuración, nunca del token. Los JWT siguen el perfil de Auth. Un fallo no prueba el otro emisor. Sin caché, la revocación rige en la petición siguiente. |
 | [Contexto común](backend/operational/app/services/identity_authority.py) | El proceso privado de la tarea 12 resuelve `(iss, sub) → actor_id`, autoridad y membresía activa. X-Tenant-ID solo selecciona. Roles, permisos y plan salen del producto. Se ignoran `roles` y `organization` del proveedor. |
 | Autoridad por persona | Estados `legacy → linking → external → blocked`, con generación comparada en cada cambio y vínculo único. Los tokens anteriores al último corte no se recuperan. Los cambios de estado no tienen ruta HTTP. |
 | [Control en Auth](backend/auth/apps/shared/authority.py) | Con `IDENTITY_AUTHORITY_ENFORCED`, una persona externa no puede usar tokens ni sesiones de Auth, entrar, renovar ni restablecer su contraseña. Sin respuesta de la autoridad, se deniega. |
 
-| Prueba con dev2 real y HTTP entre servicios | Resultado observado |
+| Prueba con KronIAM real y HTTP entre servicios | Resultado observado |
 | --- | --- |
 | Antes del corte | Token de Auth 200 y token externo 403 en ambas API, también durante la vinculación. |
 | Después del corte | Externo 200 y Auth 401 en ambas API para la misma persona. En Auth, acceso 401, entrada 403 y renovación 401. Otra persona siguió con Auth sin cambios. El token externo emitido antes del corte recibió 403. |
 | Token incorrecto | 401 para audiencia cruzada entre Operational y Agent, ID token, refresh token, firma alterada y token desconocido. |
 | Tenant | 403 para tenant ajeno, sin selección y con membresía suspendida. Al bajar el rol, Agent respondió 403 y Operational mantuvo la lectura. |
-| Rotación y revocación | Acceso válido tras renovar y reemplazar la clave de firma. Un token revocado recibió 401 en la petición siguiente. Dev2 invalidó también su renovación. |
+| Rotación y revocación | Acceso válido tras renovar y reemplazar la clave de firma. Un token revocado recibió 401 en la petición siguiente. KronIAM invalidó también su renovación. |
 | Caídas | Sin Redis, token de Auth 401 y externo 200. Sin KronIAM, externo 401 y Auth 200. |
 | Reversión R | Bloqueo de ambos emisores y vuelta a Auth. La sesión antigua siguió en 401 y solo sirvió una entrada nueva. |
 
@@ -254,18 +1546,18 @@ La validación habilita el trabajo de integración posterior. No se habilitó co
 
 #### Tarea 23. Sesión del navegador con BFF
 
-**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:0.5.0.dev2`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Compose no incluye el proceso, la build normal de Angular no muestra la opción y una prueba comprueba ambas cosas. Solo se usaron datos sintéticos. [Instrucciones y reversión](deploy/README.md#sesión-del-navegador-de-la-tarea-23) · [Ejecutor](deploy/bootstrap/oidc-lab/run_bff.py) · [Recorrido](deploy/bootstrap/oidc-lab/bff.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
+**Piloto optativo validado el 22 de diciembre de 2026 con `blandskron/kroniam:1.0.0`, desactivado por defecto.** Auth sigue siendo la única autoridad del CRM. Compose no incluye el proceso, la build normal de Angular no muestra la opción y una prueba comprueba ambas cosas. Solo se usaron datos sintéticos. [Instrucciones y reversión](deploy/README.md#sesión-del-navegador-de-la-tarea-23) · [Ejecutor](deploy/bootstrap/oidc-lab/run_bff.py) · [Recorrido](deploy/bootstrap/oidc-lab/bff.mjs) · [CI oidc-lab](.github/workflows/validate.yml).
 
 | Pieza | Decisión |
 | --- | --- |
-| [Proceso BFF](backend/operational/app/identity_bff.py) | Se publica en `/bff/` del origen del CRM. Code con PKCE S256, state de un solo uso ligado al navegador, nonce y [validación completa del ID token](backend/operational/app/services/bff_oidc.py). Dev2 asigna un recurso por aplicación, así que encadena dos autorizaciones y exige el mismo sujeto. Cada API recibe solo su token. |
+| [Proceso BFF](backend/operational/app/identity_bff.py) | Se publica en `/bff/` del origen del CRM. Code con PKCE S256, state de un solo uso ligado al navegador, nonce y [validación completa del ID token](backend/operational/app/services/bff_oidc.py). KronIAM asigna un recurso por aplicación, así que encadena dos autorizaciones y exige el mismo sujeto. Cada API recibe solo su token. |
 | [Sesión](backend/operational/app/services/bff_store.py) | Cookie opaca `HttpOnly`, `SameSite=Strict` y, con HTTPS, `Secure` con prefijo `__Host-`. Tokens cifrados en Redis. Una hora de inactividad y ocho como máximo. |
 | Renovación | Un bloqueo por sesión y API la comparte entre pestañas y procesos. Se consulta la autoridad antes y después. Una salida simultánea no revive la sesión. |
 | CSRF y proxy | Token por sesión en todas las llamadas, incluidas las lecturas, y control de origen. Listas cerradas de cabeceras, solo rutas `/api/v1` y ninguna redirección. |
 | Cohorte | La build ofrece la entrada y el servidor decide: solo obtiene sesión quien tiene autoridad `external`. |
 | [Angular](frontend/app/src/app/core/interceptors/auth.interceptor.ts) | Mantiene HttpClient. No guarda tokens ni tenant de KronIAM. Cada pestaña conserva su tenant y cambiarlo recarga la aplicación. Bearer, tenant y correlación ya no se envían a otros orígenes. |
 
-| Prueba en Chromium con dev2, Angular y servicios reales | Resultado observado |
+| Prueba en Chromium con KronIAM, Angular y servicios reales | Resultado observado |
 | --- | --- |
 | Fuera de la cohorte | Entrada válida en KronIAM sin sesión en el CRM. |
 | Retorno malicioso y replay | Un retorno externo termina en `/app/home`. Los dos callbacks repetidos no abrieron nada, ni en el mismo navegador ni en otro. |
@@ -282,12 +1574,17 @@ La validación habilita el trabajo de integración posterior. No se habilitó co
 
 **Límites.** Un único motor Docker y HTTP en loopback: las cookies `Secure` con `__Host-` solo tienen prueba unitaria. Las funciones que sirve Auth, como perfil, MFA, equipo, empresa y WhatsApp, no están disponibles en una sesión de KronIAM. Falta un límite de peticiones en `/bff/login`, medir la latencia con carga y probar con varios usuarios. Tras un corte, las API deniegan al instante, pero la sesión antigua se cierra al recargar o renovar, en 10 minutos como máximo. No activar con datos reales antes de la tarea 31.
 
-### Mini-prompts independientes para KronIAM
+### Solicitudes para KronIAM
 
-Ejecutar cada solicitud en el repositorio de KronIAM. Una capacidad presente solo en desarrollo sigue pendiente para consumidores de la imagen publicada.
+Para que las valore su propietario en el repositorio de KronIAM. Ninguna se da por hecha ni condiciona este plan, que tiene alternativa para todas. Las cinco solicitudes del plan anterior quedan así: OIDC, importación, factores y privacidad están documentadas en 1.0.0, y las identidades técnicas siguen en su etapa E6.
 
-1. **Conformidad OIDC.** Lee AGENTS.md y contrasta dev2, código y evidencias de E3 ya publicado. Comprueba registro de clientes, PKCE S256, discovery, JWKS, rotación, audiencias por recurso, introspección autenticada, renovación, revocación y logout. Si falta cobertura, completa o planifica el primer bloque genérico pendiente. Entrega versión, contratos y pruebas positivas y negativas con dos APIs y cliente en Docker y remoto.
-2. **Migración de personas.** Revisa AGENTS.md, versión publicada, alta administrativa y E8 T8-05. Comprueba si existe importación documentada e idempotente con identificador externo, resultados por registro, suspensión y activación segura sin trasladar secretos. Si falta, diseña o implementa el mínimo genérico según roadmap. Prueba reintentos, colisiones de correo, bajas y recuperación sin vinculación automática.
-3. **Cuenta y factores.** Contrasta AGENTS.md, imagen y E4 con alta verificada, recuperación, TOTP obligatorio, códigos de respaldo de un uso, Google por sujeto estable y revocación global. Comprueba cómo demuestra una aplicación autenticación reciente y MFA. Para cada brecha indica tarea existente o incorpora una solución estándar genérica, con pruebas de pérdida de factor, replay y suspensión.
-4. **Privacidad personal.** Revisa AGENTS.md, imagen, API de auditoría y T4-10. Verifica exportación, anonimización, sesiones revocadas y protección del último propietario. Completa o programa solo lo ausente para cualquier usuario de la instancia. Documenta límites de retención y prueba aislamiento entre cuentas.
-5. **Identidades técnicas.** Consulta AGENTS.md, versión publicada y E6 T6-01 a T6-03. Comprueba client_credentials, claves de API, límites de audiencia y alcance, caducidad, rotación y revocación inmediata. Si hay brechas, sigue el bloque genérico correspondiente o propón la tarea faltante. Entrega ejemplos documentados y pruebas de denegación entre recursos.
+| Solicitud genérica | Brecha | Alternativa en este plan |
+| --- | --- | --- |
+| Aviso firmado de suspensión o baja, o salida por canal trasero | B2, B4 | Comprobación periódica y directorio (F3-04, F5-04) |
+| `iat`, `auth_time` y `acr` en la introspección | B3 | El BFF los guarda desde el ID Token (F3-05) |
+| Activación por lotes de personas importadas | B7 | Enlaces por lotes pequeños (F4-02) |
+| Cambio de correo por la persona | B8 | Corregir antes de importar (F1-02) |
+| Resultado de conformidad con 1.0.0 | B11 | Pruebas propias del flujo usado (F2-03) |
+| Imagen firmada y con procedencia | B10 | Digest, commit OCI y SBOM (F2-01) |
+
+KronIAM espera además un informe de integración de KronFlow (T1-18 de su [plan](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/13-roadmap.md)). Lo aporta F2-03.

@@ -27,14 +27,50 @@ services:
           # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
           - flowkron-postgres
 
+  # Gives Auth and Operational their own role before they start. Only this service and
+  # postgres can read the superuser's password.
+  postgres-roles:
+    image: postgres:18
+    user: postgres
+    read_only: true
+    entrypoint: ["sh", "-euc"]
+    # psql reads the service passwords from the files: they never appear in a command line.
+    command:
+      - |
+        cd /run/kronflow
+        PGPASSWORD="$$(cat password)"
+        export PGPASSWORD
+        exec psql -X -h postgres -U "$$(cat user)" -d "$$(cat database)" \
+          -v auth_schema="$$AUTH_SCHEMA" -v operational_schema="$$OPERATIONAL_SCHEMA" \
+          -c '\set auth_role `cat auth_role`' -c '\set auth_password `cat auth_password`' \
+          -c '\set operational_role `cat operational_role`' -c '\set operational_password `cat operational_password`' \
+          -f /database_roles.sql
+    environment:
+      AUTH_SCHEMA: ${AUTH_DATABASE_SCHEMA:-auth_}
+      OPERATIONAL_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
+    volumes:
+      - ../bootstrap/database_roles.sql:/database_roles.sql:ro
+      - kronflow-postgres-config:/run/kronflow:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [kronflow-network]
+
   redis:
     image: redis:7
+    # One user per service, written by init. Revocation markers and sessions must never be evicted
+    # to make room, and at most the last minute of changes is lost in a crash.
+    command: ["redis-server", "--aclfile", "/run/kronflow/users.acl", "--maxmemory-policy", "noeviction", "--save", "60 1"]
     ports:
       - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     volumes:
       - kronflow-redis-data:/data
+      - kronflow-redis-config:/run/kronflow:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/kronflow/operator_password)\" redis-cli --user operator ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 20

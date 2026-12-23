@@ -13,6 +13,8 @@ from sqlalchemy import inspect, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.core.rate_limit import get_limiter
 from app.core.security import hash_secret, verify_secret
 from app.core.tenant_resolver import TenantContext
 from app.public_models.capture_access import PublicCaptureForm, ScopedIntegrationCredential
@@ -255,6 +257,10 @@ def authenticate_scoped_credential(
     runtime = db.scalar(select(TenantRuntime).where(TenantRuntime.auth_tenant_id == cred.auth_tenant_id))
     if runtime is None or runtime.status != "active":
         raise HTTPException(status_code=403, detail="Tenant runtime is not active")
+
+    settings = get_settings()
+    if not get_limiter(settings).allow(f"credential:{cred.id}", settings.credential_rate_limit_per_minute):
+        raise HTTPException(status_code=429, detail="Integration credential rate limit exceeded", headers={"Retry-After": "60"})
 
     tenant = TenantContext(
         auth_tenant_id=runtime.auth_tenant_id,

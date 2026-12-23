@@ -14,7 +14,7 @@ Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). 
 
 ## API
 
-Rutas públicas con `Authorization: Bearer <JWT RS256>` emitido por `auth` (nunca refresh tokens; revocación compartida en Redis). Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}`), si no se generan, y se propagan a Operational. Inventario completo, permisos y consumidores en [AUDIT.md](AUDIT.md#4-endpoints).
+Rutas públicas con `Authorization: Bearer <JWT RS256>` emitido por `auth` (nunca refresh tokens; revocación compartida en Redis). Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}` y no solo 7 a 15 dígitos), si no se generan, y se propagan a Operational. Los registros usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas), y `GET /internal/metrics` (con `X-Internal-Token`) devuelve respuestas y latencia por ruta; `METRICS_ENABLED=false` lo desactiva. Inventario completo, permisos y consumidores en [AUDIT.md](AUDIT.md#4-endpoints).
 
 | Grupo | Rutas | Consumidor |
 | --- | --- | --- |
@@ -49,12 +49,14 @@ En el monorepo se levanta con `docker compose up --build --wait` desde la raíz 
 | `PERSISTENCE_MODE` | `operational` | `local` solo para pruebas aisladas con SQLite/PostgreSQL propio |
 | `ALLOW_LOCAL_DB_BOOTSTRAP` | `false` | Crea las tablas del blueprint local (solo pruebas) |
 | `OPERATIONAL_SERVICE_URL` | `http://operational:8001` | API interna de Operational (cliente con *pool* de conexiones, timeout 15 s, conexión 3 s) |
-| `INTERNAL_TOKEN` | — | Token compartido con Operational (en Compose, archivo en `KRONFLOW_SETTINGS_DIR`) |
-| `BAILEYS_INTERNAL_TOKEN` | — | Valida `X-Baileys-Token` del conector WhatsApp |
+| `INTERNAL_TOKEN` | — | [Credencial](../../deploy/README.md#credenciales-entre-servicios) que Agent envía a Operational, donde se llama `AGENT_CALLER_TOKEN`. En Compose, esta y las siguientes son archivos en `KRONFLOW_SETTINGS_DIR` |
+| `OPERATIONAL_CALLER_TOKEN` | — | Credencial que recibe de Operational para los turnos del webchat |
+| `BAILEYS_INTERNAL_TOKEN` | — | Credencial que recibe de Baileys en `X-Baileys-Token` |
+| `OPERATOR_TOKEN` | — | Credencial del operador para `/internal/metrics` |
 | `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | — | Clave pública RS256 de `auth` |
 | `JWT_AUDIENCE` / `JWT_ISSUER` | `kronflow` / `kronflow-auth` | Más `JWT_LEGACY_*` aceptados durante la transición |
 | `EXTERNAL_IDENTITY_*` | desactivado | Piloto KronIAM con audiencia propia y contexto resuelto por Operational. [Laboratorio](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22) |
-| `REDIS_URL` | — | Marcas de revocación de `auth` (la misma base donde las escribe) |
+| `REDIS_URL` | — | Marcas de revocación de `auth` (la misma base donde las escribe). En Compose, con un [usuario de solo lectura](../../deploy/README.md#usuarios-de-redis) |
 | `CORS_ALLOWED_ORIGINS` | `localhost:4200,8080` | Lista JSON o separada por comas |
 | `MAX_UPLOAD_BYTES`, `ALLOWED_UPLOAD_EXTENSIONS`, `LOW_CONFIDENCE_THRESHOLD` | 5 MiB, ver arriba, `0.35` | Contexto y umbral de derivación |
 | `CHAT_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL` | `auto`, —, `openai/gpt-oss-20b` | Proveedor de chat |

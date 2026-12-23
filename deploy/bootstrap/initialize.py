@@ -1,8 +1,10 @@
+import hashlib
 import os
 import secrets
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 
 def write(path: Path, value: str) -> str:
@@ -40,35 +42,129 @@ def identity(path: Path, variable: str, default: str, legacy: str, legacy_volume
     return write(path, legacy if legacy_volume else default)
 
 
-def initialize():
-    postgres = Path("/bootstrap/postgres")
-    iam = Path("/bootstrap/iam")
-    operational = Path("/bootstrap/operational")
-    agent = Path("/bootstrap/agent")
-    channel = Path("/bootstrap/channel")
+# What each service may do in Redis: only its own prefixes and only the commands its code uses.
+# "%R~" is read only. kronflow:bff:* is reserved for the browser sessions: nobody here reaches it.
+TRANSACTION = "+multi +exec +discard"
+REVOCATIONS = ("kronflow:jwt_revoked:*", "flowkron:jwt_revoked:*")
+READ_REVOCATIONS = " ".join(f"%R~{pattern}" for pattern in REVOCATIONS)
+REDIS_RULES = {
+    # :1:* is Django's cache: throttling, single-use codes and sign-in nonces.
+    "auth": f"~:1:* ~{REVOCATIONS[0]} ~{REVOCATIONS[1]} +get +mget +set +mset +del +unlink +exists "
+    f"+expire +persist +ttl +pttl +incrby +decrby {TRANSACTION}",
+    "operational": f"~kronflow:ingest_rl:* {READ_REVOCATIONS} +get +mget +zadd +zcard +zremrangebyscore +expire {TRANSACTION}",
+    "agent": f"{READ_REVOCATIONS} +get +mget",
+    "mail": "~email-gateway:* +get +set +del +eval",
+}
+CONNECTION = "+ping +hello +auth +select +echo +quit +client|setinfo +client|setname +client|id"
+BUNDLED_REDIS = {"redis", "kronflow-redis", "flowkron-redis"}
+
+
+def external_redis(variable: str) -> str:
+    """The operator's own Redis. .env.example used to set the bundled one without a password: ignore that."""
+    value = os.environ.get(variable, "").strip()
+    url = urlsplit(value)
+    return "" if url.hostname in BUNDLED_REDIS and not url.password else value
+
+
+def initialize_redis(root: Path):
+    redis = root / "redis"
+
+    def user(name: str, rules: str) -> str:
+        password = credential(redis / f"{name}_password")
+        return f"user {name} on #{hashlib.sha256(password.encode()).hexdigest()} {rules}"
+
+    lines = ["user default off", user("operator", "~* &* +@all")]
+    lines += [user(name, f"{CONNECTION} {rules}") for name, rules in REDIS_RULES.items()]
+    write(redis / "users.acl", "\n".join(lines) + "\n")
+
+    def url(name: str, database: int) -> str:
+        password = (redis / f"{name}_password").read_text(encoding="utf-8")
+        return f"redis://{name}:{quote(password, safe='')}@redis:6379/{database}"
+
+    external = external_redis("REDIS_URL")
+    revocations = external_redis("JWT_REVOCATION_REDIS_URL") or external
+    write(root / "iam/redis_url", external or url("auth", 0))
+    write(root / "operational/redis_url", external or url("operational", 2))
+    # Revocation markers live where auth writes them.
+    write(root / "operational/jwt_revocation_redis_url", revocations or url("operational", 0))
+    write(root / "agent/redis_url", revocations or url("agent", 0))
+    write(root / "mail/redis_url", url("mail", 1))
+
+
+# (who calls, who answers): the file the caller sends, the file the receiver accepts and the
+# operator's variable. The first two keep the files and values that used to be shared.
+PAIRS = {
+    ("auth", "operational"): ("iam/operational_internal_token", "operational/internal_token", "OPERATIONAL_INTERNAL_TOKEN"),
+    ("baileys", "operational"): ("channel/internal_token", "operational/baileys_internal_token", "BAILEYS_INTERNAL_TOKEN"),
+    ("agent", "operational"): ("agent/internal_token", "operational/agent_caller_token", ""),
+    ("operational", "agent"): ("operational/agent_service_token", "agent/operational_caller_token", ""),
+    ("baileys", "agent"): ("channel/agent_service_token", "agent/baileys_internal_token", ""),
+    ("auth", "baileys"): ("iam/baileys_internal_token", "channel/auth_caller_token", ""),
+    ("operational", "baileys"): ("operational/baileys_service_token", "channel/operational_caller_token", ""),
+}
+
+
+def initialize_pairs(root: Path):
+    used = set()
+    for sent, accepted, variable in PAIRS.values():
+        sent, accepted = root / sent, root / accepted
+        if not variable and sent.is_file() and sent.read_text(encoding="utf-8") in used:
+            sent.unlink()  # Shared by the version before the pairs, or by a rollback to it.
+        value = credential(sent, variable)
+        # After a rotation the previous one is still accepted, until it is retired.
+        previous = accepted.read_text(encoding="utf-8").split() if accepted.is_file() else []
+        write(accepted, "\n".join([value, *(old for old in previous if old != value and old not in used)]))
+        used.add(value)
+    # Metrics and maintenance routes. Each service has its own; no other service receives it.
+    for service in ("operational", "agent", "channel"):
+        credential(root / service / "operator_token")
+
+
+def change_pair(action: str, caller: str, receiver: str, root: Path = Path("/bootstrap")):
+    if action not in ("rotate", "retire") or (caller, receiver) not in PAIRS:
+        raise SystemExit(f"Usage: rotate|retire caller receiver. Pairs: {', '.join(' '.join(pair) for pair in PAIRS)}")
+    sent, accepted, variable = PAIRS[caller, receiver]
+    if action == "retire":
+        write(root / accepted, (root / sent).read_text(encoding="utf-8"))
+    elif variable and os.environ.get(variable):
+        raise SystemExit(f"{variable} sets this credential: change it there")
+    else:
+        (root / sent).unlink(missing_ok=True)
+        initialize_pairs(root)
+    print(f"{action} {caller} {receiver}: done")
+
+
+def initialize(root: Path = Path("/bootstrap")):
+    postgres = root / "postgres"
+    iam = root / "iam"
+    operational = root / "operational"
+    initialize_redis(root)
 
     legacy_volume = (postgres / "password").is_file() and not (postgres / "user").is_file()
-    user_name = identity(postgres / "user", "POSTGRES_USER", POSTGRES_USER, LEGACY_POSTGRES_USER, legacy_volume)
+    identity(postgres / "user", "POSTGRES_USER", POSTGRES_USER, LEGACY_POSTGRES_USER, legacy_volume)
     database_name = identity(postgres / "database", "POSTGRES_DB", POSTGRES_DB, LEGACY_POSTGRES_DB, legacy_volume)
-    password = credential(postgres / "password", "POSTGRES_PASSWORD")
-    user = quote(user_name, safe="")
-    database = quote(database_name, safe="")
-    target = f"{user}:{quote(password, safe='')}@postgres:5432/{database}"
-    write(iam / "database_url", os.environ.get("DATABASE_URL") or f"postgresql://{target}")
+    # The operator's superuser. No service receives it: database_roles.sql gives each its own role.
+    credential(postgres / "password", "POSTGRES_PASSWORD")
+
+    def target(service: str) -> str:
+        role = write(postgres / f"{service}_role", f"kronflow_{service}_service")
+        password = credential(postgres / f"{service}_password")
+        return f"{role}:{quote(password, safe='')}@postgres:5432/{quote(database_name, safe='')}"
+
+    auth_target, operational_target = target("auth"), target("operational")
+    write(iam / "database_url", os.environ.get("DATABASE_URL") or f"postgresql://{auth_target}")
     write(
         operational / "database_url",
-        os.environ.get("OPERATIONAL_DATABASE_URL") or f"postgresql+psycopg://{target}",
+        os.environ.get("OPERATIONAL_DATABASE_URL") or f"postgresql+psycopg://{operational_target}",
     )
     credential(iam / "django_secret_key", "DJANGO_SECRET_KEY")
     credential(iam / "signing_key_encryption_key", "SIGNING_KEY_ENCRYPTION_KEY")
     credential(iam / "bootstrap_admin_password")
-    token = credential(iam / "operational_internal_token", "OPERATIONAL_INTERNAL_TOKEN")
-    write(operational / "internal_token", token)
-    write(agent / "internal_token", token)
-    baileys_token = credential(channel / "internal_token", "BAILEYS_INTERNAL_TOKEN")
-    for service in (iam, operational, agent):
-        write(service / "baileys_internal_token", baileys_token)
+    initialize_pairs(root)
 
 
 if __name__ == "__main__":
-    initialize()
+    if len(sys.argv) == 4:
+        change_pair(*sys.argv[1:])
+    else:
+        initialize()

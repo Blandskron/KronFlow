@@ -7,11 +7,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.ingest.whatsapp import router as whatsapp_ingest_router
-from app.api.internal.context import router as internal_context_router
+from app.api.internal.context import router as internal_context_router, shared_router as shared_context_router
+from app.api.internal.metrics import router as internal_metrics_router
 from app.api.internal.migrations import router as internal_migrations_router
 from app.api.internal.product_privacy import router as privacy_router
 from app.api.internal.landing import router as landing_router
-from app.api.internal.tenants import router as internal_tenants_router
+from app.api.internal.tenants import router as internal_tenants_router, shared_router as shared_tenants_router
 from app.api.v1.agents import router as agents_router
 from app.api.v1.ai_extensions import router as ai_extensions_router
 from app.api.v1.ai_proposals import router as ai_proposals_router
@@ -43,7 +44,10 @@ from app.core.contracts import (
     validation_exception_handler,
 )
 from app.core.database import check_database, create_public_tables
+from app.core.http_metrics import RequestTelemetryMiddleware
+from app.core.json_logs import configure_json_logs
 from app.core.logging_filters import install_redaction
+from app.core.pii_log_filter import sanitize_log_line
 from app.core.webchat_cors import PublicWebchatCorsMiddleware
 
 
@@ -54,6 +58,7 @@ async def lifespan(app: FastAPI):
 
 
 install_redaction()
+configure_json_logs("operational", sanitize_log_line)
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 
@@ -71,14 +76,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Outermost, so embedded widgets get their own credential-less CORS before the dashboard allowlist.
+# Outside the dashboard CORS, so embedded widgets get their own credential-less CORS before the dashboard allowlist.
 app.add_middleware(PublicWebchatCorsMiddleware)
+app.add_middleware(RequestTelemetryMiddleware)
 
 app.include_router(privacy_router)
 app.include_router(landing_router)
 app.include_router(internal_tenants_router)
+app.include_router(shared_tenants_router)
 app.include_router(internal_migrations_router)
+app.include_router(internal_metrics_router)
 app.include_router(internal_context_router)
+app.include_router(shared_context_router)
 app.include_router(whatsapp_ingest_router)
 app.include_router(leads_router)
 app.include_router(opportunities_router)

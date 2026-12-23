@@ -26,8 +26,15 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:4200", "http://localhost:8080"]
     )
 
-    baileys_internal_token: str = ""
-    internal_token: str = ""
+    metrics_enabled: bool = True
+    # One credential per pair of services. The ones received may hold two, separated by a space,
+    # while a rotation is in progress.
+    internal_token: str = ""  # Received from Auth.
+    agent_caller_token: str = ""  # Received from Agent.
+    baileys_internal_token: str = ""  # Received from Baileys.
+    operator_token: str = ""  # Metrics and maintenance.
+    agent_service_token: str = ""  # Sent to Agent.
+    baileys_service_token: str = ""  # Sent to Baileys.
     jwt_public_key: str = ""
     jwt_public_key_path: str = ""
     jwt_algorithm: str = "RS256"
@@ -51,6 +58,10 @@ class Settings(BaseSettings):
     max_page_size: int = 200
     tenant_migration_version: str = "tenant_schema_v22"
     ingest_rate_limit_per_minute: int = 120
+    # Requests per credential of an integration (leads, MCP and voice).
+    credential_rate_limit_per_minute: int = Field(default=600, ge=1)
+    # Proxies in front of this service that set X-Forwarded-For. 0 ignores the header.
+    trusted_proxy_count: int = Field(default=0, ge=0)
     redis_url: str = ""
     # Redis where auth writes JWT revocation markers (PRV-007). Empty: use redis_url.
     jwt_revocation_redis_url: str = ""

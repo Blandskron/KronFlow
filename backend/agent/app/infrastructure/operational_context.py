@@ -8,7 +8,7 @@ import httpx
 from fastapi import HTTPException, status
 
 from app.core.config import get_settings
-from app.core.contracts import active_correlation, active_request_id
+from app.core.json_logs import trace_headers
 from app.infrastructure.document_processing.chunker import chunk_text
 
 
@@ -240,10 +240,7 @@ class OperationalContextClient:
         url = f"{settings.operational_service_url.rstrip('/')}{path}"
         headers = dict(kwargs.pop("headers", {}) or {})
         headers["X-Internal-Token"] = settings.internal_token
-        if (correlation := active_correlation.get()) is not None:
-            headers["X-Correlation-ID"] = correlation
-        if (request_id := active_request_id.get()) is not None:
-            headers["X-Request-ID"] = request_id
+        headers.update(trace_headers())
         try:
             response = self._client().request(method, url, headers=headers, **kwargs)
         except httpx.HTTPError as exc:

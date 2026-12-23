@@ -128,22 +128,22 @@ def prepare(config, work, cleanup, both_tenants=False):
     subprocess.run([BINARIES / "initdb", "-D", data, "-A", "trust", "-U", "pilot", "--no-locale", "-E", "UTF8"], **quiet)
     subprocess.run([BINARIES / "pg_ctl", "-D", data, "-l", work / "pg.log", "-o", f"-p 55431 -h 127.0.0.1 -k {work}", "-w", "start"], **quiet)
     cleanup.callback(subprocess.run, [BINARIES / "pg_ctl", "-D", data, "-m", "fast", "-w", "stop"], **quiet)
-    for name in ("identity", "kf_admin_stage_task22", "runtime"):
+    for name in ("identity", "product_admin", "runtime"):
         subprocess.run(["createdb", "-h", "127.0.0.1", "-p", "55431", "-U", "pilot", name], **quiet)
     cache = [redis(work)]
     cleanup.callback(lambda: (cache[0].terminate(), cache[0].wait()))
 
-    pilot_token, internal = secrets.token_urlsafe(), secrets.token_urlsafe()
+    pilot_token, internal, agent_token = (secrets.token_urlsafe() for _ in range(3))
     os.environ.update(
         DJANGO_SETTINGS_MODULE="config.settings.base", DJANGO_ALLOWED_HOSTS="testserver", DJANGO_DEBUG="True",
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
         JWT_PRIVATE_KEY_PATH=str(work / "private.pem"), JWT_PUBLIC_KEY_PATH=str(work / "public.pem"),
     )
     runpy.run_path(str(AUTH / "scripts/generate_jwt_keys.py"))
-    stage = "postgresql+psycopg://pilot@127.0.0.1:55431/kf_admin_stage_task22"
-    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(ADMIN_STAGING_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
+    stage = "postgresql+psycopg://pilot@127.0.0.1:55431/product_admin"
+    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
     common = dict(
-        INTERNAL_TOKEN=internal, JWT_PUBLIC_KEY_PATH=str(work / "public.pem"), JWT_REVOCATION_REQUIRED="true",
+        JWT_PUBLIC_KEY_PATH=str(work / "public.pem"), JWT_REVOCATION_REQUIRED="true",
         REDIS_URL="redis://127.0.0.1:16379/0", EXTERNAL_IDENTITY_ENABLED="true",
         EXTERNAL_IDENTITY_ISSUER=config["issuer"], EXTERNAL_IDENTITY_CONTEXT_URL="http://127.0.0.1:18091",
         EXTERNAL_IDENTITY_INTROSPECTION_URL=config["issuer"] + "/oauth/introspect",
@@ -158,11 +158,11 @@ def prepare(config, work, cleanup, both_tenants=False):
         )
 
     start(cleanup, "app.main:app", PORTS["operational"], OP, {
-        **common, **client("operational"), "TENANT_LIFECYCLE_ENABLED": "true",
+        **common, **client("operational"), "INTERNAL_TOKEN": internal, "AGENT_CALLER_TOKEN": agent_token, "TENANT_LIFECYCLE_ENABLED": "true",
         "DATABASE_URL": "postgresql+psycopg://pilot@127.0.0.1:55431/runtime",
     })
     start(cleanup, "app.main:app", PORTS["agent"], AGENT, {
-        **common, **client("agent"), "OPERATIONAL_SERVICE_URL": f"http://127.0.0.1:{PORTS['operational']}",
+        **common, **client("agent"), "INTERNAL_TOKEN": agent_token, "OPERATIONAL_SERVICE_URL": f"http://127.0.0.1:{PORTS['operational']}",
         "CHAT_PROVIDER": "local", "DATABASE_URL": f"sqlite:///{work}/agent.db",
     })
 
@@ -180,6 +180,7 @@ def prepare(config, work, cleanup, both_tenants=False):
 
     logging.disable(logging.CRITICAL)
     from app.services import identity_authority as identity
+    from app.services.admin_migrations import migrate
     from app.services.admin_snapshot import import_snapshot
     from apps.rbac.models import MembershipRole
     from apps.tenants.admin_export import export_admin
@@ -215,6 +216,7 @@ def prepare(config, work, cleanup, both_tenants=False):
     export_admin(work / "admin.json")
     engine = create_engine(stage)
     cleanup.callback(engine.dispose)
+    migrate(engine)
     import_snapshot(engine, (work / "admin.json").read_bytes())
     wait("http://127.0.0.1:18091/internal/admin/v1/status", "POST")
     for action in ("arm", "freeze", "sync", "activate"):

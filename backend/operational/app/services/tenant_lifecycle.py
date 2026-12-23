@@ -13,6 +13,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.json_logs import trace_headers
 from app.core.tenant_resolver import TenantContext, sanitize_schema_name
 from app.public_models.lifecycle_job import LifecycleJob as Job
 from app.public_models.tenant_runtime import TenantRuntime
@@ -74,7 +75,7 @@ def connector(settings, tenant_id, method):
     check(
         base.scheme in {"http", "https"}
         and base.hostname
-        and settings.baileys_internal_token,
+        and settings.baileys_service_token,
         503,
     )
     transport = (
@@ -90,7 +91,7 @@ def connector(settings, tenant_id, method):
         conn.request(
             method,
             path,
-            headers={"Authorization": f"Bearer {settings.baileys_internal_token}"},
+            headers={**trace_headers(), "Authorization": f"Bearer {settings.baileys_service_token}"},
         )
         response = conn.getresponse()
         check(response.status == 200, 503)
@@ -145,7 +146,7 @@ def reconcile_connector(db, job, settings):
     return data
 
 
-def retry_connectors(factory, settings):
+def retry_connectors(factory, settings, on_progress=lambda: None):
     if not settings.tenant_lifecycle_enabled or settings.tenant_lifecycle_paused:
         return 0
     with factory() as db:
@@ -161,6 +162,7 @@ def retry_connectors(factory, settings):
         ).all()
     completed = 0
     for job_id, tenant_id in due:
+        on_progress()
         try:
             with factory() as db, db.begin():
                 _lock_runtime_transition(db, tenant_id)

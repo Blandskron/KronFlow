@@ -44,6 +44,8 @@ def _snapshot(turn: WhatsAppTurn, message: Message, *, claimed=False):
         "phone": turn.phone, "external_thread_id": message.whatsapp_id,
         "reply_body": turn.reply_body, "requires_human": turn.requires_human,
         "outbound_message_id": turn.outbound_message_id, "last_error": turn.last_error,
+        # The connector derives the correlation id from it, so a resumed turn keeps the original one.
+        "external_message_id": message.external_message_id,
     }
 
 

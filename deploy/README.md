@@ -1,48 +1,135 @@
 # KronFlow Deployment (`deploy/`)
 
-El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail` y `baileys`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
+El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys`, `kroniam` y `gateway`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
 
-## Ensayo de fase 0 de KronIAM
+## KronIAM
+
+[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo. Usa `blandskron/kroniam:latest`, indicada solo en ese archivo, y no requiere pasos previos. **Auth sigue siendo la única autoridad:** ningún servicio usa KronIAM todavía y su cuenta no sirve para entrar al CRM. El cambio sigue el [roadmap](../ARCHITECTURE.md#fases-y-tareas).
+
+El primer arranque crea al propietario `admin@example.com`, o el de `KRONIAM_OWNER_EMAIL`, sin contraseña conocida. Para elegirla, pedir un enlace de un solo uso, válido 15 minutos, y abrirlo. En la demo, añadir `-f compose.demo.yaml` después de `docker compose`.
+
+```sh
+docker compose exec kroniam kroniam recover owner --email admin@example.com
+```
+
+- La consola está en `http://localhost:8090`. `KRONIAM_PORT` cambia el puerto, que forma parte del issuer: elegirlo antes del primer arranque.
+- Los datos están en el volumen `kroniam-data`. El puerto solo escucha en 127.0.0.1 y su red no alcanza PostgreSQL, Redis ni las rutas internas.
+- Es una configuración de desarrollo, con HTTP y SQLite. No registrar personas reales.
+- `latest` sigue la rama principal de KronIAM. Docker conserva la que ya descargó: para actualizarla, copiar antes el volumen y ejecutar `docker compose pull kroniam kroniam-init` y `docker compose up --wait`. La CI descarga siempre la más reciente, así que puede fallar por un cambio de KronIAM. Para producción, KronIAM recomienda fijar una versión estable.
+- Para copiar y restaurar, seguir la [guía de KronIAM](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/guias/copia.md) con un volumen nuevo como destino. Una versión posterior migra la base al arrancar: hacer antes una copia.
+
+## Gateway
+
+[gateway.yml](compose/gateway.yml) añade una entrada HTTPS única, con NGINX y una [lista cerrada de rutas](../ARCHITECTURE.md#rutas-del-gateway). Arranca con el stack y **convive con los puertos actuales**: ningún servicio depende de él todavía. La configuración es [un solo archivo](gateway/nginx.conf.template).
+
+| Dirección local | Destino |
+| --- | --- |
+| `https://kronflow.localhost:8443` | Landing y formulario de contacto |
+| `https://crm.kronflow.localhost:8443` | CRM, y las tres API bajo `/auth`, `/operational` y `/agent` |
+| `https://api.kronflow.localhost:8443` | Webhooks, formularios, webchat, MCP, ingesta y voz |
+| `https://id.kronflow.localhost:8443` | KronIAM |
+
+- **Usar el CRM:** seguir entrando por `http://localhost:8081`. La pantalla se ve por el gateway, pero su build aún llama a los puertos directos y no permite entrar desde el origen nuevo. Cambia en A-07.
+- **Certificado:** `gateway-cert` crea uno propio, válido un año, y lo renueva al arrancar cuando le quedan menos de 30 días o cambian los hosts. Si el gateway ya estaba en marcha, reiniciarlo para que lo use. El navegador avisará de que no lo conoce. Solo sirve en este equipo.
+- **Certificado propio:** poner `tls.crt` y `tls.key` en una carpeta, legibles por el usuario 101, e indicarla en `KRONFLOW_TLS_MOUNT`. Nunca se sustituye. Tras renovarlo, `docker compose exec gateway nginx -s reload -c /etc/nginx/conf.d/nginx.conf`.
+- **Hosts y puerto:** `GATEWAY_LANDING_HOST`, `GATEWAY_CRM_HOST`, `GATEWAY_API_HOST`, `GATEWAY_IDENTITY_HOST` y `GATEWAY_PORT`. Un `.env` que fije `DJANGO_ALLOWED_HOSTS` debe incluir los hosts de la landing y del CRM, o Auth responderá 400.
+- **IP del cliente:** el gateway la indica en `X-Forwarded-For`, pero Auth y Operational la ignoran mientras `TRUSTED_PROXY_COUNT=0`. Entonces cuentan como uno solo a todos los que entran por él. Poner `1` únicamente cuando nadie pueda llegar a los puertos 8000 y 8001: quien llegue podría falsificar su dirección. A-07 lo activa al cerrarlos.
+- **Límites:** 50 peticiones por segundo y cliente, con ráfagas de 200, y después `429`. No se aplica a páginas, webhooks de proveedores ni ingesta, que limita cada servicio.
+- **Registros:** una línea JSON por petición con la ruta de la tabla, el estado y la duración. Sin dirección IP, URL ni consulta. Un servicio caído se ve como `502` o `504`.
+- **Actualizar NGINX:** la imagen va fijada por digest. Cambiar etiqueta y digest juntos en `gateway.yml`.
+- **Retirarlo:** quitar `gateway.yml` de `docker-compose.yml` y de `compose.demo.yaml`, y ejecutar `docker compose up --wait --remove-orphans`.
+
+## Referencia de Auth y restauración
 
 Usar una exportación limpia de Git y un proyecto Docker nuevo para cada ensayo. No copiar archivos locales privados. [Inventario y criterios](../ARCHITECTURE.md#roadmap-de-migración-a-kroniam).
 
 Desde la raíz de esa exportación, con Python 3.12 y las dependencias de Auth, ejecutar `python deploy/bootstrap/iam_baseline.py`. El ensayo compara [la referencia](bootstrap/iam_baseline.json) con las rutas DRF, el hash del esquema y los modelos cargados. Usa SQLite en memoria y claves de prueba temporales. Solo usar `--record` para una actualización deliberada tras revisar cambios de contrato y versiones de dependencias. Ejecutar además `python -m unittest discover -s tests -p test_operational_restore.py -v` en backend/operational con las dependencias de desarrollo y KRONFLOW_TEST_POSTGRES_BIN apuntando al directorio de binarios de PostgreSQL, como usuario sin privilegios.
 
-El perfil [kroniam-lab](compose/kroniam-lab.yml) es independiente del stack. En PowerShell, con el puerto 8090 libre y desde una exportación sin configuración privada, ejecutar
-
-```powershell
-docker pull blandskron/kroniam:0.5.0.dev2
-$project = "kfiam-" + [guid]::NewGuid().ToString("N")
-$lab = @("-f", "deploy/compose/kroniam-lab.yml", "--profile", "kroniam-lab", "-p", $project)
-docker compose @lab config --quiet
-docker compose @lab up --wait
-docker compose @lab exec kroniam kroniam create_owner --email owner@example.com
-docker compose @lab restart kroniam
-docker compose @lab up --wait
-foreach ($probe in "live","ready") {
-    (Invoke-WebRequest "http://127.0.0.1:8090/health/$probe").StatusCode
-}
-```
-
-Usar una contraseña sintética interactiva. Seguir la [guía de copia y restauración de dev2](https://github.com/Blandskron/KronIAM/blob/809e197b176a1c383aded2004f37e571d493ba46/docs/guias/copia.md) con el servicio anterior, contraseña de copia independiente, volumen destino nuevo y la misma imagen por digest. Detener el origen antes de iniciar el destino. Comparar ID de instancia, disponibilidad y rechazo de segunda inicialización. Para revertir, detener el destino y ejecutar `docker compose @lab down`. Se conserva el volumen original para recuperación. No vincular este servicio con usuarios ni clientes reales.
-
 ## Ensayo de corte administrativo
 
 Ejecutar [admin_cutover_smoke.py](bootstrap/admin_cutover_smoke.py) desde una exportación limpia de Git en un contenedor descartable sin acceso a red externa. La imagen local de pruebas debe incluir Python 3.12, las dependencias de Auth y Operational, redis-server y los binarios PostgreSQL en PATH. Ejecutar con un usuario sin privilegios, `--init --rm --network none --tmpfs /tmp:rw,mode=1777` y la exportación montada en solo lectura en /repo. Desde /repo ejecutar `python -B deploy/bootstrap/admin_cutover_smoke.py` con aserciones activas. No montar configuración, datos ni claves reales.
 
-El script crea tres clústeres PostgreSQL independientes para identidad, administración y runtime, un Redis local, claves temporales y dos procesos de Operational en loopback. Comprueba el flujo DRF, la pérdida de una respuesta después de preparar la escritura, el delta inverso y la retirada de las barreras. Simula el envío de la invitación. La tarea 13 ejercita por HTTP la provisión del plan y la repetición de la rotación. [Secuencia del piloto](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12).
+El script crea tres clústeres PostgreSQL independientes para identidad, administración y runtime, un Redis local, claves temporales y dos procesos de Operational en loopback. Comprueba el flujo DRF, la pérdida de una respuesta después de proponer la escritura, dos tenants y dos propietarios a la vez, el alta, la purga, el delta inverso y la retirada de las barreras. Simula el envío de la invitación. La tarea 13 ejercita por HTTP la provisión del plan y la repetición de la rotación. [Secuencia del piloto](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12).
 
 Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, Operational y su worker. El valor predeterminado es false. Mantener los tres sincronizados y aislar las rutas internas de la red pública. La siembra requiere además el override demo y la solicitud del bootstrap local. Para ensayar exclusivamente con datos sintéticos la purga, inyectar un secreto efímero independiente `TENANT_LIFECYCLE_PURGE_TOKEN` solo en Auth y la API Operational mediante un override privado externo. El stack base no lo proporciona. Consultar [pausa y reversión](../backend/operational/README.md#ciclo-de-vida-de-tenants).
 
 ## Módulos Compose
 
 - `compose/bootstrap.yml`: servicio `init` que genera y preserva credenciales por volumen (`/bootstrap/*`).
-- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18) y `redis` (Redis 7) sobre `kronflow-network`.
+- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18), `postgres-roles` ([un rol por servicio](#roles-de-postgresql)) y `redis` (Redis 7, [un usuario por servicio](#usuarios-de-redis)) sobre `kronflow-network`.
 - `compose/backend.yml`: construye `auth`, `operational`, `operational-worker` y `agent` desde `../../backend/*` y comparte la clave pública JWT por volumen read-only.
 - `compose/frontend.yml`: construye `landing` y `app` desde `../../frontend/*`.
-- `compose/email.yml`: ejecuta `mail` sobre `kronflow-network` compartiendo Redis DB 1.
+- `compose/email.yml`: ejecuta `mail` sobre `kronflow-network`, con su usuario de Redis y la base 1.
 - `compose/whatsapp.yml`: ejecuta [baileys](../backend/baileys/README.md) en la red interna; las sesiones vinculadas persisten en `baileys-lab-sessions`.
+- `compose/gateway.yml`: ejecuta [gateway](#gateway) y `gateway-cert`, que crea el certificado local.
 - `.env.example`: overrides opcionales equivalentes a los de la raíz.
+
+## Roles de PostgreSQL
+
+`postgres-roles` ejecuta [database_roles.sql](bootstrap/database_roles.sql) en cada arranque, antes que Auth y Operational. Es repetible y solo cambia lo que falta.
+
+| Rol | Alcanza | No puede |
+| --- | --- | --- |
+| `kronflow_auth_service` | `auth_` | Leer `operational`, `public` ni los tenants. Crear schemas o roles |
+| `kronflow_operational_service` (API y worker) | `operational`, `public`, `tenant_*` y crear schemas | Leer `auth_`. Crear roles |
+| `kronflow_admin`, o `flowkron_admin` en instalaciones antiguas | Todo. Es el superusuario, reservado al operador | — |
+
+- **Actualizar:** hacer una copia y ejecutar `docker compose up --build --wait --remove-orphans`. El primer arranque traspasa la propiedad de las tablas existentes; espera hasta 60 s si alguna está en uso y, si no lo consigue, no cambia nada y falla. Los schemas ajenos a KronFlow no se tocan.
+- **`.env` privado:** `DATABASE_URL` y `OPERATIONAL_DATABASE_URL` tienen prioridad. Si apuntan al superusuario, vaciarlas para usar los roles.
+- **Base propia:** ejecutar el mismo SQL con `psql` como superusuario, dando las seis variables que indica su cabecera, y escribir después las dos URL.
+- **Restaurar:** cargar la copia como operador con `--no-owner --no-privileges` y ejecutar `docker compose run --rm postgres-roles`, que asigna los propietarios, antes de iniciar los servicios.
+- **Rotar una contraseña:** borrar `auth_password` u `operational_password` del volumen `kronflow-postgres-config` y ejecutar `docker compose up --wait --force-recreate`.
+- **Volver atrás:** desplegar la versión anterior. Usa el superusuario, que conserva el acceso a todo.
+
+## Usuarios de Redis
+
+`init` genera una contraseña por servicio y escribe los permisos en el volumen `kronflow-redis-config`. Sin contraseña no se entra. Cada usuario solo tiene los comandos que su código usa: [initialize.py](bootstrap/initialize.py).
+
+| Usuario | Claves | Caducidad |
+| --- | --- | --- |
+| `auth` | `:1:*` (caché de Django: límites y códigos de un solo uso) y `*:jwt_revoked:*` | Hasta 24 h |
+| `operational` (API y worker) | `kronflow:ingest_rl:*`. Solo lectura de `*:jwt_revoked:*` | 65 s |
+| `agent` | Solo lectura de `*:jwt_revoked:*` | — |
+| `mail` | `email-gateway:*` | Idempotencia 24 h, webhooks 7 días |
+| `operator` | Todas. Para el healthcheck y el operador | — |
+
+`kronflow:bff:*` queda reservado para las sesiones del navegador: ningún servicio actual lo alcanza.
+
+- **Entrar como operador:** `docker compose exec redis sh -c 'REDISCLI_AUTH="$(cat /run/kronflow/operator_password)" redis-cli --user operator'`.
+- **Persistencia:** Redis guarda en disco al parar y, si hay cambios, cada 60 s. Un corte brusco puede perder el último minuto, incluida una revocación. Nunca expulsa claves para hacer sitio.
+- **Actualizar:** `docker compose up --build --wait --remove-orphans`. Datos y sesiones se conservan. Los `REDIS_URL` y `JWT_REVOCATION_REDIS_URL` sin contraseña que apunten al Redis incluido, como el del antiguo `.env.example`, se ignoran.
+- **Redis propio:** indicar en esas dos variables una dirección externa. Los permisos por servicio quedan entonces a cargo del operador.
+- **Rotar una contraseña:** borrar `<usuario>_password` del volumen `kronflow-redis-config` y ejecutar `docker compose up --wait --force-recreate`.
+- **Volver atrás:** desplegar la versión anterior, que lee los mismos datos sin contraseña.
+
+## Credenciales entre servicios
+
+`init` genera una credencial para cada pareja y entrega a cada servicio solo las suyas. La de una pareja recibe `401` o `403` en las rutas de otra. El registro `request_completed` indica en `caller` quién llamó.
+
+| Llama | Recibe | Rutas |
+| --- | --- | --- |
+| Auth | Operational | Ciclo de vida del tenant, contacto, privacidad y datos de la demo |
+| Auth | Baileys | Sesión de WhatsApp |
+| Agent | Operational | Contexto del agente y estado del tenant |
+| Operational (API y worker) | Agent | Turnos del webchat |
+| Operational (API y worker) | Baileys | Mensajes y sesión de WhatsApp |
+| Baileys | Operational | Ingesta de WhatsApp |
+| Baileys | Agent | Turnos de WhatsApp |
+| Operador | Operational, Agent y Baileys | Métricas, migraciones y sesión de laboratorio. Una credencial por servicio, en su archivo `operator_token` |
+
+- **Actualizar:** `docker compose up --build --wait --remove-orphans`. No hay que configurar nada.
+- **Valores propios:** `OPERATIONAL_INTERNAL_TOKEN` es la credencial de Auth hacia Operational, y `BAILEYS_INTERNAL_TOKEN` la de Baileys hacia Operational. Las demás siempre se generan.
+- **Correo:** Mail identifica a cada cliente de `INTERNAL_CLIENTS_JSON`. Para separar el worker de Auth, crear un segundo cliente y poner su clave en `OPERATIONAL_MAIL_INTERNAL_API_KEY`.
+- **Fuera de Compose:** cada servicio necesita ahora todas sus credenciales. Los nombres están en la configuración de [Operational](../backend/operational/README.md#configuracion-principal), [Agent](../backend/agent/README.md#configuración) y [Baileys](../backend/baileys/README.md#configuración).
+- **Volver atrás:** desplegar la versión anterior. Vuelve a compartir las credenciales por sí sola.
+
+Rotar una pareja sin cortar el servicio, por ejemplo `baileys operational` (quien llama y quien recibe):
+
+1. `docker compose run --rm init python /initialize.py rotate baileys operational`. El receptor admitirá la credencial nueva y la anterior.
+2. Reiniciar el receptor: `docker compose restart operational`. Cuando esté sano, reiniciar a quien llama: `docker compose restart baileys`.
+3. `docker compose run --rm init python /initialize.py retire baileys operational` y reiniciar otra vez el receptor. La anterior deja de servir.
+
+Si quien llama es Operational, reiniciar también `operational-worker`. Si la credencial viene de una variable, cambiarla ahí y recrear los servicios, y después ejecutar el paso 3.
 
 ## Validación y seguridad
 
@@ -76,22 +163,24 @@ En una exportación limpia y el entorno aislado del ensayo administrativo, ejecu
 3. En Auth ejecutar `python manage.py privacy_cutover product`. Verificar conteo, huellas y paridad. Ante errores mantener la pausa y conciliar. Solo tras verificar, reiniciar en product. Probar exportación propia, permisos de equipo, avatar y auditoría cruzada. La copia local se mantiene para compatibilidad durante la transición.
 4. Para restaurar, aislar primero el destino. Recuperar las bajas de Auth y el diario product_erasures desde una fuente posterior a la copia. Conservar identificadores y volver a aplicar las revocaciones de Auth antes de reabrir. Para revertir las lecturas ejecutar en paused `python manage.py privacy_cutover auth`, comprobar los archivos reconstruidos y las bajas, y solo entonces volver a auth. Si se perdió el diario o aparecen usuarios activos con bajas no levantar el servicio.
 
-El laboratorio de KronIAM usa su propio volumen iam-dev2-data. No reutilizar volúmenes de dev1. La imagen de desarrollo es independiente de PRODUCT_PRIVACY_MODE. Para comprobar el contrato tras la inicialización consultar `http://localhost:8090/.well-known/openid-configuration` y el jwks_uri anunciado. No configurar este issuer en las APIs del CRM.
+KronIAM es independiente de PRODUCT_PRIVACY_MODE. No configurar su issuer en las APIs del CRM.
 
 ## Laboratorio OIDC de la tarea 21
 
-El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial fijada por digest en el [perfil de referencia](compose/kroniam-lab.yml). Desde la raíz del repositorio, con Docker activo y sin levantar el stack de KronFlow, ejecutar lo siguiente.
+El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial indicada en [kroniam.yml](compose/kroniam.yml). Usa una instancia desechable, no la del stack. Desde la raíz del repositorio, con Docker activo, ejecutar lo siguiente.
 
 ```sh
-docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run.py
 ```
 
 Con `local` se ejecuta solo la prueba de loopback. Con `tls` se ejecutan el escenario HTTPS y una segunda conexión de cliente independiente. Los dos manifiestos [KronFlow](bootstrap/oidc-lab/kronflow.toml) y [Agent](bootstrap/oidc-lab/agent.toml) declaran recursos distintos, un cliente web confidencial y dos clientes de introspección. Cada registro se repite en una instancia nueva. La CLI genera secretos separados en tmpfs. Solo el proceso servidor del cliente los recibe por entrada estándar. El navegador usa un formulario de acceso de laboratorio y el callback de loopback escucha únicamente en 127.0.0.1.
 
 - Local usa `http://localhost:8000` en una red compartida exclusivamente por los contenedores del ensayo. El puerto no se publica en el host.
-- TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia manual de 8090.
+- TLS usa `https://id.example.test:8443`. Chromium y Node confían en el certificado efímero del proxy mediante sus almacenes de confianza. El proveedor se encuentra en otra dirección de la red interna de Docker. No se desactiva la verificación TLS. No se usa la instancia de 8090.
 - Solo el ejecutor de las instancias efímeras ordena rotaciones. Primero comprueba el solapamiento. Para verificar un cambio de firma en la misma ejecución usa el procedimiento de reemplazo inmediato en esa misma instancia desechable y vuelve a descubrir las claves. No ejecutar el procedimiento de emergencia en una instancia compartida.
+
+Al final, [contract.mjs](bootstrap/oidc-lab/contract.mjs) comprueba `amr`, `acr`, `auth_time`, `organization`, la política de segundo factor y la salida por `POST`. Maneja la consola de KronIAM por sus textos visibles: si falla tras actualizar la imagen, revisar primero si cambiaron.
 
 ### Consumidor remoto independiente
 
@@ -101,10 +190,10 @@ Para revertir, detener el ensayo. En una terminación normal el ejecutor retira 
 
 ## Laboratorio de APIs de la tarea 22
 
-[run_apis.py](bootstrap/oidc-lab/run_apis.py) comprueba tokens reales de KronIAM dev2 contra Auth, Operational y Agent. Requiere Docker, Git y Python 3.11 o posterior. Desde la raíz del repositorio, ejecutar lo siguiente.
+[run_apis.py](bootstrap/oidc-lab/run_apis.py) comprueba tokens reales de KronIAM contra Auth, Operational y Agent. Requiere Docker, Git y Python 3.11 o posterior. Desde la raíz del repositorio, ejecutar lo siguiente.
 
 ```sh
-docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_apis.py
 ```
 
@@ -116,7 +205,7 @@ La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo
 | `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL`, `EXTERNAL_IDENTITY_CONTEXT_URL` | HTTPS, o HTTP solo en loopback. |
 | `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |
 | `EXTERNAL_IDENTITY_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`, distinto de `INTERNAL_TOKEN`. |
-| `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en dev2. Una vida mayor se rechaza. |
+| `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en KronIAM 1.0.0. Una vida mayor se rechaza. |
 
 En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose no propaga estas variables.
 
@@ -124,10 +213,10 @@ Para revertir antes de un piloto, desactivar el perfil en ambas API y después e
 
 ## Sesión del navegador de la tarea 23
 
-[run_bff.py](bootstrap/oidc-lab/run_bff.py) recorre en Chromium la entrada, la renovación y la salida con KronIAM dev2, la build de Angular y los servicios reales. Requiere lo mismo que el laboratorio anterior. La primera ejecución construye la imagen de Angular y puede tardar varios minutos.
+[run_bff.py](bootstrap/oidc-lab/run_bff.py) recorre en Chromium la entrada, la renovación y la salida con KronIAM, la build de Angular y los servicios reales. Requiere lo mismo que el laboratorio anterior. La primera ejecución construye la imagen de Angular y puede tardar varios minutos.
 
 ```sh
-docker build -t kf-oidc-client:dev2 deploy/bootstrap/oidc-lab
+docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_bff.py
 ```
 

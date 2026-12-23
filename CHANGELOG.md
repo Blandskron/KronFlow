@@ -4,7 +4,17 @@ All notable changes to KronFlow. Versions follow [SemVer 2.0.0](https://semver.o
 
 ## Unreleased
 
-_No changes yet._
+- **KronIAM starts with the stack** (`blandskron/kroniam:latest`, console on port 8090, `KRONIAM_PORT` and `KRONIAM_OWNER_EMAIL`), in both the standard and the demo Compose. It does not handle sign-in yet: `backend/auth` remains the only identity authority.
+- **Security: one outbound HTTP client in Operational.** Webhooks, connectors and remote MCP servers now share the same rules: HTTPS to public addresses only, connecting to the address that was checked, no redirects, and a limit on total time and response size. Destinations that relied on a redirect or on a private address are refused. `HTTP_PROXY`/`HTTPS_PROXY` are not used for these calls.
+- **Fix:** a webhook receiver that answered `200` with a non-JSON body interrupted the tenant's worker cycle. The delivery is now recorded as completed.
+- **Security: one PostgreSQL role per service.** Auth reaches only `auth_`, and Operational only `operational`, `public` and the tenant schemas. Neither uses the superuser any more. The first start hands existing tables over: back up first. A private `.env` that sets `DATABASE_URL` or `OPERATIONAL_DATABASE_URL` keeps its own credentials ([guide](deploy/README.md#roles-de-postgresql)).
+- **Security: Redis needs a password, and each service has its own user.** A service cannot read or delete another one's keys. Data and sessions survive the upgrade, and the old `REDIS_URL` of `.env.example` is ignored. Tools that connect to the published port need the `operator` user ([guide](deploy/README.md#usuarios-de-redis)).
+- **Security: one credential per pair of services.** They replace the shared `X-Internal-Token` and the Baileys token. Each one opens only its own routes, and logs name the caller. Compose generates them and can rotate them without downtime ([guide](deploy/README.md#credenciales-entre-servicios)). Two changes need action: metrics now use the `operator_token` of each service, and deployments without Compose must set the new variables.
+- **One id per operation.** `X-Correlation-ID` now follows a message through Baileys, Operational, Agent, the worker and Mail, and is stored with outbox jobs. It is never sent to third parties. An id made only of 7 to 15 digits is replaced, because it may be a phone number.
+- **JSON logs with the same fields in every backend service.** They replace the plain-text logs and the access logs, which wrote full URLs. Update any log parser that read the old format; in Baileys, `tenant` is now `tenant_id`, `msg` is `message` and `level` is a name.
+- **HTTPS gateway beside the current ports.** NGINX on port 8443 (`GATEWAY_PORT`) with a closed list of routes and a local certificate. Nothing depends on it yet: keep using the current addresses. A private `.env` that sets `DJANGO_ALLOWED_HOSTS` must add the gateway hosts to use it ([guide](deploy/README.md#gateway)).
+- **Limits that work behind a proxy and with several replicas.** Operational can read the client address from the gateway (`TRUSTED_PROXY_COUNT`, `0` by default, as in Auth), and the ingest quota per origin is shared through Redis. New: each integration credential (leads, MCP, voice) is limited to 600 requests per minute, `CREDENTIAL_RATE_LIMIT_PER_MINUTE`, and then answers `429` with `Retry-After`.
+- **Worker heartbeat and internal metrics.** Compose marks a hung worker as `unhealthy` in under a minute. `GET /internal/metrics` (Operational, Agent) and `GET /internal/baileys/metrics` need the internal credential; `METRICS_ENABLED=false` turns them off.
 
 ## v2.0.0 — 2026-12-11
 

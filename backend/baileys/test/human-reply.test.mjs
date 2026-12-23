@@ -5,6 +5,9 @@ import test from "node:test";
 import { WhatsAppConnection } from "../dist/connection.js";
 import { createHttpServer } from "../dist/http.js";
 
+// The same credential for every caller: who may call what has its own test.
+const callers = token => ({ auth: token, operational: token, operator: token });
+
 async function listen(t, server) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -40,7 +43,7 @@ test("internal human reply endpoint enforces auth, validation, connection state,
     t,
     createHttpServer(
       { start: async () => {}, snapshot: () => ({ status: "disconnected" }) },
-      token,
+      callers(token),
       (id) => sessions.get(id) ?? { start: async () => {}, stop: async () => {}, snapshot: () => ({ status: "disconnected" }) },
     ),
   );

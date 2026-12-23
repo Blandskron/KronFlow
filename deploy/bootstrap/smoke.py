@@ -12,9 +12,118 @@ from urllib.parse import unquote_plus, urlencode
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
+from gateway_smoke import check_gateway
+
 
 def endpoint(variable, default):
     return f"http://localhost:{os.getenv(variable, default)}"
+
+
+def check_database_roles(project, standard):
+    """Each service connects with its own role and is refused in the other one's schemas."""
+    compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project, "exec", "-T", "postgres"]
+
+    def psql(role, statement):
+        # The image trusts connections from inside its own container.
+        login = 'psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -At -d "$(cat /run/kronflow/database)" -U "$1" -c "$2"'
+        return subprocess.run(compose + ["sh", "-c", login, "sh", role, statement], capture_output=True, text=True, encoding="utf-8")
+
+    auth, operational = "kronflow_auth_service", "kronflow_operational_service"
+    sessions = psql(auth, "SELECT DISTINCT usename FROM pg_stat_activity WHERE client_addr IS NOT NULL AND client_addr <> '127.0.0.1'")
+    assert set(sessions.stdout.split()) <= {auth, operational}, "A service still connects as another role"
+    for role, allowed, refused in (
+        (auth, "auth_.django_migrations", "operational.tenant_runtime"),
+        (operational, "operational.tenant_runtime", "auth_.django_migrations"),
+    ):
+        assert psql(role, f"SELECT count(*) FROM {allowed}").returncode == 0, (role, allowed)
+        denied = psql(role, f"SELECT count(*) FROM {refused}")
+        assert denied.returncode and "permission denied" in denied.stderr, (role, refused)
+
+
+def check_redis_users(project, standard):
+    """Each service reaches its own keys only, and nobody enters without a password."""
+    compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project, "exec", "-T", "redis"]
+
+    assert "NOAUTH" in subprocess.run(compose + ["redis-cli", "get", "x"], capture_output=True, text=True, check=True).stdout
+    owners = {
+        "auth": (":1:smoke", "kronflow:jwt_revoked:smoke", "flowkron:jwt_revoked:smoke"),
+        "operational": ("kronflow:ingest_rl:smoke",),
+        "mail": ("email-gateway:smoke",),
+        "bff": ("kronflow:bff:smoke",),
+    }
+    writes = ("set {} 1", "del {}", "zadd {} 1 a", "expire {} 1", "eval x 1 {}")
+    expected = {}
+    for user in ("auth", "operational", "agent", "mail"):
+        for owner, keys in owners.items():
+            for key in keys:
+                expected[f"{user} get {key}"] = user == owner or ("jwt_revoked" in key and user in ("operational", "agent"))
+                for command in writes:
+                    if user != owner:
+                        expected[f"{user} {command.format(key)}"] = False
+        for command in ("flushall", "keys *", "scan 0", "config get x", "acl list"):
+            expected[f"{user} {command}"] = False
+    # The server evaluates each command as that user without running it.
+    login = 'REDISCLI_AUTH="$(cat /run/kronflow/operator_password)" exec redis-cli --user operator'
+    script = "".join(f"ACL DRYRUN {command}\n" for command in expected)
+    answers = subprocess.run(compose + ["sh", "-c", login], input=script, capture_output=True, text=True, check=True).stdout.splitlines()
+    assert [answer == "OK" for answer in answers] == list(expected.values()), dict(zip(expected, answers))
+
+
+def check_service_pairs(project, standard):
+    """The credential of each pair of services opens the routes of that pair and no other."""
+    compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project, "exec", "-T"]
+
+    def secret(service, name):
+        return subprocess.run([*compose, service, "cat", f"/run/kronflow/{name}"], capture_output=True, text=True, check=True).stdout
+
+    tokens = {
+        "auth>operational": secret("auth", "operational_internal_token"),
+        "auth>baileys": secret("auth", "baileys_internal_token"),
+        "agent>operational": secret("agent", "internal_token"),
+        "operational>agent": secret("operational", "agent_service_token"),
+        "operational>baileys": secret("operational", "baileys_service_token"),
+        "baileys>operational": secret("baileys", "internal_token"),
+        "baileys>agent": secret("baileys", "agent_service_token"),
+        **{f"operator>{service}": secret(service, "operator_token") for service in ("operational", "agent", "baileys")},
+    }
+    assert len(set(tokens.values())) == len(tokens), "Two pairs share a credential"
+    turn = {"conversation_id": "1", "customer": {"external_id": "smoke"}, "message": {"type": "text", "content": "Hola", "attachments": []}}
+    missing = 999999999  # No such workspace: an accepted call changes nothing.
+    operational, agent, baileys = "http://operational:8001", "http://agent:8002", "http://baileys:3001/internal/baileys"
+    routes = [
+        (f"{operational}/internal/tenants/{missing}/lifecycle/session", "X-Internal-Token", None, ["auth>operational"]),
+        (f"{operational}/internal/tenants/{missing}/runtime", "X-Internal-Token", None, ["auth>operational", "agent>operational"]),
+        (f"{operational}/internal/tenants/{missing}/context/status", "X-Internal-Token", None, ["agent>operational"]),
+        (f"{operational}/internal/metrics", "X-Internal-Token", None, ["operator>operational"]),
+        (f"{operational}/api/v1/ingest/whatsapp/runtime-ready", "X-Baileys-Token", None, ["baileys>operational"]),
+        (f"{agent}/api/v1/agent/internal/tenants/{missing}/messages", "X-Internal-Token", {**turn, "channel": "webchat"}, ["operational>agent"]),
+        (f"{agent}/api/v1/agent/internal/whatsapp/{missing}", "X-Baileys-Token", {**turn, "channel": "whatsapp"}, ["baileys>agent"]),
+        (f"{agent}/internal/metrics", "X-Internal-Token", None, ["operator>agent"]),
+        (f"{baileys}/tenants/{missing}/session", "Authorization", None, ["auth>baileys", "operational>baileys"]),
+        (f"{baileys}/tenants/{missing}/messages", "Authorization", {}, ["operational>baileys"]),
+        (f"{baileys}/metrics", "Authorization", None, ["operator>baileys"]),
+    ]
+    probes, expected = [], []
+    for url, header, payload, accepted in routes:
+        for pair, token in tokens.items():
+            value = f"Bearer {token}" if header == "Authorization" else token
+            probes.append([url, {header: value, "X-KronFlow-Tenant": str(missing), "Content-Type": "application/json"}, payload])
+            expected.append((url, pair, pair in accepted))
+    # Baileys publishes no port, so the calls start inside the network. The credentials travel by stdin.
+    script = """
+import json, sys, urllib.error, urllib.request
+for url, headers, payload in json.load(sys.stdin):
+    data = None if payload is None else json.dumps(payload).encode()
+    try:
+        status = urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=15).status
+    except urllib.error.HTTPError as error:
+        status = error.code
+    print(status)
+"""
+    run = subprocess.run([*compose, "operational", "python", "-c", script], input=json.dumps(probes), capture_output=True, text=True, check=True)
+    statuses = [int(line) for line in run.stdout.split()]
+    wrong = [(url, pair, status) for (url, pair, allowed), status in zip(expected, statuses) if (status not in (401, 403)) != allowed]
+    assert len(statuses) == len(expected) and not wrong, wrong
 
 
 def main(project, standard=False):
@@ -54,6 +163,16 @@ def main(project, standard=False):
     assert fetch(operational + "/readyz")["status"] == "ready"
     assert fetch(agent + "/ready")["status"] == "ready"
 
+    issuer = endpoint("KRONIAM_PORT", "8090")
+    for probe in ("live", "ready"):
+        fetch(f"{issuer}/health/{probe}")
+    discovery = fetch(issuer + "/.well-known/openid-configuration")
+    assert discovery["issuer"] == issuer and discovery["code_challenge_methods_supported"] == ["S256"]
+
+    check_database_roles(project, standard)
+    check_redis_users(project, standard)
+    check_service_pairs(project, standard)
+
     if standard:
         compose = ["docker", "compose", "-p", project]
         check = "from django.contrib.auth import get_user_model; assert not get_user_model().objects.filter(is_superuser=True).exists()"
@@ -72,7 +191,8 @@ def main(project, standard=False):
         headers = {"Authorization": f"Bearer {onboarded['access']}", "X-Tenant-ID": str(onboarded["tenant_id"])}
         assert "TENANT_OWNER" in onboarded["roles"]
         assert isinstance(fetch(operational + "/api/v1/leads", headers=headers), dict)
-        print("Verified clean standard stack, no superuser, account verification, first workspace and access to its Operational data.")
+        check_gateway(compose, headers)
+        print("Verified clean standard stack, no superuser, account verification, first workspace, access to its Operational data and the gateway.")
         return
 
     compose = ["docker", "compose", "-f", "compose.demo.yaml", "-p", project, "exec", "-T"]
@@ -146,6 +266,8 @@ def main(project, standard=False):
     )
     assert simulation["sources"] and "orquidea" in simulation["reply"]["content"].lower()
 
+    check_gateway(["docker", "compose", "-f", "compose.demo.yaml", "-p", project], headers)
+
     csrf = fetch(auth + "/api/v1/contact/csrf/", headers={"Origin": landing})
     contact = fetch(
         auth + "/api/v1/contact/messages/",
@@ -176,7 +298,7 @@ def main(project, standard=False):
     headers = {"Authorization": f"Bearer {session['access']}", "X-Tenant-ID": str(session["tenant_id"])}
     assert isinstance(fetch(operational + "/api/v1/leads", headers=headers), dict)
     fetch(agent + "/api/v1/context/documents", headers=headers)  # raises unless 2xx
-    print("Verified landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection and workspace suspension/reactivation.")
+    print("Verified landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection, the gateway and workspace suspension/reactivation.")
 
 
 if __name__ == "__main__":

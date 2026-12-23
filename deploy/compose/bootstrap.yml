@@ -10,6 +10,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       DATABASE_URL: ${DATABASE_URL:-}
       OPERATIONAL_DATABASE_URL: ${OPERATIONAL_DATABASE_URL:-}
+      REDIS_URL: ${REDIS_URL:-}
+      JWT_REVOCATION_REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
       SIGNING_KEY_ENCRYPTION_KEY: ${SIGNING_KEY_ENCRYPTION_KEY:-}
       OPERATIONAL_INTERNAL_TOKEN: ${OPERATIONAL_INTERNAL_TOKEN:-}
@@ -21,6 +23,8 @@ services:
       - kronflow-operational-config:/bootstrap/operational
       - kronflow-agent-config:/bootstrap/agent
       - kronflow-channel-config:/bootstrap/channel
+      - kronflow-redis-config:/bootstrap/redis
+      - kronflow-mail-config:/bootstrap/mail
 
 volumes:
   kronflow-postgres-config:
@@ -28,3 +32,5 @@ volumes:
   kronflow-operational-config:
   kronflow-agent-config:
   kronflow-channel-config:
+  kronflow-redis-config:
+  kronflow-mail-config:

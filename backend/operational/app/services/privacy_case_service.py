@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 import hashlib
 import json
@@ -1233,7 +1234,9 @@ def run_tenant_policy_retention_sweep(
     return {"skipped_legal_hold": False, "swept_at": current, "counts": counts, "cleanup_log_id": cleanup.id}
 
 
-def run_due_retention_sweeps(session_factory, *, now: datetime | None = None) -> dict:
+def run_due_retention_sweeps(
+    session_factory, *, now: datetime | None = None, on_progress: Callable[[], None] = lambda: None,
+) -> dict:
     """Run automated retention sweep across all active tenants (invoked periodically by operational-worker)."""
     current = now.astimezone(UTC) if now is not None else datetime.now(UTC)
     swept = 0
@@ -1242,6 +1245,7 @@ def run_due_retention_sweeps(session_factory, *, now: datetime | None = None) ->
     with session_factory() as db:
         runtimes = list(db.scalars(select(TenantRuntime).where(TenantRuntime.status == "active")).all())
     for runtime in runtimes:
+        on_progress()
         tenant = TenantContext(
             auth_tenant_id=runtime.auth_tenant_id,
             tenant_slug=runtime.tenant_slug,

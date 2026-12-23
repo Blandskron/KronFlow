@@ -1,0 +1,81 @@
+# Single public entry (A-05). It runs beside the published ports and no service depends on it yet.
+services:
+  # A certificate for this machine only. It never replaces one that KronFlow did not create.
+  gateway-cert:
+    image: python:3.12-slim
+    network_mode: none
+    entrypoint: ["sh", "-euc"]
+    command:
+      - |
+        cd /tls
+        if [ -s tls.crt ] && [ -s tls.key ]; then
+          openssl x509 -in tls.crt -noout -subject | grep -q "KronFlow local" || exit 0
+          valid=true
+          openssl x509 -in tls.crt -noout -checkend 2592000 > /dev/null || valid=false
+          for host in $$HOSTS; do
+            openssl x509 -in tls.crt -noout -checkhost "$$host" | grep -q "does match" || valid=false
+          done
+          if $$valid; then exit 0; fi
+        fi
+        names="$$(for host in $$HOSTS; do printf ',DNS:%s' "$$host"; done)"
+        umask 077
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -noenc -days 365 \
+          -subj "/O=KronFlow local/CN=$${HOSTS%% *}" -addext "subjectAltName=$${names#,}" \
+          -addext "extendedKeyUsage=serverAuth" -keyout tls.key.new -out tls.crt.new
+        # 101 is the user of the gateway.
+        chown 101:101 tls.key.new tls.crt.new
+        mv tls.key.new tls.key
+        mv tls.crt.new tls.crt
+    environment:
+      HOSTS: >-
+        ${GATEWAY_LANDING_HOST:-kronflow.localhost} ${GATEWAY_CRM_HOST:-crm.kronflow.localhost}
+        ${GATEWAY_API_HOST:-api.kronflow.localhost} ${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}
+    volumes:
+      - ${KRONFLOW_TLS_MOUNT:-kronflow-gateway-tls}:/tls
+
+  gateway:
+    image: nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["nginx", "-c", "/etc/nginx/conf.d/nginx.conf", "-g", "daemon off;"]
+    environment:
+      NGINX_ENVSUBST_FILTER: ^GATEWAY_
+      GATEWAY_LANDING_HOST: ${GATEWAY_LANDING_HOST:-kronflow.localhost}
+      GATEWAY_CRM_HOST: ${GATEWAY_CRM_HOST:-crm.kronflow.localhost}
+      GATEWAY_API_HOST: ${GATEWAY_API_HOST:-api.kronflow.localhost}
+      GATEWAY_IDENTITY_HOST: ${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}
+    ports:
+      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${GATEWAY_PORT:-8443}:8443"
+    volumes:
+      - ../gateway/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
+      - ${KRONFLOW_TLS_MOUNT:-kronflow-gateway-tls}:/etc/kronflow/tls:ro
+    depends_on:
+      gateway-cert:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    # Lets open requests finish.
+    stop_signal: SIGQUIT
+    stop_grace_period: 30s
+    restart: unless-stopped
+    networks:
+      - kronflow-network
+      # It forwards only the listed routes, so KronIAM still cannot reach the other network.
+      - kroniam-network
+
+volumes:
+  kronflow-gateway-tls:
+
+networks:
+  kronflow-network:
+    driver: bridge
+  kroniam-network:

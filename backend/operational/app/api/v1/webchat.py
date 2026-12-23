@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.network import client_address
 from app.core.security import CurrentPrincipal, require_permission
 from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
 from app.schemas.webchat import (
@@ -65,7 +66,7 @@ def public_webchat_create_session(
     origin: str | None = Header(default=None, alias="Origin"),
     db: Session = Depends(get_db),
 ):
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = client_address(request)
     return create_webchat_session(
         db,
         widget_key=widget_key,

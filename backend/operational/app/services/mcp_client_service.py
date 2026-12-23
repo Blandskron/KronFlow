@@ -4,8 +4,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from typing import Any, Callable
-import urllib.error
-import urllib.request
 
 from fastapi import HTTPException
 from sqlalchemy import inspect, select
@@ -13,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.crypto import decrypt_value, encrypt_value
+from app.core.outbound import OutboundError, request_external
 from app.core.pii_scrubber import scrub_payload
 from app.core.tenant_resolver import TenantContext
 from app.schemas.mcp_client import RemoteMcpInvokeIn, RemoteMcpServerCreateIn
@@ -61,22 +60,16 @@ def _server_to_dict(row: RemoteMcpServer) -> dict[str, Any]:
 
 
 def _default_jsonrpc_transport(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
-    _validate_webhook_url(url)
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", **headers},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            raw = resp.read().decode("utf-8") or "{}"
-            parsed = json.loads(raw)
-            return parsed if isinstance(parsed, dict) else {"result": parsed}
-    except urllib.error.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Remote MCP server returned HTTP {exc.code}") from None
-    except (urllib.error.URLError, json.JSONDecodeError, OSError) as exc:
-        raise HTTPException(status_code=502, detail=f"Remote MCP transport failed: {exc}") from None
+        res = request_external("POST", url, headers=headers, payload=body)
+    except OutboundError as exc:
+        raise HTTPException(status_code=502, detail=f"Remote MCP transport failed: {exc.code}") from None
+    if not res.ok:
+        raise HTTPException(status_code=502, detail=f"Remote MCP server returned HTTP {res.status}")
+    parsed = res.json()
+    if parsed is None and res.body.strip():
+        raise HTTPException(status_code=502, detail="Remote MCP transport failed: outbound_invalid_response")
+    return parsed if isinstance(parsed, dict) else {} if parsed is None else {"result": parsed}
 
 
 def list_remote_mcp_servers(db: Session, tenant: TenantContext) -> list[dict[str, Any]]:

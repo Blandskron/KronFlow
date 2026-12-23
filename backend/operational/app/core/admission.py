@@ -3,8 +3,16 @@ from threading import Lock
 from time import monotonic
 
 from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
+from app.core.config import get_settings
+from app.core.network import client_address
+
+
+ORIGIN_LIMIT = 600
+# Protects this process, so each replica has its own.
+PROCESS_LIMIT = 3000
 
 _lock = Lock()
 _origins = OrderedDict()
@@ -12,13 +20,12 @@ _global = deque()
 
 
 def admit_ingest_request(request: Request):
-    # Deliberately ignore forwarded headers: only a trusted proxy may aggregate peers.
-    origin = request.client.host if request.client else "unknown"
+    origin = client_address(request)
     now = monotonic()
     with _lock:
         while _global and _global[0] <= now - 60:
             _global.popleft()
-        if len(_global) >= 3000:
+        if len(_global) >= PROCESS_LIMIT:
             raise HTTPException(status_code=429, detail="Ingest admission limit exceeded")
         if origin not in _origins and len(_origins) >= 4096:
             # Do not evict a live origin and allow an attacker to reset its quota.
@@ -30,10 +37,16 @@ def admit_ingest_request(request: Request):
         window = _origins.setdefault(origin, deque())
         while window and window[0] <= now - 60:
             window.popleft()
-        if len(window) >= 600:
+        if len(window) >= ORIGIN_LIMIT:
             raise HTTPException(status_code=429, detail="Ingest origin limit exceeded")
         window.append(now)
         _global.append(now)
+
+
+def _admitted_by_all_replicas(origin: str) -> bool:
+    from app.core.rate_limit import get_limiter  # It imports the tenant resolver, which imports this module.
+
+    return get_limiter(get_settings()).allow_shared(f"origin:{origin}", ORIGIN_LIMIT)
 
 
 class IngestAdmissionMiddleware:
@@ -46,6 +59,8 @@ class IngestAdmissionMiddleware:
         request = Request(scope)
         try:
             admit_ingest_request(request)
+            if not await run_in_threadpool(_admitted_by_all_replicas, client_address(request)):
+                raise HTTPException(status_code=429, detail="Ingest origin limit exceeded")
         except HTTPException as exc:
             return await JSONResponse({"detail": exc.detail}, status_code=exc.status_code)(scope, receive, send)
         request.state.ingest_admitted = True

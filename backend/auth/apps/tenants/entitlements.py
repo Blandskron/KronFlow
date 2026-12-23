@@ -33,9 +33,10 @@ def subscription_summary(tenant):
     from .admin_facade import access_context
 
     context = access_context.get()
-    if context is not None and str(tenant.pk) in context["plans"]:
-        plan = context["plans"][str(tenant.pk)]
-        if tenant.plan == plan["plan"] and tenant.subscription_status == plan["status"]:
+    if context is not None:
+        plan = context.plan(tenant)
+        # They differ only while this same request is changing the plan.
+        if plan and tenant.plan == plan["plan"] and tenant.subscription_status == plan["status"]:
             return plan
     return {
         "plan": tenant.plan,

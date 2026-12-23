@@ -1,4 +1,4 @@
-"""Task 22 lab: real dev2 tokens against Auth, Operational and Agent. Synthetic data only."""
+"""Task 22 lab: real KronIAM tokens against Auth, Operational and Agent. Synthetic data only."""
 
 import io
 import json
@@ -12,7 +12,7 @@ from pathlib import Path
 from run import CLIENT, IMAGE, docker, stop
 
 ROOT = Path(__file__).resolve().parents[3]
-APIS = "kf-identity-apis:dev2"
+APIS = "kf-identity-apis:lab"
 ISSUER = "http://localhost:8000"
 RESOURCES = {
     "operational": "https://operational.example.test",
@@ -64,7 +64,7 @@ def build():
 def register(provider, name):
     manifest = MANIFEST.format(name=name, resource=RESOURCES[name]).encode()
     docker("exec", "-i", provider, "sh", "-c", "cat > /tmp/app.toml", data=manifest)
-    output = docker("exec", provider, "kroniam", "register_application", "/tmp/app.toml")
+    output = docker("exec", provider, "kroniam", "register-application", "/tmp/app.toml")
     clients = {}
     for line in output.splitlines():
         for kind in ("web", "api"):
@@ -90,7 +90,7 @@ def provide(cleanup, name):
     docker("exec", name, "kroniam", "migrate")
     email, password = "owner@example.com", secrets.token_urlsafe(32)
     docker("exec", "-i", name, "sh", "-c", "umask 077; cat > /tmp/owner", data=password.encode())
-    docker("exec", name, "kroniam", "create_owner", "--email", email, "--password-file", "/tmp/owner")
+    docker("exec", name, "kroniam", "create-owner", "--email", email, "--password-file", "/tmp/owner")
     clients = {key: register(name, key) for key in RESOURCES}
     docker("exec", "-d", name, "kroniam", "serve")
     docker("exec", name, "python", "-c", f"""
@@ -126,7 +126,7 @@ def main():
         network = "container:" + name
         # One session per application for the whole run and another one to revoke.
         tokens = sign_in(name, email, password, clients, ("", "-revocable"))
-        print("OK dev2 issued two sessions per application through Chromium", flush=True)
+        print("OK KronIAM issued two sessions per application through Chromium", flush=True)
         payload = {"issuer": ISSUER, "resources": RESOURCES, "clients": clients, "tokens": tokens}
         with subprocess.Popen(
             ["docker", "run", "--rm", "--init", "-i", "--name", name + "-apis", "--network", network,

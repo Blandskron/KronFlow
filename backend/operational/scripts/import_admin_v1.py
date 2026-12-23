@@ -1,13 +1,12 @@
-"""Offline rehearsal. No application settings, Auth connection or automatic execution."""
+"""Offline by default. No application settings, Auth connection or automatic execution."""
 
 import argparse
 import json
-import os
 from pathlib import Path
 
-from app.services.admin_snapshot import SnapshotError, import_snapshot
+from app.services.admin_migrations import migrate, product_engine
+from app.services.admin_snapshot import SnapshotError, bind, import_snapshot
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 
@@ -17,28 +16,16 @@ def main():
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="Use a dedicated Operational staging database",
+        help="Migrate and load the store named by PRODUCT_ADMIN_DATABASE_URL",
     )
     args = parser.parse_args()
     engine = None
     try:
         if args.apply:
-            url = make_url(os.environ["ADMIN_STAGING_DATABASE_URL"])
-            if (
-                url.drivername != "postgresql+psycopg"
-                or not url.database
-                or not url.database.startswith("kf_admin_stage_")
-            ):
-                parser.error("expected dedicated kf_admin_stage_* PostgreSQL database")
-            engine = create_engine(url, hide_parameters=True)
-            with engine.connect() as conn:
-                if (
-                    conn.exec_driver_sql("SELECT current_database()").scalar_one()
-                    != url.database
-                ):
-                    parser.error("staging database mismatch")
+            engine = product_engine()
         else:
-            engine = create_engine("sqlite://", hide_parameters=True)
+            engine = bind(create_engine("sqlite://", hide_parameters=True))
+        migrate(engine)
         print(
             json.dumps(
                 import_snapshot(engine, args.snapshot.read_bytes()), sort_keys=True
@@ -47,7 +34,7 @@ def main():
     except SnapshotError as exc:
         parser.error(str(exc))
     except (SQLAlchemyError, OSError, KeyError, ValueError):
-        parser.error("snapshot or staging database unavailable")
+        parser.error("snapshot or store unavailable")
     finally:
         if engine is not None:
             engine.dispose()

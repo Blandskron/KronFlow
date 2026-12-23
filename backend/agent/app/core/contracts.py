@@ -2,7 +2,6 @@ import json
 import logging
 import re
 import uuid
-from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
 
@@ -12,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
+from app.core.json_logs import route_template, safe_trace_id, trace_scope
 
 
 logger = logging.getLogger(__name__)
@@ -19,23 +19,6 @@ SKIP_CONTRACT_PATHS = {"/openapi.json", "/docs", "/redoc"}
 SERVICE_NAME = "agent"
 # Error codes are a public contract (clients match on them): the prefix survives the rename.
 ERROR_PREFIX = "AGENT_CORE"
-SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-active_correlation = ContextVar[str | None]("agent_correlation", default=None)
-active_request_id = ContextVar[str | None]("agent_request_id", default=None)
-
-
-def _safe_request_id(value: str | None) -> str | None:
-    return value if value and SAFE_REQUEST_ID.fullmatch(value) else None
-
-
-def _correlation_uuid(value: str) -> str | None:
-    if len(value) != 36:
-        return None
-    try:
-        parsed = str(uuid.UUID(value))
-    except ValueError:
-        return None
-    return parsed if parsed == value.lower() else None
 
 
 def request_meta(request: Request) -> dict[str, Any]:
@@ -117,16 +100,11 @@ def default_error_title(status_code: int) -> str:
 
 
 async def api_contract_middleware(request: Request, call_next):
-    request.state.request_id = _safe_request_id(request.headers.get("X-Request-ID")) or str(uuid.uuid4())
-    request.state.correlation_id = _safe_request_id(request.headers.get("X-Correlation-ID")) or request.state.request_id
+    request.state.request_id = safe_trace_id(request.headers.get("X-Request-ID")) or getattr(request.state, "request_id", "") or str(uuid.uuid4())
+    request.state.correlation_id = safe_trace_id(request.headers.get("X-Correlation-ID")) or request.state.request_id
 
-    correlation = active_correlation.set(_correlation_uuid(request.state.correlation_id))
-    request_id = active_request_id.set(request.state.request_id)
-    try:
+    with trace_scope(request_id=request.state.request_id, correlation_id=request.state.correlation_id):
         response = await call_next(request)
-    finally:
-        active_correlation.reset(correlation)
-        active_request_id.reset(request_id)
     response.headers["X-Request-ID"] = request.state.request_id
     response.headers["X-Correlation-ID"] = request.state.correlation_id
 
@@ -173,8 +151,13 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 async def unhandled_exception_handler(request: Request, exc: Exception):
     """Last resort: log the failure class with the request id, answer with the standard envelope."""
     logger.error(
-        "unhandled_error path=%s request_id=%s err_type=%s",
-        request.url.path, getattr(request.state, "request_id", ""), type(exc).__name__,
+        "unhandled_error err_type=%s", type(exc).__name__,
+        extra={
+            "request_id": getattr(request.state, "request_id", ""),
+            "correlation_id": getattr(request.state, "correlation_id", ""),
+            "method": request.method,
+            "route": route_template(request.scope),
+        },
     )
     return JSONResponse(
         content=error_envelope(

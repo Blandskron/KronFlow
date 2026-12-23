@@ -7,14 +7,15 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.services import tenant_lifecycle as lifecycle
 from app.core.database import get_db
-from app.core.security import require_internal_token
+from app.core.security import internal_caller
 from app.core.tenant_resolver import TenantContext, ensure_runtime_is_usable
 from app.public_models.tenant_runtime import TenantRuntime
 from app.schemas.tenant import RotateIngestKeyResponse, TenantProvisionRequest, TenantProvisionResponse, TenantRuntimeResponse
 from app.services.demo_seed_service import seed_demo_tenant_data
 from app.services.tenant_provisioning_service import provision_tenant, purge_tenant_schema, rotate_ingest_key, set_tenant_status
 
-router = APIRouter(prefix="/internal/tenants", tags=["Internal Tenants"], dependencies=[Depends(require_internal_token)])
+router = APIRouter(prefix="/internal/tenants", tags=["Internal Tenants"], dependencies=[Depends(internal_caller("auth"))])
+shared_router = APIRouter(prefix="/internal/tenants", tags=["Internal Tenants"], dependencies=[Depends(internal_caller("auth", "agent"))])
 
 
 def legacy_writer(settings=Depends(get_settings)):
@@ -48,7 +49,7 @@ def provision(request: TenantProvisionRequest, db: Session = Depends(get_db)):
     return TenantProvisionResponse(runtime=runtime, ingest_key=ingest_key, created=created)
 
 
-@router.get("/{tenant_id}/runtime", response_model=TenantRuntimeResponse)
+@shared_router.get("/{tenant_id}/runtime", response_model=TenantRuntimeResponse)
 def get_runtime(tenant_id: int, db: Session = Depends(get_db)):
     runtime = db.scalar(select(TenantRuntime).where(TenantRuntime.auth_tenant_id == tenant_id))
     if not runtime:

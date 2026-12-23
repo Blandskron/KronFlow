@@ -37,6 +37,7 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
+    "beasties": "0.5.7",
     "vite": "7.3.8"
   }
 }

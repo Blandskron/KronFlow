@@ -1,7 +1,7 @@
 """One authority per actor and one product context for both APIs.
 
-Lives only in the disposable administrative pilot database. Auth authorizes every
-actor without a row here, and nothing in this module is reachable from a browser.
+Lives in the administrative schema. Auth authorizes every actor without a row
+here, and nothing in this module is reachable from a browser.
 """
 
 import time
@@ -11,7 +11,6 @@ from sqlalchemy import (
     Column,
     Float,
     Integer,
-    MetaData,
     String,
     Table,
     UniqueConstraint,
@@ -19,11 +18,11 @@ from sqlalchemy import (
 )
 
 from app.services import admin_snapshot as s
-from app.services.admin_writer import access, gate
+from app.services.admin_writer import Pending, access, open_changes
 
 links = Table(
     "identity_links",
-    MetaData(),
+    s.metadata,
     Column("actor_id", BigInteger, primary_key=True, autoincrement=False),
     # Released when a link is cancelled, so a wrong subject never blocks its owner.
     Column("issuer", String(255)),
@@ -34,6 +33,7 @@ links = Table(
     Column("cut_at", Float),
     UniqueConstraint("issuer", "subject"),
 )
+PENDING_ATTEMPTS = 10
 TRANSITIONS = {
     "legacy": {"linking"},
     "linking": {"legacy", "external"},
@@ -49,8 +49,7 @@ class Denied(Exception):
 def transition(engine, actor_id, state, generation, issuer=None, subject=None, now=None):
     """Operator-only compare-and-set. `generation` is the one the operator last saw."""
     now = time.time() if now is None else now
-    links.create(engine, checkfirst=True)
-    with engine.begin() as conn:
+    with s.bind(engine).begin() as conn:
         row = conn.execute(
             select(links).where(links.c.actor_id == actor_id).with_for_update()
         ).mappings().one_or_none()
@@ -86,7 +85,7 @@ def transition(engine, actor_id, state, generation, issuer=None, subject=None, n
 
 def check_auth(engine, actor_id, issued_at=None):
     """Raise unless Auth is the authority. `issued_at` is None when Auth is about to issue."""
-    with engine.connect() as conn:
+    with s.bind(engine).connect() as conn:
         row = conn.execute(select(links).where(links.c.actor_id == actor_id)).mappings().one_or_none()
     if row is None:
         return
@@ -97,11 +96,21 @@ def check_auth(engine, actor_id, issued_at=None):
 
 def external_session(engine, issuer, subject, issued_at, tenant_id=None):
     """Resolve (issuer, subject) to the actor and its live product context per active tenant."""
-    with engine.connect() as conn:
+    for attempt in range(PENDING_ATTEMPTS):
+        try:
+            return read_session(engine, issuer, subject, issued_at, tenant_id)
+        except Pending:
+            # Another person's edit settles in milliseconds. A lost one keeps failing closed.
+            if attempt == PENDING_ATTEMPTS - 1:
+                raise
+            time.sleep(0.05)
+
+
+def read_session(engine, issuer, subject, issued_at, tenant_id):
+    with s.bind(engine).connect() as conn:
         if conn.dialect.name == "postgresql":
             conn = conn.execution_options(isolation_level="REPEATABLE READ")
-        state = conn.execute(select(gate)).mappings().one_or_none()
-        if state is None or state["mode"] != "product" or state["previous"]:
+        if conn.scalar(select(s.writer.c.mode)) != "product":
             raise s.SnapshotError("product administration is not authoritative")
         link = conn.execute(
             select(links).where(links.c.issuer == issuer, links.c.subject == subject)
@@ -122,6 +131,12 @@ def external_session(engine, issuer, subject, issued_at, tenant_id=None):
             s.tenants.c.id.in_([m["tenant_id"] for m in memberships.values()]),
             s.tenants.c.status == "active",
         )
+        waiting = open_changes(
+            conn,
+            [f"a:{actor_id}", *(f"t:{m['tenant_id']}" for m in memberships.values())],
+        )
+        if waiting:
+            raise Pending(waiting)
         rows = {
             s.actors: load(s.actors, s.actors.c.id == actor_id),
             s.permissions: load(s.permissions),

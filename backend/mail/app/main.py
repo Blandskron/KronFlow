@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from .config import get_settings
 from .errors import MailError
 from .idempotency import build_idempotency_store
+from .json_logs import configure_json_logs, route_template, safe_trace_id, trace_scope
 from .models import (
     EmailSendRequest,
     EmailSendResponse,
@@ -28,12 +29,24 @@ from .service import EmailService
 from .webhooks import build_webhook_event_store, handle_webhook
 
 InternalClient = Annotated[ClientIdentity, Depends(authenticate_client)]
-_TRACE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+_REDACTIONS = (
+    (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE), "Bearer [REDACTED_TOKEN]"),
+    (re.compile(r"\b(?:re|whsec)_[A-Za-z0-9_+/=]{8,}"), "[REDACTED_TOKEN]"),
+    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
+    (re.compile(r"(?<![\w.-])\+?\d{9,15}(?![\w.-])"), "[REDACTED_PHONE]"),
+)
+
+
+def redact(text: str) -> str:
+    """Last barrier: log calls already avoid recipients, subjects, content and credentials."""
+    for pattern, replacement in _REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+configure_json_logs("mail", redact)
 logger = logging.getLogger("kronflow.mail")
-# httpx logs full request lines at INFO; keep only warnings.
-logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 @asynccontextmanager
@@ -110,11 +123,15 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 @app.exception_handler(Exception)
 async def unhandled_error_handler(request: Request, exc: Exception):
     logger.error(
-        "request_failed request_id=%s path=%s error=%s",
-        getattr(request.state, "request_id", "-"),
-        request.url.path,
+        "request_failed error=%s",
         type(exc).__name__,
         exc_info=exc,
+        extra={
+            "request_id": getattr(request.state, "request_id", None),
+            "correlation_id": getattr(request.state, "correlation_id", None),
+            "method": request.method,
+            "route": route_template(request.scope),
+        },
     )
     return _error(500, "INTERNAL_ERROR", "Error interno del servicio de correo.")
 
@@ -177,29 +194,27 @@ app.add_middleware(BodySizeLimitMiddleware)
 
 @app.middleware("http")
 async def request_context(request: Request, call_next):
-    request_id = _safe_trace_id(request.headers.get("x-request-id")) or str(uuid.uuid4())
-    correlation_id = _safe_trace_id(request.headers.get("x-correlation-id")) or request_id
+    request_id = safe_trace_id(request.headers.get("x-request-id")) or str(uuid.uuid4())
+    correlation_id = safe_trace_id(request.headers.get("x-correlation-id")) or request_id
     request.state.request_id = request_id
+    request.state.correlation_id = correlation_id
     started = time.perf_counter()
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    response.headers["X-Correlation-ID"] = correlation_id
-    if request.url.path not in {"/health", "/ready"}:
-        logger.info(
-            "request_completed request_id=%s correlation_id=%s method=%s path=%s status=%s duration_ms=%s",
-            request_id,
-            correlation_id,
-            request.method,
-            request.url.path,
-            response.status_code,
-            round((time.perf_counter() - started) * 1000, 2),
-        )
+    with trace_scope(request_id=request_id, correlation_id=correlation_id):
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Correlation-ID"] = correlation_id
+        if request.url.path not in {"/health", "/ready"}:
+            logger.info(
+                "request_completed",
+                extra={
+                    "method": request.method,
+                    "route": route_template(request.scope),
+                    "status": response.status_code,
+                    "caller": getattr(request.state, "caller", None),
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                },
+            )
     return response
-
-
-def _safe_trace_id(value: str | None) -> str | None:
-    """Accept caller ids only when they cannot inject headers or forge log fields."""
-    return value if value and _TRACE_ID_RE.fullmatch(value) else None
 
 
 _ERROR_RESPONSES = {

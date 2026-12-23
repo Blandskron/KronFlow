@@ -4,7 +4,7 @@ Microservicio FastAPI de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) que 
 
 ## Ensayo administrativo de migración (tarea 11)
 
-El [importador](scripts/import_admin_v1.py) trabaja fuera de la aplicación. Sus [nueve tablas](app/services/admin_snapshot.py) usan metadatos SQLAlchemy separados de Base y de los schemas tenant. No se crean al arrancar, no aparecen en OpenAPI y ninguna ruta las consulta. Auth conserva la identidad y todas las decisiones actuales de acceso. El ID original del usuario identifica al actor. La pareja única `(kronflow-auth, str(user_id))` identifica su procedencia en v1, sin inferir cuentas por correo ni emitir tokens.
+El [importador](scripts/import_admin_v1.py) trabaja fuera de la aplicación. Sus [tablas](app/services/admin_snapshot.py) viven en el schema `product_admin`, separadas de Base y de los schemas tenant, con [migraciones propias](app/services/admin_migrations.py) que no alteran `v3–v22`. No se crean al arrancar, no aparecen en OpenAPI y ninguna ruta pública las consulta. El ID original del usuario identifica al actor. La pareja única `(kronflow-auth, str(user_id))` identifica su procedencia en v1, sin inferir cuentas por correo ni emitir tokens.
 
 1. **Origen aislado.** En una exportación limpia del repositorio con Django configurado únicamente contra una copia sintética autorizada, ejecutar desde la raíz con el entorno Python de Auth y el directorio backend/auth en PYTHONPATH. Usar un directorio privado cifrado fuera de Git y un nombre nuevo. El [adaptador](../../deploy/bootstrap/export_admin_v1.py) solo consulta campos permitidos, en una transacción de lectura repetible en PostgreSQL.
 
@@ -14,20 +14,27 @@ El [importador](scripts/import_admin_v1.py) trabaja fuera de la aplicación. Sus
 
 2. **Transferencia controlada.** El JSON `kronflow-admin/v1` contiene PII administrativa. Restringir acceso, autenticar el canal y verificar su integridad antes de cargar. La huella local solo detecta cambios entre reintentos. El archivo incluye actors, tenants, memberships, invitations, permissions, roles, role_permissions y membership_roles. Se conservan estados, IDs, referencias y fechas ISO con zona. Las invitaciones conservan metadatos sin hash ni capacidad de canje. No viajan sesiones, contraseñas, factores, claves, tokens, schemas ni datos CRM. El proceso carga todo el archivo en memoria.
 3. **Validación en destino.** Desde backend/operational ejecutar `python -m scripts.import_admin_v1 /transfer/admin-v1.json`. Por defecto valida y ensaya en SQLite en memoria sin leer la URL operativa. Rechaza versiones, campos o tipos inesperados, duplicados, referencias ausentes y cruces de tenant. Inactivos y revocados permanecen registrados para conciliación.
-4. **Ensayo persistente opcional.** Solo para una BD PostgreSQL vacía y exclusiva de preparación de Operational, inyectar ADMIN_STAGING_DATABASE_URL por el gestor de secretos con controlador postgresql+psycopg y nombre de BD con prefijo `kf_admin_stage_`. Usar un rol limitado a ese destino, sin permisos en Auth ni en el CRM. Añadir `--apply` al comando anterior. Ejecutar un solo proceso por destino. Comparar su informe de recuentos por tenant en dos ejecuciones.
+4. **Carga en PostgreSQL.** Inyectar `PRODUCT_ADMIN_DATABASE_URL` por el gestor de secretos, con controlador `postgresql+psycopg` y un rol sin permisos en Auth. Nunca se usa `DATABASE_URL` en su lugar. Añadir `--apply` al comando anterior: migra el schema y carga la copia. Se rechaza si el escritor ya cambió alguna vez. Comparar su informe de recuentos por tenant en dos ejecuciones. Para actualizar un almacén existente, ejecutar `python -m scripts.migrate_product_admin`.
 5. **Reanudación y reversión.** El manifiesto y los datos globales se confirman juntos. Cada tenant se confirma íntegro. Reintentar con los mismos bytes verifica las filas ya escritas y completa solo los tenants pendientes. Si cambia el origen o diverge el destino, detener el proceso y preparar otra base. Para revertir, detener el comando, retirar el acceso de preparación y aislar esa base. No modificar Auth ni restaurar datos sobre el CRM. Aplicar la política de retención al archivo y la copia.
 
 Prueba focalizada desde backend/operational con `python -m unittest discover -s tests -p test_admin_snapshot.py -v`. Configurar KRONFLOW_TEST_POSTGRES_BIN como en CI para incluir el ensayo PostgreSQL descartable.
 
 ## Escritor administrativo aislado
 
-Para la tarea 12, iniciar desde backend/operational `python -m uvicorn app.admin_pilot:app --host 127.0.0.1 --port 18091` en una red de laboratorio, con la base exclusiva ya importada mediante ADMIN_STAGING_DATABASE_URL y un ADMIN_PILOT_INTERNAL_TOKEN dedicado distinto de los demás secretos. No publicar el puerto. Este proceso se ejecuta separado de la API del CRM. No carga claves de firma ni abre conexión a la base de Auth.
+Iniciar desde backend/operational `python -m uvicorn app.admin_pilot:app --host 127.0.0.1 --port 18091` en una red privada, con `PRODUCT_ADMIN_DATABASE_URL` y un `ADMIN_PILOT_INTERNAL_TOKEN` dedicado, distinto de los demás secretos. No publicar el puerto. El proceso no arranca su almacén si el schema no está en la versión esperada. No carga claves de firma ni abre conexión a la base de Auth. Está apagado por defecto y Compose no lo incluye.
 
-Los POST privados `/internal/admin/v1/{action}` exigen X-Internal-Token. `status` devuelve revisión, estado, huella y decisiones por membresía y tenant. El [escritor](app/services/admin_writer.py) bloquea el manifiesto, verifica la revisión y usa la tabla admin_writer para coordinar freeze, sync, activate, rollback y cancel. La función de permisos intersecta los permisos de los roles con los derechos de suscripción. Un actor inactivo o una membresía inactiva no reciben permisos. Se comprueban referencias, propietario activo, aislamiento y estados terminales de invitaciones.
+Los POST privados `/internal/admin/v1/{action}` exigen X-Internal-Token. El [escritor](app/services/admin_writer.py) separa dos grupos.
 
-En product, `prepare` valida la propuesta de la fachada y aplica las diferencias por ID en una transacción. El siguiente acceso serializado ejecuta `settle` si hay una respuesta pendiente. Si la copia de Django coincide con el estado aceptado, confirma la revisión. Si coincide con la huella previa, compensa el cambio interrumpido. Cualquier tercer estado bloquea el avance. No hay atomicidad distribuida con correo, Redis ni provisión de runtime. Ver [secuencia de corte y regreso](../auth/README.md#piloto-administrativo-de-la-tarea-12).
+| Acciones | Alcance |
+| --- | --- |
+| `lookup`, `change`, `settle`, `status` | Las usa cada petición. Leen y escriben solo las filas, tenants y personas afectadas |
+| `compare`, `freeze`, `sync`, `activate`, `rollback`, `cancel` | Las usa el operador para mover el escritor. Comparan el conjunto completo por huella |
 
-**Identidad externa (tarea 22).** El mismo proceso expone `POST /internal/identity/v1/auth` y `/context` con su credencial exclusiva. La tabla `identity_links` existe solo en la base `kf_admin_stage_*`. Los cambios de autoridad se hacen con `transition` en [identity_authority.py](app/services/identity_authority.py), sin ruta HTTP. La API pública acepta tokens externos solo con `EXTERNAL_IDENTITY_ENABLED=true`. [Configuración](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
+Los permisos efectivos son la intersección entre los del rol y los derechos de la suscripción. Una persona o membresía inactiva no recibe ninguno.
+
+En product, `change` recibe la versión anterior y la nueva de cada fila. Si la anterior no coincide con la guardada, se rechaza todo. También se comprueban referencias, propietario activo, aislamiento y estados terminales de invitaciones. Cada cambio reserva sus tenants y personas hasta que `settle` lo confirma o lo deshace, así que dos tenants distintos no se esperan. Si se pierde la confirmación, el registro de Auth decide en la siguiente operación. Mientras tanto, ese tenant deniega el acceso a las identidades externas. No hay atomicidad distribuida con correo, Redis ni provisión de runtime. Ver [secuencia de corte y regreso](../auth/README.md#piloto-administrativo-de-la-tarea-12).
+
+**Identidad externa (tarea 22).** El mismo proceso expone `POST /internal/identity/v1/auth` y `/context` con su credencial exclusiva. La tabla `identity_links` vive en el mismo schema `product_admin`. Los cambios de autoridad se hacen con `transition` en [identity_authority.py](app/services/identity_authority.py), sin ruta HTTP. La API pública acepta tokens externos solo con `EXTERNAL_IDENTITY_ENABLED=true`. [Configuración](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
 
 **Sesión del navegador (tarea 23).** [identity_bff.py](app/identity_bff.py) es otro proceso, desactivado por defecto, que se publica en `/bff/` del origen del CRM. Guarda los tokens de KronIAM cifrados en Redis y entrega una cookie opaca. No comparte rutas con la API pública y consulta la autoridad en `POST /internal/identity/v1/session`. [Configuración y reversión](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
 
@@ -70,7 +77,29 @@ docker compose --env-file .env.local up --build
 - Liveness: `GET http://localhost:8001/healthz`
 - Readiness DB: `GET http://localhost:8001/readyz`
 
-`/readyz` ejecuta `SELECT 1` y responde `503` con el sobre de error estándar si PostgreSQL no está disponible. La imagen Docker y Compose usan `/readyz` como healthcheck; el worker comparte imagen y tiene el healthcheck deshabilitado (no expone HTTP).
+`/readyz` ejecuta `SELECT 1` y responde `503` con el sobre de error estándar si PostgreSQL no está disponible. La imagen Docker y Compose usan `/readyz` como healthcheck; el worker comparte imagen, no expone HTTP y Compose comprueba su latido.
+
+### Registros, latido y métricas
+
+Los registros son JSON por salida estándar, con los mismos campos en todos los servicios: `time`, `level`, `service`, `logger`, `message`, `request_id`, `correlation_id`, `tenant_id`, `method`, `route`, `status`, `duration_ms` y `exception` (clase y líneas de código, sin el texto del error). Para seguir una operación entera:
+
+```sh
+docker compose logs --no-log-prefix | grep <correlation_id>
+```
+
+El worker actualiza `/tmp/kronflow-worker.heartbeat` antes de cada trabajo y la tabla `worker_heartbeats` cada 5 s. Sin latido durante 40 s, Compose lo marca `unhealthy`, pero no lo reinicia.
+
+`GET /internal/metrics` (con el `operator_token` en `X-Internal-Token`, formato Prometheus) devuelve:
+
+| Métrica | Qué indica |
+| --- | --- |
+| `kronflow_worker_up`, `kronflow_worker_heartbeat_age_seconds`, `kronflow_worker_last_cycle_age_seconds` | `up` vale 0 tras 45 s sin latido |
+| `kronflow_jobs{kind,state}` | Trabajos sin terminar del outbox, turnos de WhatsApp y ciclo de vida, incluidos `unknown` y `failed` |
+| `kronflow_jobs_oldest_due_seconds{kind}` | Antigüedad del trabajo pendiente más atrasado; los programados para más tarde no cuentan |
+| `kronflow_queue_read_failures` | Tenants cuya cola no se pudo leer |
+| `kronflow_http_requests_total`, `kronflow_http_request_duration_seconds` | Respuestas por ruta y código (incluye `429`) y latencia, desde el arranque del proceso |
+
+No identifica tenants ni personas. No publiques esta ruta en un proxy.
 
 En Compose el servicio se llama `operational` (alias de red `kronflow-operational`). Hasta el 2027-01-31 también resuelven los nombres previos al renombrado (`operational-service`, `kronflow-operational-service`, `flowkron-operational-service`) para que los `.env` privados sigan funcionando.
 
@@ -78,25 +107,33 @@ En Compose el servicio se llama `operational` (alias de red `kronflow-operationa
 
 | Variable | Proposito |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL compartido con la capa IAM |
-| `INTERNAL_TOKEN` | Credencial de endpoints `/internal/*` |
+| `DATABASE_URL` | PostgreSQL compartido con la capa IAM. En Compose usa un [rol propio](../../deploy/README.md#roles-de-postgresql), sin acceso a `auth_` |
+| `INTERNAL_TOKEN`, `AGENT_CALLER_TOKEN`, `BAILEYS_INTERNAL_TOKEN`, `OPERATOR_TOKEN` | [Credenciales que recibe](../../deploy/README.md#credenciales-entre-servicios) de Auth, Agent, Baileys y el operador. Cada una abre solo sus rutas |
+| `AGENT_SERVICE_TOKEN`, `BAILEYS_SERVICE_TOKEN` | Credenciales que envía a Agent y a Baileys. Sin la primera, el webchat usa la respuesta fija |
+| `METRICS_ENABLED` | `false` desactiva `/internal/metrics` (por defecto `true`) |
 | `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | Clave publica de los JWT humanos de auth |
 | `CORS_ALLOWED_ORIGINS` | Origenes web permitidos |
 | `OPERATIONAL_PORT` | Puerto host de Compose; no lo lee FastAPI |
 | `ATTACHMENT_STORAGE_DIR` | Directorio de adjuntos privados. La imagen usa `/var/lib/kronflow/attachments` (volumen `kronflow-operational-attachments`, compartido con el worker porque los barridos de retención y borrado eliminan esos archivos) |
 | `JWT_REVOCATION_REDIS_URL` | Redis donde `auth` escribe los marcadores de revocación de JWT (por defecto, `REDIS_URL`; en Compose, el Redis de `auth`) |
 | `PUBLIC_FORM_RATE_LIMIT_PER_MINUTE` | Envíos anónimos por formulario e IP por minuto (por defecto `10`; Redis si `REDIS_URL` está definido) |
+| `CREDENTIAL_RATE_LIMIT_PER_MINUTE` | Peticiones por credencial de integración (leads, MCP y voz) por minuto. Por defecto `600`; al superarlo responde `429` con `Retry-After` |
+| `TRUSTED_PROXY_COUNT` | Proxies delante del servicio que fijan `X-Forwarded-For`. Por defecto `0`, que ignora la cabecera. [Cuándo cambiarlo](../../deploy/README.md#gateway) |
 
 Settings adicionales disponibles en `.env.example` y `app/core/config.py`: `APP_NAME`, `ENVIRONMENT`, `DEBUG`, `DATABASE_SCHEMA`, `DATABASE_GRANT_ROLE`, `JWT_ALGORITHM`, `JWT_AUDIENCE`, `JWT_ISSUER`, `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE`, `TENANT_MIGRATION_VERSION` e `INGEST_RATE_LIMIT_PER_MINUTE`.
 
 ## Contrato HTTP y límites
 
 - Todas las respuestas JSON usan el sobre estándar (`success`/`data`/`meta` o `type`/`title`/`status`/`detail`/`error_code`/`errors`/`meta`). Los errores con detalle estructurado (p. ej. validación de workflows) devuelven `detail` legible y los hallazgos en `errors[]`; un error no controlado responde `500 OPERATIONAL_500_INTERNAL_ERROR` con `meta.request_id`, sin texto interno.
-- `X-Request-ID` / `X-Correlation-ID` se aceptan si cumplen `[A-Za-z0-9._:-]{1,128}`; en otro caso se genera un UUID.
+- `X-Request-ID` / `X-Correlation-ID` se aceptan si cumplen `[A-Za-z0-9._:-]{1,128}` y no son solo 7 a 15 dígitos (podrían ser un teléfono); en otro caso se genera un UUID. Se guardan con los trabajos del outbox y se envían a Agent, Mail y Baileys, nunca a terceros.
 - Rutas no autenticadas (`/api/v1/public/*`, `/api/v1/forms/*`, `/api/v1/integrations/leads`, `/api/v1/mcp`) aceptan cuerpos de hasta 1 MiB (`413` si se excede); la ingesta WhatsApp mantiene su propio límite de 1 MiB y los adjuntos autenticados 10 MB.
 - Los webhooks firmados (Meta, Shopify, Mercado Pago, Twilio) responden `400` ante JSON inválido o que no sea objeto.
 - El webchat público (`/api/v1/public/webchat/*`) tiene CORS propio sin credenciales para funcionar embebido en sitios de clientes; la autorización real es la lista `allowed_origins` de cada widget. El resto de la API conserva `CORS_ALLOWED_ORIGINS`.
 - El WebSocket `/api/v1/voice/media-stream/{call_id}` acepta la credencial en `X-KronFlow-Key` o `?api_key=`; los logs de uvicorn la redactan (`api_key=[REDACTED]`).
+
+### Llamadas salientes
+
+Toda llamada HTTP nueva usa [`app/core/outbound.py`](app/core/outbound.py): `request_external` si un tenant o un tercero influye en la dirección, `request_internal` si viene de la configuración. Una prueba falla si otro módulo abre conexiones por su cuenta.
 
 ## Operaciones
 

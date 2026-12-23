@@ -6,7 +6,7 @@ from apps.tenants import admin_fence
 
 
 class Command(BaseCommand):
-    help = "Compare or switch the isolated administration pilot under the request lock."
+    help = "Compare or switch the writer of tenants, memberships and roles, with requests on hold."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -26,9 +26,12 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, action, **options):
         try:
-            facade.lock()
+            facade.lock(exclusive=True)
+            state = facade.remote("compare")
+            if state["pending"]:
+                facade.resolve(state["pending"])
+                state = facade.remote("compare")
             doc = facade.snapshot()
-            state = facade.current(doc)
             if action in {"arm", "disarm"}:
                 if connection.vendor != "postgresql" or state["mode"] != "auth":
                     raise CommandError(

@@ -86,6 +86,8 @@ Un checkout limpio arranca sin `.env`: el servicio `init` genera credenciales pe
 | Operational readiness | http://localhost:8001/readyz |
 | Agent readiness | http://localhost:8002/ready |
 | Email gateway | Dirección interna en `http://mail:8000` |
+| Consola de KronIAM (aún no gestiona el acceso al CRM) | http://localhost:8090 |
+| Gateway HTTPS, [en preparación](deploy/README.md#gateway) | https://kronflow.localhost:8443 |
 
 ### Arranque estándar (desde cero)
 
@@ -124,11 +126,12 @@ El servicio incluido [KronFlow Mail Service](backend/mail/README.md) envía medi
 EMAIL_BACKEND=apps.shared.email_backend.EmailGatewayBackend
 MAIL_GATEWAY_URL=http://mail:8000
 MAIL_INTERNAL_API_KEY=replace-with-a-generated-client-secret
+OPERATIONAL_MAIL_INTERNAL_API_KEY=replace-with-another-generated-client-secret
 MAIL_SENDER_KEY=kronflow
 EMAIL_TIMEOUT=25
 RESEND_API_KEY=
 EMAIL_SENDERS_JSON='{"kronflow":{"from":"KronFlow <no-reply@example.com>"}}'
-INTERNAL_CLIENTS_JSON='{"iam":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["kronflow"]}}'
+INTERNAL_CLIENTS_JSON='{"iam":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["kronflow"]},"operational":{"api_key":"replace-with-another-generated-client-secret","allowed_senders":["kronflow"]}}'
 ```
 
 Consulta `/health` para liveness y `/ready` para verificar configuración completa del proveedor y remitentes. También puede utilizarse un backend SMTP Django explícito o una URL HTTPS externa en `MAIL_GATEWAY_URL`.
@@ -143,7 +146,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | Documento | Contenido |
 | --- | --- |
 | [Protocolo Agents-First](AGENTS.md) | Mapa operativo del monorepo, invariantes, comandos de validación y skills (`.agents/skills/`) |
-| [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo y fronteras de contratos HTTP/eventos |
+| [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo, fronteras de contratos HTTP/eventos y [roadmap de migración a KronIAM](ARCHITECTURE.md#roadmap-de-migración-a-kroniam) |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
 | [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
 | Auditorías backend | Un informe por servicio (hallazgos, endpoints, integraciones, pruebas y pendientes): [auth](backend/auth/AUDIT.md) · [operational](backend/operational/AUDIT.md) · [agent](backend/agent/AUDIT.md) · [mail](backend/mail/AUDIT.md) · [baileys](backend/baileys/AUDIT.md) |

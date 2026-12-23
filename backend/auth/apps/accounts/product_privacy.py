@@ -16,6 +16,7 @@ from django.db import transaction
 from rest_framework.exceptions import APIException
 
 from apps.audit.models import AuditLog
+from apps.shared.middleware import trace_headers
 
 FIELDS = ("display_name", "phone", "timezone", "locale")
 EVENTS = (
@@ -56,6 +57,7 @@ def remote(action, **payload):
         response = requests.post(
             f"{settings.OPERATIONAL_SERVICE_URL.rstrip('/')}/internal/product-privacy/{action}",
             headers={
+                **trace_headers(),
                 "X-Internal-Token": settings.OPERATIONAL_INTERNAL_TOKEN,
                 "X-Privacy-Token": token,
             },

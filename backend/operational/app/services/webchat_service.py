@@ -3,12 +3,9 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import hashlib
-import json
 import logging
 import secrets
 from typing import Any
-import urllib.error
-import urllib.request
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -17,6 +14,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.outbound import OutboundError, request_internal
 from app.core.rate_limit import IngestRateLimiter
 from app.core.tenant_resolver import TenantContext, ensure_runtime_is_usable
 from app.public_models.tenant_runtime import TenantRuntime
@@ -377,14 +375,15 @@ def _default_reply(
     body: str,
 ) -> str:
     agent_url = get_settings().agent_core_url.strip()
-    internal_token = get_settings().internal_token.strip()
-    if agent_url and internal_token:
+    service_token = get_settings().agent_service_token.strip()
+    if agent_url and service_token:
         # Internal route: the agent authenticates Operational by X-Internal-Token, never by user JWT.
-        req = urllib.request.Request(
-            f"{agent_url.rstrip('/')}/api/v1/agent/internal/tenants/{int(tenant.auth_tenant_id)}/messages",
-            method="POST",
-            data=json.dumps(
-                {
+        try:
+            res = request_internal(
+                "POST",
+                f"{agent_url.rstrip('/')}/api/v1/agent/internal/tenants/{int(tenant.auth_tenant_id)}/messages",
+                headers={"X-Internal-Token": service_token},
+                payload={
                     "tenant_id": str(tenant.auth_tenant_id),
                     "channel": "webchat",
                     "conversation_id": str(session.conversation_id),
@@ -392,23 +391,22 @@ def _default_reply(
                     "customer": {"external_id": str(session.client_id), "name": session.visitor_name or "Visitante Web"},
                     "message": {"type": "text", "content": body, "attachments": []},
                     "metadata": {"raw_payload": {"operational_conversation_id": session.conversation_id}},
-                }
-            ).encode("utf-8"),
-            headers={"Content-Type": "application/json", "X-Internal-Token": internal_token},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=8.0) as resp:
-                parsed = json.loads(resp.read().decode("utf-8"))
-                data = parsed.get("data") if isinstance(parsed, dict) else parsed
-                if isinstance(data, dict) and isinstance(data.get("reply"), dict):
-                    content = data["reply"].get("content")
-                    if isinstance(content, str) and content.strip():
-                        return content.strip()
-            logger.warning("webchat_agent_reply outcome=empty tenant=%s", tenant.auth_tenant_id)
-        except urllib.error.HTTPError as exc:
-            logger.warning("webchat_agent_reply outcome=rejected tenant=%s downstream_status=%s", tenant.auth_tenant_id, exc.code)
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-            logger.warning("webchat_agent_reply outcome=unavailable tenant=%s err_type=%s", tenant.auth_tenant_id, type(exc).__name__)
+                },
+                timeout=8.0,
+            )
+        except OutboundError as exc:
+            logger.warning("webchat_agent_reply outcome=unavailable tenant=%s err_type=%s", tenant.auth_tenant_id, exc.code)
+            return WEBCHAT_FALLBACK_REPLY
+        if not res.ok:
+            logger.warning("webchat_agent_reply outcome=rejected tenant=%s downstream_status=%s", tenant.auth_tenant_id, res.status)
+            return WEBCHAT_FALLBACK_REPLY
+        parsed = res.json()
+        data = parsed.get("data") if isinstance(parsed, dict) else parsed
+        if isinstance(data, dict) and isinstance(data.get("reply"), dict):
+            content = data["reply"].get("content")
+            if isinstance(content, str) and content.strip():
+                return content.strip()
+        logger.warning("webchat_agent_reply outcome=empty tenant=%s", tenant.auth_tenant_id)
     return WEBCHAT_FALLBACK_REPLY
 
 

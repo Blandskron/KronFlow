@@ -1,4 +1,4 @@
-"""Task 23 lab: Chromium, the Angular build and the session backend against real dev2."""
+"""Task 23 lab: Chromium, the Angular build and the session backend against real KronIAM."""
 
 import json
 import secrets
@@ -10,7 +10,7 @@ from pathlib import Path
 from run import CLIENT, docker
 from run_apis import APIS, ISSUER, RESOURCES, ROOT, SERVE_DOWN, build, provide, sign_in
 
-APP = "kf-identity-app:dev2"
+APP = "kf-identity-app:lab"
 PIPE = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8")
 
 

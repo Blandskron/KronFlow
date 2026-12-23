@@ -1,6 +1,5 @@
-import hmac
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -8,6 +7,7 @@ from app.api.v1.schemas.agent import AgentMessageRequest, AgentMessageResponse
 from app.application.orchestration.agent_runtime import process_agent_message, process_stateless_agent_message
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.security import require_caller
 from app.core.tenant import TenantContext, require_local_persistence, resolve_conversation_reader, resolve_tenant
 from app.infrastructure.operational_context import operational_context_client
 from app.models.conversation import ConversationMessage, ConversationSession
@@ -55,11 +55,6 @@ def get_conversation_messages(conversation_id: str, tenant: TenantContext = Depe
     return [{"sender_type": msg.sender_type, "message_type": msg.message_type, "content": msg.content, "attachments": msg.attachments} for msg in messages]
 
 
-def _require_shared_token(presented: str, expected: str, label: str) -> None:
-    if not expected or not hmac.compare_digest(presented.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail=f"Invalid {label} credentials")
-
-
 def _internal_turn(tenant_id: int, payload: AgentMessageRequest, db: Session) -> AgentMessageResponse:
     tenant = TenantContext(tenant_id=str(tenant_id))
     _assert_payload_tenant(payload.tenant_id, tenant)
@@ -71,12 +66,13 @@ def _internal_turn(tenant_id: int, payload: AgentMessageRequest, db: Session) ->
 
 @router.post("/internal/whatsapp/{tenant_id}", response_model=AgentMessageResponse, include_in_schema=False)
 def whatsapp_message(
+    request: Request,
     payload: AgentMessageRequest,
     tenant_id: int = Path(ge=1),
     token: str = Header(default="", alias="X-Baileys-Token"),
     db: Session = Depends(get_db),
 ):
-    _require_shared_token(token, get_settings().baileys_internal_token, "Baileys")
+    require_caller(request, "baileys", token, get_settings().baileys_internal_token)
     if payload.channel != "whatsapp":
         raise HTTPException(status_code=422, detail="Expected a WhatsApp message")
     return _internal_turn(tenant_id, payload, db)
@@ -84,12 +80,13 @@ def whatsapp_message(
 
 @router.post("/internal/tenants/{tenant_id}/messages", response_model=AgentMessageResponse, include_in_schema=False)
 def internal_channel_message(
+    request: Request,
     payload: AgentMessageRequest,
     tenant_id: int = Path(ge=1),
     token: str = Header(default="", alias="X-Internal-Token"),
     db: Session = Depends(get_db),
 ):
     """Live turn for channels Operational hosts itself (webchat). Never reachable from browsers:
-    the shared internal token is only known to backend services."""
-    _require_shared_token(token, get_settings().internal_token, "internal")
+    only Operational holds this credential."""
+    require_caller(request, "operational", token, get_settings().operational_caller_token)
     return _internal_turn(tenant_id, payload, db)

@@ -11,6 +11,7 @@ from app.public_models.system_event import SystemEvent
 from app.public_models.tenant_runtime import TenantRuntime
 from app.public_models.unsubscribe import PublicUnsubscribeToken
 from app.public_models.webchat import PublicWebchatWidget
+from app.public_models.worker_heartbeat import WorkerHeartbeat
 
 __all__ = [
     "BillingReference",
@@ -29,4 +30,5 @@ __all__ = [
     "SecurityIncident",
     "SystemEvent",
     "TenantRuntime",
+    "WorkerHeartbeat",
 ]

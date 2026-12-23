@@ -13,6 +13,9 @@ import { normalizeInbound, operationalIngest, tenantIngest } from "../dist/inges
 import { InboundQueue } from "../dist/inbound-queue.js";
 import { normalizeReceipt, ReceiptBuffer } from "../dist/receipts.js";
 
+// The same credential for every caller: who may call what has its own test.
+const callers = token => ({ auth: token, operational: token, operator: token });
+
 test("bounds queued work, reserves withdrawals and keeps other senders running", async () => {
   let release;
   const blocked = new Promise(resolve => { release = resolve; });
@@ -265,7 +268,7 @@ test("protects QR and connection actions behind the internal bearer", async (t) 
   const base = await listen(t, createHttpServer({
     start: async () => { starts++; },
     snapshot: () => ({ status: "qr_pending", qr: "synthetic-qr" })
-  }, token));
+  }, callers(token)));
   const url = base + "/internal/baileys/session";
   const headers = { Authorization: `Bearer ${token}` };
   assert.equal((await fetch(base + "/health")).status, 200);
@@ -290,7 +293,7 @@ test("isolates tenant QR and disconnect actions behind the internal bearer", asy
       snapshot: () => snapshots.get(id) ?? { status: "disconnected" }
     };
   }
-  const base = await listen(t, createHttpServer(resolve("legacy"), token, resolve));
+  const base = await listen(t, createHttpServer(resolve("legacy"), callers(token), resolve));
   const headers = { Authorization: `Bearer ${token}` };
   const a = base + "/internal/baileys/tenants/1/session";
   const b = base + "/internal/baileys/tenants/2/session";
@@ -310,7 +313,7 @@ test("the tenant API discards a rendered QR if connection status changed", async
       ? { status: "qr_pending", qr: "stale-qr", diagnostics: { qr_issued_at: "2026-11-19T22:10:00Z" } }
       : { status: "connected", diagnostics: { next_action: "none" } }
   };
-  const base = await listen(t, createHttpServer(session, token, () => session));
+  const base = await listen(t, createHttpServer(session, callers(token), () => session));
   const response = await fetch(base + "/internal/baileys/tenants/1/session", {
     headers: { Authorization: `Bearer ${token}` }
   });
@@ -354,7 +357,7 @@ test("requires consent, stores each conversation and relays its agent response o
     res.end(JSON.stringify({ data }));
   });
   const url = await listen(t, backend);
-  const handler = tenantIngest("15", "synthetic", url, url);
+  const handler = tenantIngest("15", { operational: "synthetic", agent: "synthetic-agent" }, url, url);
   const message = normalizeInbound(inbound());
   const reply = async (content) => {
     replies.push(content);
@@ -405,7 +408,7 @@ test("an incoming BAJA persists before generation finishes and blocks the ordina
     else res.writeHead(500).end();
   });
   const url = await listen(t, backend);
-  const connection = new WhatsAppConnection("unused", tenantIngest("15", "synthetic", url, url), async () => ({
+  const connection = new WhatsAppConnection("unused", tenantIngest("15", { operational: "synthetic", agent: "synthetic-agent" }, url, url), async () => ({
     socket: {
       ev,
       sendMessage: async (jid, { text }) => {
@@ -447,7 +450,7 @@ test("retrying a withdrawal after response loss keeps its identity and avoids a 
     res.end(JSON.stringify({ data: { consentimiento_datos: false, duplicate: true } }));
   });
   const url = await listen(t, backend);
-  const handler = tenantIngest("15", "synthetic", url, url);
+  const handler = tenantIngest("15", { operational: "synthetic", agent: "synthetic-agent" }, url, url);
   const message = { ...normalizeInbound(inbound()), body: "BAJA" };
   await handler(message, async () => assert.fail("Duplicate withdrawal acknowledgement"));
   assert.equal(decisions.length, 2);
@@ -466,7 +469,7 @@ test("the connector does not acknowledge a stale consent command", async (t) => 
     res.end(JSON.stringify({ data: { consentimiento_datos: false, stale: true } }));
   });
   const url = await listen(t, backend);
-  const handler = tenantIngest("15", "synthetic", url, url);
+  const handler = tenantIngest("15", { operational: "synthetic", agent: "synthetic-agent" }, url, url);
   const message = { ...normalizeInbound(inbound()), body: "ACEPTO" };
   await handler(message, async () => assert.fail("Stale consent must not be acknowledged"));
   assert.equal(payload.sent_at, message.sent_at);
@@ -485,7 +488,7 @@ test("durable admission submits the binding without starting generation or sendi
       : { disposition: "accepted", turn_id: 1 } }));
   });
   const url = await listen(t, backend);
-  const handler = tenantIngest("15", "synthetic", url, url);
+  const handler = tenantIngest("15", { operational: "synthetic", agent: "synthetic-agent" }, url, url);
   const message = normalizeInbound(inbound());
   let admitted = false;
   await handler(message, async () => assert.fail("Admission cannot send"), () => true, {
@@ -538,7 +541,7 @@ test("a restored socket drains a persisted prepared turn without WhatsApp redeli
   });
   const url = await listen(t, backend);
   const ev = new EventEmitter();
-  const connection = new WhatsAppConnection("unused", tenantIngest("15", "synthetic", url, url), async () => ({
+  const connection = new WhatsAppConnection("unused", tenantIngest("15", { operational: "synthetic", agent: "synthetic-agent" }, url, url), async () => ({
     socket: {
       ev,
       user: { id: "12025550111:3@s.whatsapp.net" },

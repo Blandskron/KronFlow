@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # (auth EMAIL_TIMEOUT=10 s, operational WORKER_HTTP_TIMEOUT_SECONDS=15 s).
     resend_total_timeout_seconds: float = 8
     resend_webhook_secret: str = ""
+    # Bounces and complaints go to Operational, which suppresses the contact. Empty: they are only logged.
+    operational_service_url: str = ""
+    operational_internal_token: str = ""
     email_senders_json: dict[str, SenderConfig] = Field(default_factory=dict)
     internal_clients_json: dict[str, ClientConfig] = Field(default_factory=dict)
     rate_limit_requests: int = 100
@@ -127,6 +130,8 @@ def validate_runtime_settings(settings: Settings, *, production: bool | None = N
                 f"Los clientes '{seen_keys[client.api_key]}' y '{client_id}' comparten api_key."
             )
         seen_keys[client.api_key] = client_id
+    if settings.operational_service_url and not settings.operational_internal_token:
+        raise ConfigurationError("OPERATIONAL_SERVICE_URL requiere OPERATIONAL_INTERNAL_TOKEN.")
     if settings.resend_webhook_secret:
         try:
             base64.b64decode(settings.resend_webhook_secret.removeprefix("whsec_"), validate=True)

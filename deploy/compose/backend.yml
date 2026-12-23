@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     environment:
       CONTACT_MODE: ${CONTACT_MODE:-auth}
-      PRODUCT_MEDIA_ORIGIN: ${PRODUCT_MEDIA_ORIGIN:-http://localhost:${AUTH_PORT:-8000}}
+      PRODUCT_MEDIA_ORIGIN: ${PRODUCT_MEDIA_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       PRODUCT_PRIVACY_MODE: ${PRODUCT_PRIVACY_MODE:-auth}
       PRODUCT_PRIVACY_TOKEN: ${PRODUCT_PRIVACY_TOKEN:-}
       CONTACT_INTERNAL_TOKEN: ${CONTACT_INTERNAL_TOKEN:-}
@@ -20,7 +20,7 @@ services:
       AUTH_DATABASE_SCHEMA: ${AUTH_DATABASE_SCHEMA:-auth_}
       REDIS_URL_FILE: /run/kronflow/redis_url
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${LANDING_PORT:-8080},http://127.0.0.1:${LANDING_PORT:-8080},http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081},http://localhost:8000,http://127.0.0.1:8000}
-      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:${APP_PORT:-8081}}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-kronflow}
       JWT_ISSUER: ${JWT_ISSUER:-kronflow-auth}
       JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-keys/jwt_private.pem}
@@ -30,7 +30,7 @@ services:
       SIGNING_KEY_ENCRYPTION_LEGACY_SALTS: ${SIGNING_KEY_ENCRYPTION_LEGACY_SALTS-flowkron-auth-service}
       JWT_LEGACY_ISSUERS: ${JWT_LEGACY_ISSUERS-flowkron-auth-service}
       JWT_LEGACY_AUDIENCES: ${JWT_LEGACY_AUDIENCES-flowkron}
-      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       PASSWORD_RESET_MAX_ATTEMPTS: ${PASSWORD_RESET_MAX_ATTEMPTS:-5}
       GENERATE_JWT_KEYS: ${GENERATE_JWT_KEYS:-True}
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-True}
@@ -63,8 +63,6 @@ services:
       EMAIL_LOG_TOKEN_ON_FAILURE: ${EMAIL_LOG_TOKEN_ON_FAILURE:-False}
       OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
       OPERATIONAL_INTERNAL_TOKEN_FILE: /run/kronflow/operational_internal_token
-    ports:
-      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${AUTH_PORT:-8000}:8000"
     volumes:
       - ${KRONFLOW_JWT_MOUNT:-kronflow-jwt-keys}:/app/keys
       - ${KRONFLOW_JWT_PUBLIC_MOUNT:-kronflow-jwt-public}:/jwt-public
@@ -87,7 +85,11 @@ services:
       start_period: 30s
     restart: unless-stopped
     networks:
-      kronflow-network:
+      edge:
+      data:
+      cache:
+      egress:
+      services:
         aliases:
           - kronflow-auth
           # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
@@ -105,7 +107,7 @@ services:
       TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
       TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
       METRICS_ENABLED: ${METRICS_ENABLED:-true}
-      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       BAILEYS_SERVICE_URL: ${BAILEYS_SERVICE_URL:-http://baileys:3001}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
@@ -119,8 +121,6 @@ services:
       # Webchat replies come from the agent (internal route, X-Internal-Token); unset falls back to a fixed reply.
       AGENT_CORE_URL: ${AGENT_CORE_URL:-http://agent:8002}
       CORS_ALLOWED_ORIGINS: ${OPERATIONAL_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${LANDING_PORT:-8080},http://127.0.0.1:${LANDING_PORT:-8080},http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081},http://localhost:8000,http://127.0.0.1:8000}
-    ports:
-      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${OPERATIONAL_PORT:-8001}:8001"
     depends_on:
       postgres:
         condition: service_healthy
@@ -141,7 +141,11 @@ services:
       start_period: 10s
     restart: unless-stopped
     networks:
-      kronflow-network:
+      edge:
+      data:
+      cache:
+      egress:
+      services:
         aliases:
           - kronflow-operational
           # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).
@@ -170,6 +174,8 @@ services:
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
       DATABASE_GRANT_ROLE: ${OPERATIONAL_DATABASE_GRANT_ROLE:-}
+      # Unsubscribe links of the campaigns.
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://${GATEWAY_API_HOST:-api.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail:8000}
       MAIL_INTERNAL_API_KEY: ${OPERATIONAL_MAIL_INTERNAL_API_KEY:-${MAIL_INTERNAL_API_KEY:-}}
       MAIL_SENDER_KEY: ${MAIL_SENDER_KEY:-kronflow}
@@ -190,8 +196,7 @@ services:
       # Shared with the worker: retention/erasure sweeps delete these files.
       - kronflow-operational-attachments:/var/lib/kronflow/attachments
     restart: unless-stopped
-    networks:
-      - kronflow-network
+    networks: [services, data, cache, egress]
 
   agent:
     build:
@@ -217,8 +222,6 @@ services:
       CHAT_COMPLETION_MAX_TOKENS: ${CHAT_COMPLETION_MAX_TOKENS:-2000}
       CHAT_COMPLETION_TEMPERATURE: ${CHAT_COMPLETION_TEMPERATURE:-0.3}
       CHAT_COMPLETION_TIMEOUT_SECONDS: ${CHAT_COMPLETION_TIMEOUT_SECONDS:-60}
-    ports:
-      - "${KRONFLOW_BIND_HOST:-127.0.0.1}:${AGENT_CORE_PORT:-8002}:8002"
     depends_on:
       auth:
         condition: service_healthy
@@ -235,17 +238,17 @@ services:
       start_period: 10s
     restart: unless-stopped
     networks:
-      kronflow-network:
+      # In edge while the browser calls it directly, until the session backend replaces that (F9-04).
+      edge:
+      cache:
+      egress:
+      services:
         aliases:
           - kronflow-agent
           # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).
           - agent-core
           - kronflow-agent-core
           - flowkron-agent-core
-
-networks:
-  kronflow-network:
-    driver: bridge
 
 volumes:
   kronflow-jwt-keys:

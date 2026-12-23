@@ -134,6 +134,7 @@ class LogLineTests(unittest.TestCase):
 
         self.assertEqual(source("operational", "app", "core", "json_logs.py"), source("agent", "app", "core", "json_logs.py"))
         self.assertEqual(source("operational", "app", "core", "json_logs.py"), source("mail", "app", "json_logs.py"))
+        self.assertEqual(source("operational", "app", "core", "json_logs.py"), source("bff", "app", "json_logs.py"))
         self.assertEqual(source("operational", "app", "core", "http_metrics.py"), source("agent", "app", "core", "http_metrics.py"))
 
 

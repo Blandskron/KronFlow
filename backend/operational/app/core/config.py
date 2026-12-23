@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     internal_token: str = ""  # Received from Auth.
     agent_caller_token: str = ""  # Received from Agent.
     baileys_internal_token: str = ""  # Received from Baileys.
+    mail_caller_token: str = ""  # Received from Mail.
     operator_token: str = ""  # Metrics and maintenance.
     agent_service_token: str = ""  # Sent to Agent.
     baileys_service_token: str = ""  # Sent to Baileys.

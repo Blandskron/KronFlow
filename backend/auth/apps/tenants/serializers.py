@@ -13,6 +13,7 @@ from rest_framework import serializers
 
 from apps.rbac.models import MembershipRole, TenantRole
 from apps.rbac.services import assert_delegable, permissions_for_membership
+from apps.shared.image_uploads import current_media_url
 
 from .models import Tenant, TenantInvitation, TenantMembership
 from .entitlements import subscription_summary
@@ -93,6 +94,11 @@ class TenantSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["logo_url"] = current_media_url(data["logo_url"])
+        return data
+
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_subscription(self, obj):
         return subscription_summary(obj)
@@ -154,6 +160,7 @@ class TenantMembershipSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         from django.conf import settings
         result = super().to_representation(instance)
+        result["avatar_url"] = current_media_url(result.get("avatar_url", ""))
         if settings.PRODUCT_PRIVACY_MODE != "auth":
             result["avatar_url"] = ""
             if (settings.PRODUCT_PRIVACY_MODE == "product" and instance.status == "active"

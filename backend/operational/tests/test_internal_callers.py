@@ -9,13 +9,15 @@ from app.core.database import get_db
 from app.main import app
 from test_trace_and_signals import captured_lines
 
-TOKENS = {"auth": "synthetic-auth", "agent": "synthetic-agent", "operator": "synthetic-operator"}
+TOKENS = {"auth": "synthetic-auth", "agent": "synthetic-agent", "mail": "synthetic-mail", "operator": "synthetic-operator"}
 OTHERS = {"baileys": "synthetic-baileys", "to-agent": "synthetic-to-agent", "to-baileys": "synthetic-to-baileys", "none": ""}
 
 
 def allowed_for(method, path):
     if path in ("/internal/metrics", "/internal/migrations/run-all"):
         return {"operator"}
+    if path == "/internal/email-events":
+        return {"mail"}
     if path == "/internal/tenants/{tenant_id}/runtime" or path == "/internal/tenants/{tenant_id}/context/documents":
         return {"auth", "agent"}
     return {"agent"} if "/context/" in path else {"auth"}
@@ -28,7 +30,7 @@ class Reached(Exception):
 class InternalCallerTests(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(
-            _env_file=None, internal_token=TOKENS["auth"], agent_caller_token=TOKENS["agent"], operator_token=TOKENS["operator"],
+            _env_file=None, internal_token=TOKENS["auth"], agent_caller_token=TOKENS["agent"], operator_token=TOKENS["operator"], mail_caller_token=TOKENS["mail"],
             baileys_internal_token=OTHERS["baileys"], agent_service_token=OTHERS["to-agent"],
             baileys_service_token=OTHERS["to-baileys"],
         )

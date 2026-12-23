@@ -1,6 +1,6 @@
 # KronFlow Deployment (`deploy/`)
 
-El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys`, `kroniam` y `gateway`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
+El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys`, `kroniam` y `gateway`. El CRM está en `https://crm.kronflow.localhost:8443`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
 
 ## KronIAM
 
@@ -20,24 +20,71 @@ docker compose exec kroniam kroniam recover owner --email admin@example.com
 
 ## Gateway
 
-[gateway.yml](compose/gateway.yml) añade una entrada HTTPS única, con NGINX y una [lista cerrada de rutas](../ARCHITECTURE.md#rutas-del-gateway). Arranca con el stack y **convive con los puertos actuales**: ningún servicio depende de él todavía. La configuración es [un solo archivo](gateway/nginx.conf.template).
+[gateway.yml](compose/gateway.yml) es la **única entrada**: HTTPS, con NGINX y una [lista cerrada de rutas](../ARCHITECTURE.md#rutas-del-gateway). Ningún otro servicio de KronFlow publica un puerto. La configuración es [un solo archivo](gateway/nginx.conf.template).
 
 | Dirección local | Destino |
 | --- | --- |
 | `https://kronflow.localhost:8443` | Landing y formulario de contacto |
-| `https://crm.kronflow.localhost:8443` | CRM, y las tres API bajo `/auth`, `/operational` y `/agent` |
+| `https://crm.kronflow.localhost:8443` | CRM, sus imágenes en `/media/` y las tres API bajo `/auth`, `/operational` y `/agent` |
 | `https://api.kronflow.localhost:8443` | Webhooks, formularios, webchat, MCP, ingesta y voz |
-| `https://id.kronflow.localhost:8443` | KronIAM |
+| `https://id.kronflow.localhost:8443` | KronIAM, solo sus rutas de salud hasta F2-02 |
 
-- **Usar el CRM:** seguir entrando por `http://localhost:8081`. La pantalla se ve por el gateway, pero su build aún llama a los puertos directos y no permite entrar desde el origen nuevo. Cambia en A-07.
-- **Certificado:** `gateway-cert` crea uno propio, válido un año, y lo renueva al arrancar cuando le quedan menos de 30 días o cambian los hosts. Si el gateway ya estaba en marcha, reiniciarlo para que lo use. El navegador avisará de que no lo conoce. Solo sirve en este equipo.
+- **Certificado:** `gateway-cert` crea uno propio, válido un año, y lo renueva al arrancar cuando le quedan menos de 30 días o cambian los hosts. Si el gateway ya estaba en marcha, reiniciarlo para que lo use. El navegador avisará de que no lo conoce: aceptarlo en cada dirección la primera vez. Solo sirve en este equipo.
 - **Certificado propio:** poner `tls.crt` y `tls.key` en una carpeta, legibles por el usuario 101, e indicarla en `KRONFLOW_TLS_MOUNT`. Nunca se sustituye. Tras renovarlo, `docker compose exec gateway nginx -s reload -c /etc/nginx/conf.d/nginx.conf`.
-- **Hosts y puerto:** `GATEWAY_LANDING_HOST`, `GATEWAY_CRM_HOST`, `GATEWAY_API_HOST`, `GATEWAY_IDENTITY_HOST` y `GATEWAY_PORT`. Un `.env` que fije `DJANGO_ALLOWED_HOSTS` debe incluir los hosts de la landing y del CRM, o Auth responderá 400.
-- **IP del cliente:** el gateway la indica en `X-Forwarded-For`, pero Auth y Operational la ignoran mientras `TRUSTED_PROXY_COUNT=0`. Entonces cuentan como uno solo a todos los que entran por él. Poner `1` únicamente cuando nadie pueda llegar a los puertos 8000 y 8001: quien llegue podría falsificar su dirección. A-07 lo activa al cerrarlos.
-- **Límites:** 50 peticiones por segundo y cliente, con ráfagas de 200, y después `429`. No se aplica a páginas, webhooks de proveedores ni ingesta, que limita cada servicio.
+- **Hosts y puerto:** `GATEWAY_LANDING_HOST`, `GATEWAY_CRM_HOST`, `GATEWAY_API_HOST`, `GATEWAY_IDENTITY_HOST` y `GATEWAY_PORT`. Las direcciones públicas salen de ellos. Tras cambiarlos, usar `--build`: el CRM y la landing las llevan dentro. Con el puerto 443, indicar además `APP_PUBLIC_URL`, `LANDING_PUBLIC_URL`, `PUBLIC_API_BASE_URL` y `PRODUCT_MEDIA_ORIGIN` sin puerto. Un `.env` que fije `DJANGO_ALLOWED_HOSTS` debe incluir los hosts de la landing y del CRM.
+- **Proveedores y sitios de clientes:** sus direcciones son las del host de la API con la misma ruta de siempre, por ejemplo `/api/v1/public/webhooks/meta/whatsapp`, `/api/v1/public/webchat/<clave>` o `/api/v1/webhooks/resend`. `*.localhost` solo existe en este equipo: para recibirlos hace falta un dominio y un certificado públicos.
+- **IP del cliente:** el gateway sustituye `X-Forwarded-For` por la dirección real, y Auth y Operational la usan con `TRUSTED_PROXY_COUNT=1`, su valor por defecto en Compose.
+- **Límites:** 50 peticiones por segundo y cliente, con ráfagas de 200, y después `429`. No se aplica a páginas, imágenes, webhooks de proveedores ni ingesta, que limita cada servicio.
 - **Registros:** una línea JSON por petición con la ruta de la tabla, el estado y la duración. Sin dirección IP, URL ni consulta. Un servicio caído se ve como `502` o `504`.
 - **Actualizar NGINX:** la imagen va fijada por digest. Cambiar etiqueta y digest juntos en `gateway.yml`.
-- **Retirarlo:** quitar `gateway.yml` de `docker-compose.yml` y de `compose.demo.yaml`, y ejecutar `docker compose up --wait --remove-orphans`.
+
+### Actualizar desde los puertos directos
+
+1. Hacer una copia y revisar el `.env` privado. Vaciar `API_PUBLIC_URL`, `OPERATIONAL_API_PUBLIC_URL`, `AGENT_CORE_API_PUBLIC_URL`, `APP_PUBLIC_URL` y `LANDING_PUBLIC_URL` si apuntan a `localhost:80xx`, y cambiar `TRUSTED_PROXY_COUNT=0` por `1`. Con `0`, todas las personas cuentan como un solo cliente en los límites.
+2. `docker compose up --build --wait --remove-orphans`.
+3. Entrar en `https://crm.kronflow.localhost:8443`. **Hay que iniciar sesión otra vez:** el navegador guarda la sesión por dirección. Las sesiones abiertas en la anterior dejan de cargar datos, y sus tokens caducan solos.
+4. Opcional: quitar la red anterior con `docker network rm kronflow-stack_kronflow-network` (`kronflow-demo_…` en la demo).
+
+Los datos no cambian. Las fotos y los logos guardados con la dirección antigua se muestran desde la nueva.
+
+### Diagnóstico y vuelta atrás
+
+[diagnostics.yml](compose/diagnostics.yml) abre los puertos de antes (`8000`, `8001`, `8002`, `8080`, `8081`, `15432` y `6379`), siempre en 127.0.0.1. Sirve para depurar, para Swagger y Django Admin, y para `ng serve`, cuya configuración de desarrollo los usa:
+
+```sh
+docker compose -f compose.yaml -f deploy/compose/diagnostics.yml up --wait
+```
+
+En la demo, cambiar `compose.yaml` por `compose.demo.yaml`. Para cerrarlos, repetir el arranque sin ese archivo.
+
+Para volver a usar el CRM por `http://localhost:8081`, arrancar así y con `--build` tras poner en `.env`:
+
+```dotenv
+API_PUBLIC_URL=http://localhost:8000/api/v1
+OPERATIONAL_API_PUBLIC_URL=http://localhost:8001/api/v1
+AGENT_CORE_API_PUBLIC_URL=http://localhost:8002/api/v1
+APP_PUBLIC_URL=http://localhost:8081
+LANDING_PUBLIC_URL=http://localhost:8080
+PRODUCT_MEDIA_ORIGIN=http://localhost:8000
+TRUSTED_PROXY_COUNT=0
+```
+
+## Redes
+
+[networks.yml](compose/networks.yml) define quién puede hablar con quién. Una red interna no tiene salida a Internet ni publica puertos.
+
+| Servicio | `edge` | `services` | `data` (PostgreSQL) | `cache` (Redis) | `egress` (Internet) |
+| --- | --- | --- | --- | --- | --- |
+| `gateway` | Sí, y publica por `public` | — | — | — | — |
+| `app`, `landing` | Sí | — | — | — | — |
+| `auth`, `operational` | Sí | Sí | Sí | Sí | Sí |
+| `operational-worker` | — | Sí | Sí | Sí | Sí |
+| `agent`, `mail`, `bff` | Sí | Sí | — | Sí | Sí |
+| `baileys` | — | Sí | — | — | Sí |
+| `postgres` | — | — | Sí | — | — |
+| `redis` | — | — | — | Sí | — |
+
+KronIAM vive en su propia red, que solo comparte con el gateway. El smoke comprueba la matriz desde dentro de cada contenedor.
 
 ## Referencia de Auth y restauración
 
@@ -56,11 +103,14 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 ## Módulos Compose
 
 - `compose/bootstrap.yml`: servicio `init` que genera y preserva credenciales por volumen (`/bootstrap/*`).
-- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18), `postgres-roles` ([un rol por servicio](#roles-de-postgresql)) y `redis` (Redis 7, [un usuario por servicio](#usuarios-de-redis)) sobre `kronflow-network`.
+- `compose/infrastructure.yml`: servicios `postgres` (PostgreSQL 18), `postgres-roles` ([un rol por servicio](#roles-de-postgresql)) y `redis` (Redis 7, [un usuario por servicio](#usuarios-de-redis)).
 - `compose/backend.yml`: construye `auth`, `operational`, `operational-worker` y `agent` desde `../../backend/*` y comparte la clave pública JWT por volumen read-only.
 - `compose/frontend.yml`: construye `landing` y `app` desde `../../frontend/*`.
-- `compose/email.yml`: ejecuta `mail` sobre `kronflow-network`, con su usuario de Redis y la base 1.
+- `compose/email.yml`: ejecuta `mail`, sin acceso a PostgreSQL, con su usuario de Redis y la base 1.
 - `compose/whatsapp.yml`: ejecuta [baileys](../backend/baileys/README.md) en la red interna; las sesiones vinculadas persisten en `baileys-lab-sessions`.
+- `compose/networks.yml`: las [redes](#redes) de todos los módulos.
+- `compose/bff.yml`: ejecuta [bff](../backend/bff/README.md), apagado salvo con `COMPOSE_PROFILES=bff`.
+- `compose/diagnostics.yml`: opcional, [abre los puertos directos](#diagnóstico-y-vuelta-atrás) en este equipo.
 - `compose/gateway.yml`: ejecuta [gateway](#gateway) y `gateway-cert`, que crea el certificado local.
 - `.env.example`: overrides opcionales equivalentes a los de la raíz.
 
@@ -91,9 +141,8 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 | `operational` (API y worker) | `kronflow:ingest_rl:*`. Solo lectura de `*:jwt_revoked:*` | 65 s |
 | `agent` | Solo lectura de `*:jwt_revoked:*` | — |
 | `mail` | `email-gateway:*` | Idempotencia 24 h, webhooks 7 días |
+| `bff` | `kronflow:bff:*` (sesiones cifradas), en la base 3 | Hasta 8 h |
 | `operator` | Todas. Para el healthcheck y el operador | — |
-
-`kronflow:bff:*` queda reservado para las sesiones del navegador: ningún servicio actual lo alcanza.
 
 - **Entrar como operador:** `docker compose exec redis sh -c 'REDISCLI_AUTH="$(cat /run/kronflow/operator_password)" redis-cli --user operator'`.
 - **Persistencia:** Redis guarda en disco al parar y, si hay cambios, cada 60 s. Un corte brusco puede perder el último minuto, incluida una revocación. Nunca expulsa claves para hacer sitio.
@@ -115,6 +164,7 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 | Operational (API y worker) | Baileys | Mensajes y sesión de WhatsApp |
 | Baileys | Operational | Ingesta de WhatsApp |
 | Baileys | Agent | Turnos de WhatsApp |
+| Mail | Operational | [Rebotes y quejas](../backend/mail/README.md#rebotes-y-quejas) de correo |
 | Operador | Operational, Agent y Baileys | Métricas, migraciones y sesión de laboratorio. Una credencial por servicio, en su archivo `operator_token` |
 
 - **Actualizar:** `docker compose up --build --wait --remove-orphans`. No hay que configurar nada.
@@ -222,18 +272,6 @@ python deploy/bootstrap/oidc-lab/run_bff.py
 
 El CRM usa `127.0.0.1` y el proveedor `localhost`, que son sitios distintos para el navegador, por lo que las cookies `SameSite` se prueban en condiciones reales. No se publica ningún puerto.
 
-El backend de sesión se inicia desde `backend/operational` con `uvicorn --factory app.identity_bff:create_app --no-access-log`. No arranca si falta un valor. Compose no lo incluye.
+El laboratorio arranca el servicio [bff](../backend/bff/README.md), donde están sus variables, y lo publica con [bff.nginx.conf](bootstrap/oidc-lab/bff.nginx.conf). En Compose lo publica el [gateway](#gateway).
 
-| Variable | Uso |
-| --- | --- |
-| `BFF_PUBLIC_ORIGIN` | Origen del CRM, sin ruta. Registrar en KronIAM `<origen>/bff/callback` y `<origen>/login` como retorno de salida. |
-| `BFF_ISSUER`, `BFF_CONTEXT_URL`, `BFF_OPERATIONAL_URL`, `BFF_AGENT_URL` | HTTPS, o HTTP solo en loopback. Sin barra final. |
-| `BFF_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`. |
-| `BFF_OPERATIONAL_*`, `BFF_AGENT_*` | `RESOURCE`, `CLIENT_ID` y `CLIENT_SECRET` del cliente web de cada aplicación. Son distintos entre sí y de los clientes de introspección. |
-| `BFF_REDIS_URL` | Redis 6.2 o posterior. Usar una base propia. |
-| `BFF_SESSION_KEYS` | Claves Fernet separadas por comas. La primera cifra y las demás solo descifran, para rotar sin cerrar sesiones. |
-| `BFF_IDLE_SECONDS`, `BFF_SESSION_SECONDS` | Inactividad, 3600 por defecto. Duración máxima, 28800. |
-
-Publicar `/bff/` en el mismo origen que Angular con [bff.nginx.conf](bootstrap/oidc-lab/bff.nginx.conf), montado en `/etc/nginx/kronflow.d/`. Las URL de retorno llevan códigos, por lo que ningún proxy debe registrarlas. Antes de exponerlo, añadir un límite de peticiones a `/bff/login`.
-
-Para revertir, publicar Angular sin `BFF_PUBLIC_PATH`, retirar la ubicación de Nginx y detener el proceso. Eliminar después las claves `kronflow:bff:*` de su base de Redis y revocar las sesiones en KronIAM. Aplicar la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia) a cada persona con autoridad externa. Las sesiones de Auth no cambian. Ante una interrupción, retirar solo los recursos con prefijo kf23.
+Para revertir, publicar Angular sin `BFF_PUBLIC_PATH` y [desactivar el servicio](../backend/bff/README.md#compose). Eliminar después las claves `kronflow:bff:*` de su base de Redis y revocar las sesiones en KronIAM. Aplicar la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia) a cada persona con autoridad externa. Las sesiones de Auth no cambian. Ante una interrupción, retirar solo los recursos con prefijo kf23.

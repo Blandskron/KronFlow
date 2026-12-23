@@ -177,11 +177,11 @@
             </p>
           </div>
           <ul class="services">
-            <li class="card"><h3>IAM y tenants</h3><code>backend/auth · Django · :8000</code><p>Registro con verificación, MFA TOTP, RBAC por workspace, emisión y revocación de JWT RS256 y ciclo de vida del tenant.</p></li>
-            <li class="card"><h3>CRM y operaciones</h3><code>backend/operational · FastAPI · :8001</code><p>Contactos, bandeja con toma humana, pipeline, propuestas IA, agentes, workflows, Tool Hub y MCP, campañas, privacidad y un outbox durable con worker.</p></li>
-            <li class="card"><h3>Runtime del agente</h3><code>backend/agent · FastAPI · :8002</code><p>Turnos conversacionales independientes del canal, contexto empresarial con RAG, simulador y Groq opcional.</p></li>
+            <li class="card"><h3>IAM y tenants</h3><code>backend/auth · Django</code><p>Registro con verificación, MFA TOTP, RBAC por workspace, emisión y revocación de JWT RS256 y ciclo de vida del tenant.</p></li>
+            <li class="card"><h3>CRM y operaciones</h3><code>backend/operational · FastAPI</code><p>Contactos, bandeja con toma humana, pipeline, propuestas IA, agentes, workflows, Tool Hub y MCP, campañas, privacidad y un outbox durable con worker.</p></li>
+            <li class="card"><h3>Runtime del agente</h3><code>backend/agent · FastAPI</code><p>Turnos conversacionales independientes del canal, contexto empresarial con RAG, simulador y Groq opcional.</p></li>
             <li class="card"><h3>Correo y WhatsApp</h3><code>backend/mail · backend/baileys</code><p>Gateway de correo sobre Resend con idempotencia en Redis, y conector WhatsApp por QR con consentimiento y respuestas idempotentes.</p></li>
-            <li class="card"><h3>CRM web</h3><code>frontend/app · Angular 21 · :8081</code><p>Capas <code>core/</code>, <code>layouts/</code>, <code>shared/</code> y <code>domains/</code>; cada pantalla con estados de carga, vacío, error, sin permiso y sin conexión.</p></li>
+            <li class="card"><h3>CRM web</h3><code>frontend/app · Angular 21</code><p>Capas <code>core/</code>, <code>layouts/</code>, <code>shared/</code> y <code>domains/</code>; cada pantalla con estados de carga, vacío, error, sin permiso y sin conexión.</p></li>
             <li class="card"><h3>Landing y Design System</h3><code>frontend/landing · frontend/design-system</code><p>Portal público con capacidades verificadas. Tokens <code>--kf-*</code> claro/oscuro compartidos por ambas apps y por esta página.</p></li>
           </ul>
         </div>
@@ -402,7 +402,7 @@
             <pre id="quickstart" tabindex="0" aria-label="Comandos de inicio rápido">git clone https://github.com/Blandskron/KronFlow.git
 cd KronFlow
 docker compose -f compose.demo.yaml up --build --wait
-# Landing http://localhost:8080 · CRM http://localhost:8081
+# Landing https://kronflow.localhost:8443 · CRM https://crm.kronflow.localhost:8443
 python deploy/bootstrap/smoke.py kronflow-demo</pre>
           </div>
         </div>

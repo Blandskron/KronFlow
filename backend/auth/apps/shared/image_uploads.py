@@ -1,6 +1,8 @@
 from pathlib import PurePosixPath
+from urllib.parse import urlsplit
 from uuid import uuid4
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 import pyvips
@@ -55,3 +57,13 @@ def save_uploaded_image(uploaded_file, *, folder: str, max_size: tuple[int, int]
 
 def absolute_media_url(request, stored_path: str) -> str:
     return request.build_absolute_uri(default_storage.url(stored_path))
+
+
+def current_media_url(url: str) -> str:
+    """The database keeps the address used to upload the image. On one machine that changes with the
+    port, so an image of this machine is always given from where it is served now."""
+    parts = urlsplit(url or "")
+    host = parts.hostname or ""
+    if parts.path.startswith(settings.MEDIA_URL) and (host in ("localhost", "127.0.0.1") or host.endswith(".localhost")):
+        return settings.PRODUCT_MEDIA_ORIGIN.rstrip("/") + parts.path
+    return url

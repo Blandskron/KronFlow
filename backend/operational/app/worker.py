@@ -5,6 +5,7 @@ import logging
 import signal
 import threading
 import time
+from datetime import datetime, timezone
 
 from app.api.internal.landing import deliver_contact
 from app.core.config import get_settings
@@ -13,6 +14,7 @@ from app.core.json_logs import configure_json_logs
 from app.core.pii_log_filter import sanitize_log_line
 from app.services.tenant_lifecycle import retry_connectors
 from app.services.outbox_dispatcher import StdlibOutboxTransport, run_worker_cycle
+from app.services.email_event_service import forget_old_emails
 from app.services.privacy_case_service import run_due_retention_sweeps
 from app.services.worker_heartbeat import Heartbeat
 
@@ -58,6 +60,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.once or (now_mono - last_retention_monotonic) >= retention_interval:
             ret_summary = run_due_retention_sweeps(SessionLocal, on_progress=heartbeat.beat)
             last_retention_monotonic = now_mono
+            try:
+                with SessionLocal() as db:
+                    forget_old_emails(db, datetime.now(timezone.utc))
+            except Exception:
+                logger.error("Email identifier cleanup failed")
             if ret_summary["swept"] or ret_summary["failed"]:
                 logger.info("retention_sweep %s", ret_summary)
         heartbeat.cycle_finished()

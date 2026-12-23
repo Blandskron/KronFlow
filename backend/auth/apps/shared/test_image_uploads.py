@@ -2,10 +2,10 @@ from unittest.mock import patch
 
 import pyvips
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from rest_framework import serializers
 
-from .image_uploads import MAX_IMAGE_BYTES, save_uploaded_image
+from .image_uploads import MAX_IMAGE_BYTES, current_media_url, save_uploaded_image
 
 
 class UploadTests(SimpleTestCase):
@@ -49,3 +49,15 @@ class UploadTests(SimpleTestCase):
             with self.assertRaises(serializers.ValidationError):
                 self.upload(data, mime)
         save.assert_not_called()
+
+
+@override_settings(MEDIA_URL="/media/", PRODUCT_MEDIA_ORIGIN="https://crm.kronflow.localhost:8443")
+class MediaAddressTests(SimpleTestCase):
+    def test_an_image_of_this_machine_follows_the_current_entry(self):
+        now = "https://crm.kronflow.localhost:8443/media/profiles/1/a.webp"
+        for old in ("http://localhost:8000", "http://127.0.0.1:18000", "https://crm.kronflow.localhost:9443"):
+            self.assertEqual(current_media_url(old + "/media/profiles/1/a.webp"), now)
+
+    def test_any_other_address_is_left_alone(self):
+        for url in ("", "https://cdn.example.test/media/a.webp", "http://localhost:8000/other/a.webp", "https://notlocalhost/media/a.webp"):
+            self.assertEqual(current_media_url(url), url)

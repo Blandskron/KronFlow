@@ -27,7 +27,8 @@ services:
     stop_grace_period: 20s
     restart: unless-stopped
     networks:
-      kronflow-network:
+      egress:
+      services:
         aliases:
           - kronflow-baileys
           # Pre-rename host names: private .env files may still point here (remove after 2027-01-31).

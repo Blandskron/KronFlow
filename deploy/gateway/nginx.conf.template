@@ -49,6 +49,7 @@ http {
   upstream auth        { zone auth 64k;        server auth:8000 resolve; }
   upstream operational { zone operational 64k; server operational:8001 resolve; }
   upstream agent       { zone agent 64k;       server agent:8002 resolve; }
+  upstream bff         { zone bff 64k;         server bff:8003 resolve; }
   upstream mail        { zone mail 64k;        server mail:8000 resolve; }
   upstream kroniam     { zone kroniam 64k;     server kroniam:8000 resolve; }
 
@@ -61,6 +62,12 @@ http {
     # A new connection each time: a reused one may close under a request that must not be repeated.
     default   close;
     websocket upgrade;
+  }
+
+  # COMPOSE_PROFILES starts the session backend. Without it, its route does not exist.
+  map "${GATEWAY_PROFILES}" $kf_bff_off {
+    default           1;
+    "~(^|,)bff(,|$)" "";
   }
 
   # Coarse limit per client, against floods. The fine ones are in each service, per tenant or credential.
@@ -127,8 +134,23 @@ http {
       proxy_pass http://app;
     }
 
-    # Reserved for the session backend (A-08). Without it, the CRM would answer with its own page.
-    location /bff/ { return 404; }
+    # Sessions of KronIAM. Its callback carries codes in the query, which no log here includes.
+    location /bff/ {
+      set $kf_route crm_bff;
+      if ($kf_bff_off) { return 404; }
+      limit_req zone=client burst=200 nodelay;
+      # What it forwards: attachments of 10 MB and answers of the model, with some margin.
+      client_max_body_size 12m;
+      proxy_read_timeout 130s;
+      proxy_pass http://bff;
+    }
+
+    # Avatars and logos, which Auth stores.
+    location /media/ {
+      set $kf_route crm_media;
+      limit_except GET { deny all; }
+      proxy_pass http://auth/media/;
+    }
 
     # The three APIs share /api/v1, hence the prefix. It goes away with the sessions of Auth (F9-04).
     location /auth/ { return 404; }

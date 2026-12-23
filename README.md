@@ -80,14 +80,12 @@ Un checkout limpio arranca sin `.env`: el servicio `init` genera credenciales pe
 
 | Superficie | Dirección local |
 | --- | --- |
-| Landing pública y contacto | http://localhost:8080 |
-| KronFlow CRM | http://localhost:8081 |
-| IAM health | http://localhost:8000/healthz/ |
-| Operational readiness | http://localhost:8001/readyz |
-| Agent readiness | http://localhost:8002/ready |
-| Email gateway | Dirección interna en `http://mail:8000` |
+| Landing pública y contacto | https://kronflow.localhost:8443 |
+| KronFlow CRM | https://crm.kronflow.localhost:8443 |
+| Webhooks, formularios, webchat y MCP | https://api.kronflow.localhost:8443 |
 | Consola de KronIAM (aún no gestiona el acceso al CRM) | http://localhost:8090 |
-| Gateway HTTPS, [en preparación](deploy/README.md#gateway) | https://kronflow.localhost:8443 |
+
+Todo entra por un [gateway HTTPS](deploy/README.md#gateway) con un certificado propio de tu equipo: el navegador avisará la primera vez en cada dirección. Los demás servicios no publican puertos. Para depurar, [ábrelos en tu equipo](deploy/README.md#diagnóstico-y-vuelta-atrás) con un archivo opcional. Si ya usabas `localhost:8081`, lee [cómo actualizar](deploy/README.md#actualizar-desde-los-puertos-directos).
 
 ### Arranque estándar (desde cero)
 
@@ -101,7 +99,7 @@ Ejecútalo de forma independiente al despliegue estándar (comparten puertos loc
 docker compose -f compose.demo.yaml up --build --wait
 ```
 
-En el primer inicio, la demo crea el superusuario verificado `admin@example.com` como propietario de **BLANDSKRON** y carga un contexto empresarial genérico para el agente. Inicia sesión en [KronFlow CRM](http://localhost:8081/login) o [Django admin](http://localhost:8000/admin/) y consulta la contraseña generada desde tu terminal privada:
+En el primer inicio, la demo crea el superusuario verificado `admin@example.com` como propietario de **BLANDSKRON** y carga un contexto empresarial genérico para el agente. Inicia sesión en [KronFlow CRM](https://crm.kronflow.localhost:8443/login) y consulta la contraseña generada desde tu terminal privada:
 
 ```sh
 docker compose -f compose.demo.yaml exec -T auth cat /run/kronflow/bootstrap_admin_password
@@ -114,9 +112,9 @@ El correo de consola en desarrollo, las respuestas locales del agente y el conec
 KronFlow CRM admite registro por correo electrónico y acceso con Google Identity Services:
 
 - Configura `GOOGLE_OAUTH_CLIENT_ID` en tu `.env` privado con el Client ID de una **aplicación web** de Google OAuth (vacío oculta el botón).
-- En Google Cloud, registra `http://localhost` y `http://localhost:8081` (o tu origen HTTPS productivo exacto) en **Authorized JavaScript origins**, dejando **Authorized redirect URIs** vacío para el callback popup dedicado.
+- En Google Cloud, registra el origen HTTPS exacto del CRM en **Authorized JavaScript origins**. Google no admite `*.localhost`: para probarlo en tu equipo, usa `GATEWAY_CRM_HOST=localhost` y registra `https://localhost:8443`. Deja **Authorized redirect URIs** vacío para el callback popup dedicado.
 - Define `AUTH_SELF_SIGNUP_ENABLED=False` si la instancia debe aceptar solo usuarios existentes e invitaciones.
-- Para dominios propios, configura `APP_PUBLIC_URL` y añade los orígenes de CRM y landing a `CORS_ALLOWED_ORIGINS`.
+- Para dominios propios, configura los [hosts del gateway](deploy/README.md#gateway) y su certificado.
 
 ## Correo transaccional
 

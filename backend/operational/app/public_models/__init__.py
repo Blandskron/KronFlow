@@ -3,6 +3,7 @@ from app.public_models.landing_message import LandingMessage
 from app.public_models.billing_reference import BillingReference
 from app.public_models.capture_access import PublicCaptureForm, ScopedIntegrationCredential
 from app.public_models.channel_route import PublicChannelWebhookRoute
+from app.public_models.email_delivery import EmailDelivery
 from app.public_models.erasure_tombstone import PrivacyErasureTombstone
 from app.public_models.lifecycle_job import LifecycleJob
 from app.public_models.migration_registry import MigrationRegistry
@@ -15,6 +16,7 @@ from app.public_models.worker_heartbeat import WorkerHeartbeat
 
 __all__ = [
     "BillingReference",
+    "EmailDelivery",
     "ProductProfile",
     "ProductAudit",
     "ProductErasure",

@@ -1,0 +1,521 @@
+"""Browser session for KronIAM on the CRM origin. Explicitly started and disabled by default.
+
+    uvicorn --factory app.main:create_app --no-access-log
+
+The browser only holds an opaque HttpOnly cookie. Access tokens are kept encrypted on the
+server and each one is sent only to the API it was issued for. Any doubt closes or denies.
+"""
+
+import json
+import os
+import re
+import secrets
+import time
+import urllib.error
+import urllib.request
+from contextlib import asynccontextmanager
+from urllib.parse import unquote, urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from redis.exceptions import RedisError
+from starlette.concurrency import run_in_threadpool
+
+from app.json_logs import configure_json_logs
+from app.oidc import Client, Provider, Rejected, Unavailable, request as send_json
+from app.store import Store, fingerprint
+from app.transport import TRANSPORT_ERRORS, opener as api_opener
+
+APIS = ("operational", "agent")
+MAX_BODY_BYTES = 11 * 1024 * 1024
+LOGIN_SECONDS = 600
+RENEW_BEFORE_SECONDS = 30
+REQUEST_HEADERS = ("accept", "accept-language", "content-type", "idempotency-key", "if-match", "if-none-match", "x-correlation-id")
+RESPONSE_HEADERS = ("content-type", "content-disposition", "content-language", "etag", "retry-after", "x-correlation-id")
+# Only paths of the CRM. No query, encoding, backslash or second slash that could change the origin.
+RETURN_PATH = re.compile(r"/app(?:/[A-Za-z0-9_-]+)*")
+API_PATH = re.compile(r"[A-Za-z0-9._~!$&'()*+,;=:@%/-]*")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="BFF_", hide_input_in_errors=True, env_ignore_empty=True, secrets_dir=os.getenv("KRONFLOW_SETTINGS_DIR")
+    )
+    public_origin: str
+    issuer: str
+    redis_url: SecretStr
+    # Comma separated Fernet keys. The first one encrypts and the rest only decrypt.
+    session_keys: SecretStr
+    context_url: str
+    context_token: SecretStr
+    operational_url: str
+    operational_resource: str
+    operational_client_id: str
+    operational_client_secret: SecretStr
+    agent_url: str
+    agent_resource: str
+    agent_client_id: str
+    agent_client_secret: SecretStr
+    idle_seconds: int = Field(default=3600, ge=60, le=86400)
+    session_seconds: int = Field(default=28800, ge=300, le=86400)
+
+    @model_validator(mode="after")
+    def check(self):
+        for name in ("public_origin", "issuer", "context_url", "operational_url", "agent_url"):
+            value = getattr(self, name)
+            url = urlsplit(value)
+            loopback = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"}
+            if not url.hostname or url.username or url.query or url.fragment or not (url.scheme == "https" or loopback):
+                raise ValueError(f"BFF_{name} must be HTTPS or loopback")
+            if value.endswith("/") or (name == "public_origin" and url.path):
+                raise ValueError(f"BFF_{name} must not end in a path separator")
+        if self.operational_resource == self.agent_resource or self.operational_client_id == self.agent_client_id:
+            raise ValueError("each API needs its own audience and client")
+        values = [
+            secret.get_secret_value()
+            for secret in (self.context_token, self.session_keys, self.operational_client_secret, self.agent_client_secret)
+        ]
+        if not all(values) or len(set(values)) != len(values):
+            raise ValueError("BFF secrets must be present and independent")
+        return self
+
+
+class Failure(Exception):
+    def __init__(self, status, code, message, end=False):
+        self.status, self.code, self.message, self.end = status, code, message, end
+
+
+def ended():
+    return Failure(401, "SESSION_ENDED", "Tu sesión terminó. Vuelve a ingresar.", end=True)
+
+
+def unavailable():
+    return Failure(503, "IDENTITY_UNAVAILABLE", "No pudimos confirmar tu sesión. Intenta nuevamente.")
+
+
+class Bff:
+    def __init__(self, settings: Settings, redis, send=send_json, opener=api_opener):
+        self.settings, self.send, self.opener = settings, send, opener
+        self.secure = settings.public_origin.startswith("https://")
+        prefix = "__Host-" if self.secure else ""
+        self.session_cookie, self.login_cookie = prefix + "kronflow_session", prefix + "kronflow_login"
+        self.urls = {name: getattr(settings, name + "_url") for name in APIS}
+        self.provider = Provider(
+            settings.issuer,
+            {
+                name: Client(
+                    getattr(settings, name + "_client_id"),
+                    getattr(settings, name + "_client_secret").get_secret_value(),
+                    getattr(settings, name + "_resource"),
+                )
+                for name in APIS
+            },
+            settings.public_origin + "/bff/callback",
+            send,
+        )
+        keys = settings.session_keys.get_secret_value().split(",")
+        self.store = Store(redis, keys, settings.idle_seconds, settings.session_seconds)
+
+    # Authority
+
+    def context(self, meta):
+        """Live actor and tenants. `since` makes every session older than a cut useless."""
+        try:
+            status, data = self.send(
+                self.settings.context_url + "/internal/identity/v1/session",
+                json.dumps({"issuer": self.settings.issuer, "subject": meta["sub"], "issued_at": meta["since"]}).encode(),
+                {
+                    "Content-Type": "application/json",
+                    "X-Internal-Token": self.settings.context_token.get_secret_value(),
+                },
+            )
+        except Unavailable:
+            raise unavailable() from None
+        if status == 403:
+            raise ended()
+        if status != 200 or not isinstance(data, dict) or not data.get("tenants"):
+            raise unavailable()
+        if data["actor_id"] != meta.get("actor", data["actor_id"]):
+            raise ended()
+        return data
+
+    def close(self, session, everywhere=False):
+        done = True
+        for found in self.store.close(session, everywhere):
+            for api in APIS:
+                done = self.provider.revoke(api, found[api]) and done
+        return done
+
+    # Session
+
+    def session(self, request: Request, mutation=True):
+        """Load the session of the cookie. Everything except reading it needs the CSRF token."""
+        if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+            raise Failure(403, "ORIGIN_DENIED", "Origen no permitido.")
+        origin = request.headers.get("origin")
+        unsafe = request.method not in ("GET", "HEAD")
+        if (origin or unsafe) and origin != self.settings.public_origin:
+            raise Failure(403, "ORIGIN_DENIED", "Origen no permitido.")
+        cookie = request.cookies.get(self.session_cookie, "")
+        session = self.store.load(cookie) if cookie else None
+        if session is None:
+            raise ended()
+        if mutation:
+            supplied = request.headers.get("x-kronflow-csrf", "")
+            if not secrets.compare_digest(supplied.encode(), session["meta"]["csrf"].encode()):
+                raise Failure(403, "CSRF_FAILED", "La sesión cambió en otra pestaña. Recarga la página.")
+        if not self.store.touch(session):
+            self.close(session)
+            raise ended()
+        return session
+
+    def describe(self, session):
+        meta = session["meta"]
+        try:
+            context = self.context(meta)
+        except Failure as failure:
+            if failure.end:
+                self.close(session)
+            raise
+        tenants = context["tenants"]
+        tenant = next((t for t in tenants if t["tenant_id"] == session["tenant"]), tenants[0])
+        plan = tenant["subscription"]
+        return {
+            "csrf_token": meta["csrf"],
+            "expires_at": meta["expires"],
+            "user": {
+                "id": context["actor_id"], "email": meta["email"], "is_active": True,
+                "profile": {
+                    "display_name": meta["name"], "email_verified_at": None,
+                    "mfa_enabled": False, "mfa_confirmed_at": None,
+                },
+            },
+            "tenant": {
+                "id": tenant["tenant_id"], "slug": tenant["slug"], "name": tenant["name"],
+                "logo_url": tenant["logo_url"], "country": tenant["country"], "status": "active",
+                "plan": plan["plan"], "subscription_status": plan["status"], "subscription": plan,
+            },
+            "tenants": [{"id": t["tenant_id"], "name": t["name"]} for t in tenants],
+            "membership": None, "roles": tenant["roles"], "permissions": tenant["permissions"],
+            "subscription": plan, "onboarding_required": False, "session": None,
+        }
+
+    def token(self, session, api, rejected=None):
+        """A usable access token. Tabs and processes share one renewal through the Redis lock."""
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            current = self.store.reload(session)
+            if current is None:
+                raise ended()
+            if self.usable(current[api], rejected):
+                return current[api]["access"]
+            owner = self.store.lock(session, api)
+            if owner:
+                try:
+                    return self.renew(session, api, owner, rejected)
+                finally:
+                    self.store.unlock(session, api, owner)
+            time.sleep(0.1)
+        raise unavailable()
+
+    @staticmethod
+    def usable(tokens, rejected):
+        return tokens["exp"] - time.time() > RENEW_BEFORE_SECONDS and tokens["access"] != rejected
+
+    def renew(self, session, api, owner, rejected):
+        current = self.store.reload(session)
+        if current is None:
+            raise ended()
+        if self.usable(current[api], rejected):
+            return current[api]["access"]
+        try:
+            # Before, so that an outage does not spend a refresh token.
+            self.context(current["meta"])
+            tokens = self.provider.refresh(api, current[api]["refresh"])
+        except Unavailable:
+            raise unavailable() from None
+        except (Rejected, Failure) as failure:
+            if isinstance(failure, Failure) and not failure.end:
+                raise
+            self.close(current)
+            raise ended() from None
+        # The old refresh token is spent: keep the new one first, unusable until confirmed.
+        if not self.store.save_tokens(session, api, owner, {**tokens, "exp": 0}):
+            self.provider.revoke(api, tokens)
+            self.close(current)
+            raise ended()
+        try:
+            # After, because the token could have been issued right after a change of authority.
+            self.context(current["meta"])
+        except Failure as failure:
+            if failure.end:
+                self.close(current)
+            raise
+        if not self.store.save_tokens(session, api, owner, tokens):
+            raise ended()
+        return tokens["access"]
+
+    # Sign-in
+
+    def authorize(self, api, browser, login):
+        state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
+        url = self.provider.authorization_url(api, state, nonce, verifier)
+        self.store.put_login(
+            state, {**login, "api": api, "browser": fingerprint(browser), "nonce": nonce, "verifier": verifier},
+            LOGIN_SECONDS,
+        )
+        return url
+
+    def callback(self, request: Request):
+        """Return (next URL, new session cookie or None)."""
+        query = request.query_params
+        single = all(len(query.getlist(name)) <= 1 for name in ("state", "code", "iss", "error"))
+        login = self.store.take_login(query["state"]) if single and query.get("state") else None
+        browser = request.cookies.get(self.login_cookie, "")
+        if not login or not secrets.compare_digest(login["browser"], fingerprint(browser)):
+            return "/login?identity=expired", None
+        api, held = login["api"], login.get("tokens", {})
+
+        def fail(reason):
+            for name, tokens in held.items():
+                self.provider.revoke(name, tokens)
+            return "/login?identity=" + reason, None
+
+        try:
+            required = self.provider.metadata().get("authorization_response_iss_parameter_supported")
+            if query.get("iss", None if required else self.settings.issuer) != self.settings.issuer:
+                return fail("failed")
+            if query.get("error") or not query.get("code"):
+                return fail("cancelled" if query.get("error") == "access_denied" else "failed")
+            tokens, claims = self.provider.exchange(api, query["code"], login["verifier"], login["nonce"])
+            held = {**held, api: tokens}
+            person = login.get("person") or {
+                "sub": claims["sub"],
+                "email": str(claims.get("email") or "")[:254],
+                "name": str(claims.get("name") or "")[:150],
+            }
+            if claims["sub"] != person["sub"]:
+                return fail("failed")
+            meta = {**person, "since": login["since"]}
+            # Outside the cohort nothing is created, not even while the second API is pending.
+            meta["actor"] = self.context(meta)["actor_id"]
+            if set(held) != set(APIS):
+                following = next(name for name in APIS if name not in held)
+                carried = {key: login[key] for key in ("since", "return_to")}
+                return self.authorize(following, browser, {**carried, "tokens": held, "person": person}), None
+            previous = self.store.load(request.cookies.get(self.session_cookie, ""))
+            cookie = self.store.create(meta, held)
+            if previous:
+                self.close(previous)
+            return login["return_to"], cookie
+        except Rejected:
+            return fail("failed")
+        except Unavailable:
+            return fail("unavailable")
+        except Failure as failure:
+            return fail("denied" if failure.end else "unavailable")
+
+    # Proxy
+
+    def forward(self, api, method, path, query, headers, body, access):
+        url = f"{self.urls[api]}/api/v1/{path}" + (f"?{query}" if query else "")
+        call = urllib.request.Request(
+            url, data=body or (b"" if method in ("POST", "PUT", "PATCH") else None), method=method,
+            headers={**headers, "Authorization": "Bearer " + access},
+        )
+        try:
+            return self.opener.open(call, timeout=120)
+        except urllib.error.HTTPError as response:
+            return response
+        except TRANSPORT_ERRORS:
+            raise Failure(503, "API_UNAVAILABLE", "El servicio no está disponible.") from None
+
+    def proxy(self, request: Request, api, path, body):
+        session = self.session(request)
+        headers = {name: request.headers[name] for name in REQUEST_HEADERS if name in request.headers}
+        # Each tab says which tenant it shows. The API authorizes it against the live membership.
+        tenant = request.headers.getlist("x-tenant-id")
+        if len(tenant) != 1 or not re.fullmatch(r"[1-9][0-9]{0,17}", tenant[0]):
+            raise Failure(403, "TENANT_REQUIRED", "Selecciona un espacio de trabajo.")
+        headers["X-Tenant-ID"] = tenant[0]
+        query = request.scope["query_string"].decode("ascii", "strict")
+        access = self.token(session, api)
+        response = self.forward(api, request.method, path, query, headers, body, access)
+        if response.status == 401:
+            # Refused before reaching the operation, so repeating it once is safe.
+            response.close()
+            access = self.token(session, api, rejected=access)
+            response = self.forward(api, request.method, path, query, headers, body, access)
+        if response.status == 401 or 300 <= response.status < 400 and response.status != 304:
+            response.close()
+            raise Failure(502, "API_REJECTED", "El servicio rechazó la solicitud.")
+        return response
+
+
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tenant_id: int = Field(gt=0, lt=2**63)
+
+
+class SignOut(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    everywhere: bool = False
+
+
+def upstream_path(raw: bytes, api: str) -> str:
+    """The path exactly as received, refusing anything another parser could read differently."""
+    path = raw.decode("ascii", "replace").split("?")[0].removeprefix(f"/bff/api/{api}/")
+    plain = unquote(path)
+    segments = plain.split("/")
+    if (
+        not API_PATH.fullmatch(path)
+        or plain.count("/") != path.count("/")
+        or "\\" in plain or "%" in plain or not plain.isprintable()
+        or any(part in (".", "..") for part in segments)
+        or "" in segments[:-1]
+    ):
+        raise Failure(400, "INVALID_PATH", "Ruta no válida.")
+    return path
+
+
+# Last barrier: nothing here logs a token, a code or personal data.
+SENSITIVE = re.compile(r"[A-Za-z0-9_~+/=-]{24,}|[^\s@]+@[^\s@]+|(?<=\?)\S+")
+
+
+def redact(text: str) -> str:
+    return SENSITIVE.sub("[REDACTED]", text)
+
+
+def create_app(settings: Settings | None = None, redis=None, **overrides) -> FastAPI:
+    configure_json_logs("bff", redact)
+    settings = settings or Settings()
+    if redis is None:
+        from redis import Redis
+
+        redis = Redis.from_url(
+            settings.redis_url.get_secret_value(), decode_responses=True, socket_timeout=2, socket_connect_timeout=2
+        )
+    bff = Bff(settings, redis, **overrides)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        yield
+        redis.close()
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False, lifespan=lifespan)
+    app.state.bff = bff
+
+    def cookie(response, name, value, seconds, samesite):
+        response.set_cookie(
+            name, value, max_age=seconds, path="/", secure=bff.secure, httponly=True, samesite=samesite
+        )
+
+    @app.middleware("http")
+    async def protect(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        # An uploaded document must never run as a page of the CRM.
+        response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'; frame-ancestors 'none'"
+        return response
+
+    def problem(failure):
+        body = {"success": False, "code": failure.code, "message": failure.message, "details": {}}
+        response = JSONResponse(body, failure.status)
+        if failure.end:
+            cookie(response, bff.session_cookie, "", 0, "strict")
+        return response
+
+    @app.exception_handler(Failure)
+    async def failed(_, failure):
+        return problem(failure)
+
+    @app.exception_handler(RedisError)
+    async def store_down(_, __):
+        return problem(unavailable())
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_, __):
+        return problem(Failure(422, "INVALID_REQUEST", "Solicitud no válida."))
+
+    @app.get("/bff/health")
+    def health():
+        redis.ping()
+        return {"status": "ok"}
+
+    @app.get("/bff/login")
+    def login(request: Request, return_to: str = ""):
+        target = return_to if len(return_to) <= 200 and RETURN_PATH.fullmatch(return_to) else "/app/home"
+        browser = request.cookies.get(bff.login_cookie) or secrets.token_urlsafe(32)
+        try:
+            url = bff.authorize("operational", browser, {"since": time.time(), "return_to": target})
+        except (Unavailable, RedisError):
+            return RedirectResponse("/login?identity=unavailable", 303)
+        response = RedirectResponse(url, 303)
+        # Lax: it has to come back from the provider. It only ties the callback to this browser.
+        cookie(response, bff.login_cookie, browser, LOGIN_SECONDS, "lax")
+        return response
+
+    @app.get("/bff/callback")
+    def callback(request: Request):
+        try:
+            target, session = bff.callback(request)
+        except RedisError:
+            target, session = "/login?identity=unavailable", None
+        response = RedirectResponse(target, 303)
+        if session:
+            cookie(response, bff.session_cookie, session, settings.session_seconds, "strict")
+        return response
+
+    @app.get("/bff/session")
+    def session(request: Request):
+        if not request.cookies.get(bff.session_cookie):
+            return Response(status_code=204)
+        return {"success": True, "data": bff.describe(bff.session(request, mutation=False))}
+
+    @app.post("/bff/tenant")
+    def tenant(request: Request, body: Selection):
+        current = bff.session(request)
+        found = bff.describe({**current, "tenant": body.tenant_id})
+        if found["tenant"]["id"] != body.tenant_id:
+            raise Failure(403, "TENANT_DENIED", "No tienes acceso a ese espacio de trabajo.")
+        if not bff.store.save_tenant(current, body.tenant_id):
+            raise ended()
+        return {"success": True, "data": found}
+
+    @app.post("/bff/logout")
+    def logout(request: Request, body: SignOut):
+        revoked = bff.close(bff.session(request), body.everywhere)
+        try:
+            url = bff.provider.end_session_url(settings.public_origin + "/login")
+        except Unavailable:
+            url = None
+        response = JSONResponse({"success": True, "data": {"end_session_url": url, "revoked": revoked}})
+        cookie(response, bff.session_cookie, "", 0, "strict")
+        return response
+
+    @app.api_route("/bff/api/{api}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+    async def api(request: Request, api: str, path: str):
+        if api not in APIS:
+            raise Failure(404, "NOT_FOUND", "Ruta no encontrada.")
+        target = upstream_path(request.scope["raw_path"], api)
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_BODY_BYTES:
+                raise Failure(413, "BODY_TOO_LARGE", "El archivo supera el tamaño permitido.")
+        upstream = await run_in_threadpool(bff.proxy, request, api, target, bytes(body))
+
+        def content():
+            with upstream:
+                while chunk := upstream.read(65_536):
+                    yield chunk
+
+        headers = {name: upstream.headers[name] for name in RESPONSE_HEADERS if name in upstream.headers}
+        return StreamingResponse(content(), upstream.status, headers)
+
+    return app

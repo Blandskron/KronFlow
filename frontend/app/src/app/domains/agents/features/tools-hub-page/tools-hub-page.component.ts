@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin } from 'rxjs';
+import { PUBLIC_API_URL } from '@core/config/api.config';
 import { ToolHubApiService } from '@domains/agents/data-access';
 import {
   ChannelWebhookRouteItem,
@@ -371,8 +372,8 @@ export class ToolsHubPageComponent implements OnInit {
       });
   }
 
-  embedSnippet(widget: WebchatWidgetItem): string {
-    return `<script defer src="https://app.kronflow.local/webchat/widget.js" data-widget-key="${widget.widget_key}"></script>`;
+  webchatAddress(widget: WebchatWidgetItem): string {
+    return `${PUBLIC_API_URL}/api/v1/public/webchat/${widget.widget_key}`;
   }
 
   createRoute(): void {

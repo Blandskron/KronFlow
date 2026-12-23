@@ -5,6 +5,7 @@ from rest_framework import serializers
 from apps.accounts import product_privacy
 from apps.accounts.models import UserProfile
 from apps.security.services import verify_second_factor
+from apps.shared.image_uploads import current_media_url
 from apps.tenants.models import Tenant, TenantMembership
 
 User = get_user_model()
@@ -12,7 +13,9 @@ User = get_user_model()
 
 class UserProfileSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
-        return product_privacy.present(instance, super().to_representation(instance))
+        data = super().to_representation(instance)
+        data["avatar_url"] = current_media_url(data["avatar_url"])
+        return product_privacy.present(instance, data)
 
     class Meta:
         model = UserProfile

@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import os
 import secrets
@@ -43,7 +44,7 @@ def identity(path: Path, variable: str, default: str, legacy: str, legacy_volume
 
 
 # What each service may do in Redis: only its own prefixes and only the commands its code uses.
-# "%R~" is read only. kronflow:bff:* is reserved for the browser sessions: nobody here reaches it.
+# "%R~" is read only.
 TRANSACTION = "+multi +exec +discard"
 REVOCATIONS = ("kronflow:jwt_revoked:*", "flowkron:jwt_revoked:*")
 READ_REVOCATIONS = " ".join(f"%R~{pattern}" for pattern in REVOCATIONS)
@@ -54,6 +55,8 @@ REDIS_RULES = {
     "operational": f"~kronflow:ingest_rl:* {READ_REVOCATIONS} +get +mget +zadd +zcard +zremrangebyscore +expire {TRANSACTION}",
     "agent": f"{READ_REVOCATIONS} +get +mget",
     "mail": "~email-gateway:* +get +set +del +eval",
+    # Browser sessions, encrypted with a key that only this service has.
+    "bff": f"~kronflow:bff:* +get +getdel +set +del +exists +expire +hset +hgetall +sadd +srem +smembers +eval {TRANSACTION}",
 }
 CONNECTION = "+ping +hello +auth +select +echo +quit +client|setinfo +client|setname +client|id"
 BUNDLED_REDIS = {"redis", "kronflow-redis", "flowkron-redis"}
@@ -89,6 +92,7 @@ def initialize_redis(root: Path):
     write(root / "operational/jwt_revocation_redis_url", revocations or url("operational", 0))
     write(root / "agent/redis_url", revocations or url("agent", 0))
     write(root / "mail/redis_url", url("mail", 1))
+    write(root / "bff/bff_redis_url", url("bff", 3))
 
 
 # (who calls, who answers): the file the caller sends, the file the receiver accepts and the
@@ -100,6 +104,7 @@ PAIRS = {
     ("operational", "agent"): ("operational/agent_service_token", "agent/operational_caller_token", ""),
     ("baileys", "agent"): ("channel/agent_service_token", "agent/baileys_internal_token", ""),
     ("auth", "baileys"): ("iam/baileys_internal_token", "channel/auth_caller_token", ""),
+    ("mail", "operational"): ("mail/operational_internal_token", "operational/mail_caller_token", ""),
     ("operational", "baileys"): ("operational/baileys_service_token", "channel/operational_caller_token", ""),
 }
 
@@ -160,6 +165,10 @@ def initialize(root: Path = Path("/bootstrap")):
     credential(iam / "django_secret_key", "DJANGO_SECRET_KEY")
     credential(iam / "signing_key_encryption_key", "SIGNING_KEY_ENCRYPTION_KEY")
     credential(iam / "bootstrap_admin_password")
+    # Fernet key. To rotate it, put the new one first and a comma: see backend/bff/README.md.
+    keys = root / "bff/bff_session_keys"
+    if not keys.is_file():
+        write(keys, base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
     initialize_pairs(root)
 
 

@@ -5,14 +5,15 @@ description: Guidelines and verification workflows for modifying KronFlow backen
 
 # Backend Multi-Tenant Skill — KronFlow
 
-Use this skill whenever editing `backend/operational`, `backend/auth`, `backend/agent`, `backend/mail`, or `backend/baileys`.
+Use this skill whenever editing `backend/operational`, `backend/auth`, `backend/agent`, `backend/mail`, `backend/bff`, or `backend/baileys`.
 
 ## 1. Service Ownership Rules
 
 - **`backend/auth` (Django 5 / DRF):** Owns users, memberships, plans, RBAC, MFA TOTP, RS256 JWT issuance, signing keys, and service accounts. Never stores tenant CRM tables.
 - **`backend/operational` (FastAPI / PG 18):** Owns `public` runtime metadata (`tenant_runtime`, `migration_registry`, `system_events`, `webchat_widgets`, `channel_webhook_routes`, `capture_access`) and all per-tenant schemas (`tenant_schema_v21`). Also runs the durable outbox worker (`app/worker.py` + `app/services/outbox_dispatcher.py`).
 - **`backend/agent` (FastAPI):** Channel-agnostic AI runtime, document extraction, RAG, and simulator. In production (`PERSISTENCE_MODE=operational`), it delegates storage/retrieval to Operational over `/internal/*` and never creates tenant schemas.
-- **`backend/mail` (FastAPI / Redis):** Transactional email gateway over Resend HTTPS. Uses Redis for distributed idempotency; never accepts SMTP credentials.
+- **`backend/mail` (FastAPI / Redis):** Transactional email gateway over Resend HTTPS. Uses Redis for distributed idempotency; never accepts SMTP credentials. Hands permanent bounces and complaints to Operational by message id, never by address.
+- **`backend/bff` (FastAPI / Redis):** Browser session for KronIAM, off by default. No database and no business rules. Until the previous module in Operational is retired, `tests/test_identity_bff.py` keeps both copies identical.
 - **`backend/baileys` (Node 24 / TS):** Optional WhatsApp QR lab connector with durable turn handoff to Operational.
 
 ## 2. Non-Negotiable Invariants
@@ -46,6 +47,11 @@ Run from the modified service directory:
   ```powershell
   ruff check --select E9,F63,F7,F82 .
   python -m pytest -q
+  ```
+- **`backend/bff`:**
+  ```powershell
+  ruff check --select E9,F63,F7,F82 .
+  python -m unittest discover -s tests
   ```
 - **`backend/baileys`:**
   ```powershell

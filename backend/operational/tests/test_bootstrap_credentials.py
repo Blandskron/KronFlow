@@ -1,5 +1,6 @@
 """init writes one Redis user per service and one credential per pair of services."""
 
+import base64
 import hashlib
 import importlib.util
 import os
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy/bootstrap/initialize.py"
-SERVICES = ("postgres", "iam", "operational", "agent", "channel", "redis", "mail")
+SERVICES = ("postgres", "iam", "operational", "agent", "channel", "redis", "mail", "bff")
 
 
 class InitCase(unittest.TestCase):
@@ -31,7 +32,7 @@ class InitCase(unittest.TestCase):
             self.script.initialize(self.root)
         return {
             name: (self.root / name).read_text(encoding="utf-8")
-            for name in ("iam/redis_url", "operational/redis_url", "operational/jwt_revocation_redis_url", "agent/redis_url", "mail/redis_url")
+            for name in ("iam/redis_url", "operational/redis_url", "operational/jwt_revocation_redis_url", "agent/redis_url", "mail/redis_url", "bff/bff_redis_url")
         }
 
 
@@ -39,8 +40,8 @@ class RedisCredentialTests(InitCase):
     def test_each_service_gets_its_own_user_and_keeps_it(self):
         urls = self.run_init()
         parsed = {name: urlsplit(value) for name, value in urls.items()}
-        self.assertEqual([url.username for url in parsed.values()], ["auth", "operational", "operational", "agent", "mail"])
-        self.assertEqual([url.path for url in parsed.values()], ["/0", "/2", "/0", "/0", "/1"])
+        self.assertEqual([url.username for url in parsed.values()], ["auth", "operational", "operational", "agent", "mail", "bff"])
+        self.assertEqual([url.path for url in parsed.values()], ["/0", "/2", "/0", "/0", "/1", "/3"])
         acl = (self.root / "redis/users.acl").read_text(encoding="utf-8")
         self.assertIn("user default off\n", acl)
         for url in parsed.values():
@@ -48,13 +49,24 @@ class RedisCredentialTests(InitCase):
             self.assertNotIn(url.password, acl)
         self.assertEqual(self.run_init(), urls)
 
+    def test_the_key_of_the_browser_sessions_is_kept(self):
+        self.run_init()
+        path = self.root / "bff/bff_session_keys"
+        key = path.read_text(encoding="utf-8")
+        self.assertEqual(len(base64.urlsafe_b64decode(key)), 32)
+        path.chmod(0o755)
+        path.write_text("another," + key, encoding="utf-8")
+        self.run_init()
+        self.assertEqual(path.read_text(encoding="utf-8"), "another," + key)
+
     def test_the_old_example_address_is_ignored_but_an_own_redis_is_kept(self):
         default = self.run_init()
         for old in ("redis://redis:6379/0", "redis://kronflow-redis:6379/0", "redis://flowkron-redis:6379/0"):
             self.assertEqual(self.run_init(REDIS_URL=old, JWT_REVOCATION_REDIS_URL=old), default)
         own = "rediss://someone:synthetic@cache.example.test:6380/3"
         urls = self.run_init(REDIS_URL=own)
-        self.assertEqual(urls.pop("mail/redis_url"), default["mail/redis_url"])
+        for bundled in ("mail/redis_url", "bff/bff_redis_url"):
+            self.assertEqual(urls.pop(bundled), default[bundled])
         self.assertEqual(set(urls.values()), {own})
 
 
@@ -118,4 +130,4 @@ class PairCredentialTests(InitCase):
         self.change("retire", "agent", "operational")
         self.assert_separate(self.values())
         with self.assertRaises(SystemExit):
-            self.change("rotate", "mail", "operational")
+            self.change("rotate", "mail", "agent")

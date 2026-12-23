@@ -1,11 +1,14 @@
 """Server side of the task 23 lab: real services, plus the operator actions the browser asks for."""
 
+import importlib.util
 import json
 import sys
 import time
 
-from apis_smoke import OP, PORTS, main, prepare, start, wait
+from apis_smoke import PORTS, ROOT, main, prepare, start, wait
 from cryptography.fernet import Fernet
+
+BFF = ROOT / "backend/bff"
 
 
 def exercise(config, work, cleanup):
@@ -25,11 +28,16 @@ def exercise(config, work, cleanup):
             f"BFF_{name.upper()}_CLIENT_ID": client["id"], f"BFF_{name.upper()}_CLIENT_SECRET": client["secret"],
         })
     # Two processes: the renewal lock must work between them, not only between threads.
-    start(cleanup, "app.identity_bff:create_app", 18094, OP, environment, "--factory", "--workers", "2", log=log)
+    start(cleanup, "app.main:create_app", 18094, BFF, environment, "--factory", "--workers", "2", log=log)
     wait("http://127.0.0.1:18094/bff/health")
 
-    from app.services.bff_store import PREFIX, Store
     from redis import Redis
+
+    # By its path: "app" is already Operational in this process.
+    spec = importlib.util.spec_from_file_location("bff_store", BFF / "app/store.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    PREFIX, Store = module.PREFIX, module.Store
 
     redis = Redis.from_url(environment["BFF_REDIS_URL"], decode_responses=True)
     cleanup.callback(redis.close)

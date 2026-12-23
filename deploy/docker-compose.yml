@@ -1,6 +1,7 @@
 name: kronflow-stack
 
 include:
+  - ./compose/networks.yml
   - ./compose/bootstrap.yml
   - ./compose/infrastructure.yml
   - ./compose/backend.yml
@@ -8,4 +9,5 @@ include:
   - ./compose/email.yml
   - ./compose/whatsapp.yml
   - ./compose/kroniam.yml
+  - ./compose/bff.yml
   - ./compose/gateway.yml

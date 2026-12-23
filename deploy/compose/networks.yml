@@ -1,0 +1,21 @@
+# Who can talk to whom. The table is in ARCHITECTURE.md, "Datos y redes".
+# An internal network has no way out to the Internet and publishes no port.
+networks:
+  # Only the gateway: it is the single entry.
+  public:
+  # What the gateway forwards to.
+  edge:
+    internal: true
+  # Calls between services, each with the credential of its pair.
+  services:
+    internal: true
+  # PostgreSQL and its users.
+  data:
+    internal: true
+  # Redis and its users. Apart from data, so that Mail and Agent cannot reach PostgreSQL.
+  cache:
+    internal: true
+  # Way out for the services that call providers.
+  egress:
+  # Apart from all of them, so that KronIAM reaches nothing of KronFlow.
+  kroniam-network:

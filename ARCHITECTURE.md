@@ -1338,7 +1338,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Diseño:** Se borran 8 rutas con 16 operaciones y los permisos `api_keys.manage` y `service_accounts.manage`. Una migración desactiva las credenciales que hubiera. Las tablas quedan como historial hasta F9-04.
 - **Riesgos y mitigación:** Un consumidor externo no visible en el repositorio: comprobar antes el último uso con la orden de F1-02. Si aparece uno, usa las credenciales con alcance de Operational.
 - **Aceptación:** Cumplida. Ninguna credencial activa ni ruta que las emita.
-- **Pruebas:** Búsqueda de consumidores en el repositorio, sin resultados. Ensayo sobre una instalación de la versión anterior: al actualizar se desactivan sus dos cuentas y su clave, los demás permisos no cambian y la sesión abierta sigue. Volver atrás devuelve los permisos, las credenciales siguen desactivadas y una cuenta vuelve a servir con un secreto nuevo.
+- **Pruebas:** Búsqueda de consumidores en el repositorio, sin resultados. Ensayo sobre una instalación de la versión anterior: al actualizar se desactivan sus dos cuentas y su clave, los demás permisos no cambian y la sesión abierta sigue. Volver atrás devuelve los permisos, las credenciales siguen desactivadas y una cuenta vuelve a servir con un secreto nuevo. Al actualizar otra vez, esa cuenta y los dos permisos siguen en la base, sin ruta que los use, hasta [repetir la limpieza](backend/auth/README.md#capacidades-implementadas).
 - **Límites:** Una instalación ajena podría usarlas sin que el repositorio lo muestre: antes de actualizar, [la orden de F1-02](backend/auth/README.md) indica el último uso.
 - **Reversión:** Reactivar la cuenta concreta con un secreto nuevo.
 

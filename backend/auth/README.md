@@ -56,7 +56,13 @@ En una instalación muy pequeña los totales pueden señalar a una persona concr
 
 Límite importante: este servicio no contiene los datos operacionales schema-per-tenant: estos viven en el servicio operacional.
 
-**Credenciales de máquina retiradas (F7-01).** Ya no existen `client-credentials`, `introspect`, `service-accounts` ni `api-keys`: ningún servicio las aceptaba. Al actualizar se desactivan las que hubiera y sus filas quedan como historial. Las integraciones usan las [credenciales con alcance de Operational](../operational/README.md). Para volver atrás, desplegar la versión anterior y activar a mano la cuenta concreta con un secreto nuevo.
+**Credenciales de máquina retiradas (F7-01).** Ya no existen `client-credentials`, `introspect`, `service-accounts` ni `api-keys`: ningún servicio las aceptaba. Al actualizar se desactivan las que hubiera y sus filas quedan como historial. Las integraciones usan las [credenciales con alcance de Operational](../operational/README.md). Para volver atrás, desplegar la versión anterior y activar a mano la cuenta concreta con un secreto nuevo. Al actualizar de nuevo después de eso, la limpieza no se repite sola:
+
+```powershell
+docker compose exec auth python manage.py migrate security 0003
+docker compose exec auth python manage.py migrate rbac 0002
+docker compose exec auth python manage.py migrate
+```
 
 ## Stack
 

@@ -182,6 +182,9 @@ export interface ExternalSession extends MeResponse {
   csrf_token: string;
   expires_at: number;
   tenants: { id: number; name: string }[];
+  /** This tenant is closed until the person signs in with a second factor. */
+  second_factor_required: boolean;
+  second_factor_url: string;
 }
 
 export interface AuthError {

@@ -1,6 +1,23 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { DOCUMENT, DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { NEVER, Observable, catchError, finalize, map, of, shareReplay, switchMap, tap, throwError, timeout } from 'rxjs';
+import {
+  EMPTY,
+  NEVER,
+  Observable,
+  catchError,
+  finalize,
+  map,
+  of,
+  repeat,
+  retry,
+  shareReplay,
+  switchMap,
+  tap,
+  throwError,
+  timeout,
+  timer
+} from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { API_BASE_URL, BFF_BASE_URL } from '@core/config/api.config';
 import { ApiErrorBody, ApiResponse } from '@shared/types/api.types';
 import {
@@ -29,12 +46,14 @@ import {
 } from '@core/utils/token-storage';
 
 const SESSION_CHANNEL = 'kronflow.session';
+const WATCH_RETRY_MS = 5000;
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly document = inject(DOCUMENT);
   private readonly bffUrl = inject(BFF_BASE_URL);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly channel = this.openChannel();
   private refreshRequest$: Observable<RefreshResponse> | null = null;
 
@@ -52,6 +71,7 @@ export class AuthService {
   readonly isLoading = signal(false);
 
   readonly isAuthenticated = computed(() => Boolean(this.externalSession() || this.accessToken()));
+  readonly requiresSecondFactor = computed(() => this.externalSession()?.second_factor_required ?? false);
   readonly requiresTenantOnboarding = computed(() => this.isAuthenticated() && Boolean(this.currentUser()) && !this.currentTenant());
   readonly displayName = computed(() => {
     const user = this.currentUser();
@@ -122,9 +142,49 @@ export class AuthService {
     return this.fetchExternalSession().pipe(timeout(5000), catchError(() => of(null)));
   }
 
-  startExternalLogin(returnTo = ''): void {
-    const query = returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : '';
-    this.document.location.assign(`${this.bffUrl}/login${query}`);
+  /** `again` asks for the credentials even when the provider still remembers the person. */
+  startExternalLogin(returnTo = '', again = false): void {
+    const query = [returnTo && `return_to=${encodeURIComponent(returnTo)}`, again && 'again=true'].filter(Boolean).join('&');
+    this.document.location.assign(`${this.bffUrl}/login${query && `?${query}`}`);
+  }
+
+  goToLogin(): void {
+    this.document.location.assign('/login');
+  }
+
+  /**
+   * Keeps one question open while there is a KronIAM session. The server answers every few seconds
+   * with the current access, or with 401, which the interceptor turns into leaving the CRM.
+   * It is an answer and not a timer because the browser delays the timers of a background tab.
+   */
+  watchExternalSession(): void {
+    if (!this.externalSession()) {
+      return;
+    }
+    this.http
+      .get<ApiResponse<ExternalSession>>(`${this.bffUrl}/session/watch`)
+      .pipe(
+        tap((response) => this.followExternalSession(response.data)),
+        retry({ delay: () => (this.externalSession() ? timer(WATCH_RETRY_MS) : EMPTY) }),
+        repeat({ delay: () => (this.externalSession() ? of(null) : EMPTY) }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
+  }
+
+  private followExternalSession(next: ExternalSession): void {
+    const current = this.externalSession();
+    if (!current) {
+      return;
+    }
+    if (next.csrf_token !== current.csrf_token) {
+      this.reload();
+    } else if ((next.tenant?.id ?? null) !== this.currentTenantId()) {
+      // This tab lost its tenant, or got its first one: nothing of the previous one stays in memory.
+      this.document.location.assign('/app/home');
+    } else if (JSON.stringify(next) !== JSON.stringify(current)) {
+      this.applyExternalSession(next);
+    }
   }
 
   /** Reloads the application: no data of the previous tenant stays in memory. */
@@ -174,7 +234,7 @@ export class AuthService {
         this.document.location.assign('/login');
       }
     };
-    inject(DestroyRef).onDestroy(() => channel.close());
+    this.destroyRef.onDestroy(() => channel.close());
     return channel;
   }
 

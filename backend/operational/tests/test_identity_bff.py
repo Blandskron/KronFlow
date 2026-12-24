@@ -16,7 +16,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.internal import identity as route
 from app.api.internal.identity import store
 from app.core.config import get_settings
-from app.core.external_identity import CHANNEL, CHANNEL_HEADER
+from app.core.external_identity import CHANNEL, CHANNEL_HEADER, SIGN_IN_HEADER
 from app.main import app
 from app.services import identity_authority as identity
 from app.services.admin_snapshot import SnapshotError, actors, memberships
@@ -52,6 +52,11 @@ class SharedContractTests(unittest.TestCase):
         source = (BACKEND / "bff/app/main.py").read_text(encoding="utf-8")
         self.assertIn('CHANNEL = {"X-KronFlow-Identity": "kroniam"}', source)
         self.assertEqual((CHANNEL_HEADER, CHANNEL), ("x-kronflow-identity", "kroniam"))
+        # The same signed message on both sides.
+        self.assertIn('f"kronflow-sign-in {hashlib.sha256(access.encode()).hexdigest()} {level} {at}"', source)
+        checked = (BACKEND / "operational/app/services/identity_authority.py").read_text(encoding="utf-8")
+        self.assertIn('f"kronflow-sign-in {token_digest} {level} {at}"', checked)
+        self.assertIn(f'"{SIGN_IN_HEADER}": '.lower(), source.lower())
 
 
 class DeploymentTests(unittest.TestCase):
@@ -77,6 +82,7 @@ class ContextTests(IdentityCase):
         self.assertEqual(found["tenants"][0]["roles"], ["TENANT_OWNER"])
         one = identity.external_context(self.db, ISSUER, SUBJECT, found["tenants"][0]["tenant_id"], now)
         self.assertEqual(one["permissions"], found["tenants"][0]["permissions"])
+        self.assertEqual((one["second_factor_required"], found["tenants"][0]["second_factor_required"]), (False, False))
         with self.assertRaises(identity.Denied):
             external_session(self.db, ISSUER, SUBJECT, now - 10)
 

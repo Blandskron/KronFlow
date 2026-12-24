@@ -9,6 +9,7 @@ request, and no failure ever falls back to the other issuer.
 """
 
 import base64
+import hashlib
 import http.client
 import json
 import re
@@ -25,6 +26,8 @@ _TRANSPORT_ERRORS = (OSError, ValueError, http.client.HTTPException)
 # The session backend names the issuer here. The gateway removes it from every request from outside.
 CHANNEL_HEADER = "x-kronflow-identity"
 CHANNEL = "kroniam"
+# How and when the person signed in. The session backend signs it and only the authority can check it.
+SIGN_IN_HEADER = "x-kronflow-sign-in"
 # Any bearer token (RFC 6750). Its shape is not part of the contract of KronIAM.
 _BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{16,4096}=*")
 _PRIVATE_HOST = re.compile(r"[a-z][a-z0-9-]*")
@@ -164,6 +167,7 @@ def external_principal(settings, request: Request, token: str) -> tuple[dict[str
     if len(selected) != 1 or not re.fullmatch(r"[1-9][0-9]{0,17}", selected[0]):
         raise HTTPException(403, "Tenant selection required")
     tenant_id = int(selected[0])
+    signed = request.headers.getlist(SIGN_IN_HEADER)
     status, context = _ask_context(
         settings,
         "context",
@@ -173,13 +177,20 @@ def external_principal(settings, request: Request, token: str) -> tuple[dict[str
             "tenant_id": tenant_id,
             # KronIAM publishes no issue time: use the earliest one compatible with exp.
             "issued_at": float(claims["exp"] - settings.external_identity_max_token_seconds),
+            "sign_in": signed[0][:200] if len(signed) == 1 else "",
+            "token_digest": hashlib.sha256(token.encode()).hexdigest(),
         },
     )
     if status == 403:
         raise HTTPException(403, "Identity is not authorized for this tenant")
     if status != 200 or not isinstance(context, dict) or context.get("tenant_id") != tenant_id:
         raise HTTPException(503, "Identity context unavailable")
-    return context, {"iss": claims["iss"], "sub": claims["sub"], "exp": claims["exp"]}
+    second_factor_at = context.get("second_factor_at")
+    if context.get("second_factor_required") is not False and type(second_factor_at) is not int:
+        raise HTTPException(403, "Second factor required")
+    return context, {
+        "iss": claims["iss"], "sub": claims["sub"], "exp": claims["exp"], "second_factor_at": second_factor_at,
+    }
 
 
 def require_auth_authority(settings, claims: dict[str, Any]) -> None:

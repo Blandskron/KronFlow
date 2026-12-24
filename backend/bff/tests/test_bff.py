@@ -1,7 +1,9 @@
 """Browser session, sign-in, renewal and sign-out without tokens in the browser."""
 
+import asyncio
 import base64
 import hashlib
+import hmac
 import io
 import json
 import secrets
@@ -139,6 +141,7 @@ class World:
                     "tenant_id": n, "name": f"Tenant {n}", "slug": f"t{n}", "logo_url": "", "country": "CL",
                     "membership_id": n, "roles": ["TENANT_OWNER"], "permissions": ["crm.read"],
                     "subscription": {"plan": "pro", "status": "active", "entitlements": [], "current_period_end": None, "requires_paid_plan": False},
+                    "second_factor_required": True,
                 }
                 for n in (3, 4)
             ],
@@ -148,9 +151,14 @@ class World:
         self.metadata = {
             "issuer": ISSUER, "code_challenge_methods_supported": ["S256"],
             **{name: f"{ISSUER}/{name}" for name in (
-                "authorization_endpoint", "token_endpoint", "jwks_uri", "revocation_endpoint", "end_session_endpoint",
+                "authorization_endpoint", "token_endpoint", "jwks_uri", "revocation_endpoint", "end_session_endpoint", "introspection_endpoint",
             )},
         }
+
+    def suspend(self):
+        """KronIAM withdraws everything that it issued to the person, and tells nobody."""
+        self.live.clear()
+        self.refreshes.clear()
 
     def issue(self, client):
         access, refresh = "access-" + secrets.token_hex(12), "refresh-" + secrets.token_hex(12)
@@ -176,6 +184,8 @@ class World:
             return 200, {"keys": [{**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEYS[self.kid].public_key())), "kid": self.kid, "alg": "RS256", "use": "sig"}]}
         form = dict(parse_qsl(data.decode()))
         client = base64.b64decode(headers["Authorization"].removeprefix("Basic ")).decode().split(":")[0]
+        if url == self.metadata["introspection_endpoint"]:
+            return 200, {"active": self.live.get(form["token"]) == client}
         if url == self.metadata["revocation_endpoint"]:
             self.revoked.append(form["token"])
             self.live.pop(form["token"], None)
@@ -554,6 +564,9 @@ class SessionTests(BffCase):
     def test_tenant_change_is_authorized_and_survives_reload(self):
         client, _ = self.ready()
         self.assertEqual(client.post("/bff/tenant", json={"tenant_id": 4}).json()["data"]["tenant"]["id"], 4)
+        # A tab keeps showing its own, and a new one opens with the last selected.
+        self.assertEqual(client.get("/bff/session").json()["data"]["tenant"]["id"], 3)
+        client.headers.pop("X-Tenant-ID")
         self.assertEqual(client.get("/bff/session").json()["data"]["tenant"]["id"], 4)
         self.assertEqual(client.post("/bff/tenant", json={"tenant_id": 5}).status_code, 403)
         self.assertEqual(client.post("/bff/tenant", json={"tenant_id": "4"}).status_code, 422)
@@ -635,6 +648,225 @@ class SessionTests(BffCase):
             self.assertEqual(client.post("/bff/api/operational/leads", content=b"x" * 11).status_code, 413)
 
 
+class WithdrawalTests(BffCase):
+    """What a suspension or a change of role does to an open tab and to an answer in progress."""
+
+    def watch(self, client):
+        # The wait itself is measured in the laboratory, with a real clock.
+        with patch.object(bff, "CHECK_SECONDS", 0):
+            return client.get("/bff/session/watch")
+
+    def assert_closed(self, client):
+        self.assertEqual(self.redis.smembers(self.bff.store._index(SUBJECT)), set())
+        self.assertEqual(client.get("/bff/api/operational/leads").status_code, 401)
+
+    def test_an_idle_tab_learns_every_withdrawal(self):
+        def cut():
+            self.world.cut_at = time.time() + 1
+
+        def leave():
+            self.world.context = None
+
+        for case in (self.world.suspend, cut, leave):
+            with self.subTest(case.__name__):
+                client, _ = self.ready()
+                self.assertEqual(self.watch(client).status_code, 200)
+                case()
+                answer = self.watch(client)
+                self.assertEqual((answer.status_code, answer.json()["code"]), (401, "SESSION_ENDED"))
+                # It answers late: by then the cookie may be that of a new session.
+                self.assertNotIn("set-cookie", answer.headers)
+                self.assertIn("set-cookie", client.get("/bff/session").headers)
+                self.assert_closed(client)
+                self.world.cut_at, self.world.context = 0.0, self.world.context or World().context
+
+    def test_the_session_does_not_wait_for_the_token_to_expire(self):
+        client, _ = self.ready()
+        self.world.suspend()
+        self.assertEqual(client.get("/bff/session").status_code, 401)
+        self.assert_closed(client)
+
+    def test_a_tab_learns_its_new_role_plan_and_tenant(self):
+        client, _ = self.ready()
+        tenant = self.world.context["tenants"][0]
+        tenant.update(roles=["VIEWER"], permissions=[], subscription={**tenant["subscription"], "plan": "free"})
+        found = self.watch(client).json()["data"]
+        self.assertEqual((found["roles"], found["permissions"], found["subscription"]["plan"]), (["VIEWER"], [], "free"))
+        # Another tab shows the other tenant, whatever this one selected last.
+        self.assertEqual(client.get("/bff/session/watch", headers={"X-Tenant-ID": "4"}).json()["data"]["tenant"]["id"], 4)
+        del self.world.context["tenants"][0]
+        self.assertEqual(self.watch(client).json()["data"]["tenant"]["id"], 4)
+        refused = client.get("/bff/api/operational/leads")
+        self.assertEqual((refused.status_code, refused.json()["code"]), (403, "TENANT_DENIED"))
+
+    def test_waiting_is_not_activity_and_an_outage_ends_nothing(self):
+        client, _ = self.ready()
+        (key,) = self.redis.smembers(self.bff.store._index(SUBJECT))
+        until = self.redis.until[key]
+        time.sleep(0.01)
+        self.watch(client)
+        self.assertEqual(self.redis.until[key], until)
+        self.world.provider_up = False
+        self.assertEqual(self.watch(client).status_code, 503)
+        # Reloading the CRM must not look like a sign-out.
+        self.assertEqual(client.get("/bff/session").status_code, 200)
+        self.expire_access(client)
+        self.assertEqual(client.get("/bff/session").status_code, 200)
+        self.world.provider_up = True
+        self.assertEqual(self.watch(client).status_code, 200)
+
+    def download(self, client, change=lambda: None):
+        """The body that reaches the browser when `change` happens after the first part."""
+        part = b"x" * 65_536
+
+        class Long(Answer):
+            sent = 0
+
+            def read(self, size=-1):
+                self.sent += 1
+                if self.sent == 2:
+                    change()
+                return part if self.sent < 5 else b""
+
+        session = self.bff.store.load(client.cookies["__Host-kronflow_session"])
+        granted = self.bff.grant(session, self.bff.confirm(session), 3)
+        received = 0
+        with patch.object(bff, "CHECK_SECONDS", 0):
+            try:
+                for chunk in self.bff.content(session, Long(200), 3, granted, time.monotonic() - 1):
+                    received += len(chunk)
+            except bff.Failure as failure:
+                return received, failure.code
+        return received, None
+
+    def test_the_browser_never_takes_a_cut_answer_for_a_complete_one(self):
+        client, _ = self.ready()
+
+        class Broken(Answer):
+            def read(self, size=-1):
+                if self.closed_early:
+                    raise ConnectionResetError
+                self.closed_early = True
+                return b"x"
+
+            closed_early = False
+
+        headers = {**client.headers, "cookie": "; ".join(f"{name}={value}" for name, value in client.cookies.items())}
+        scope = {
+            "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"}, "http_version": "1.1", "method": "GET", "scheme": "https",
+            "path": "/bff/api/operational/leads", "raw_path": b"/bff/api/operational/leads", "query_string": b"", "root_path": "",
+            "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
+            "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 443),
+        }
+        sent = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        self.world.answer = lambda _: Broken(200)
+        with self.assertRaises(Exception):
+            asyncio.run(self.app(scope, receive, send))
+        self.assertEqual((sent[0]["status"], [m["body"] for m in sent[1:]]), (200, [b"x"]))
+        # The server closes the connection only if nobody says that this was the end.
+        self.assertTrue(sent[-1]["more_body"])
+
+    def test_signing_in_again_closes_the_session_it_replaces(self):
+        """KronIAM may be another site, and then the browser does not send the Strict cookie on the way back."""
+        client, _ = self.ready()
+        client.post("/bff/tenant", json={"tenant_id": 4})
+        left = client.cookies["__Host-kronflow_session"]
+        first = client.get("/bff/login")
+        client.cookies.delete("__Host-kronflow_session")
+        second = client.get(self.approve(first.headers["location"]))
+        client.get(self.approve(second.headers["location"]))
+        self.assertIsNone(self.bff.store.load(left))
+        self.assertEqual(len(self.redis.smembers(self.bff.store._index(SUBJECT))), 1)
+        self.assertEqual(client.get("/bff/session", headers={"X-Tenant-ID": ""}).json()["data"]["tenant"]["id"], 4)
+
+    def test_a_long_answer_stops_with_the_access(self):
+        def viewer():
+            self.world.context["tenants"][0]["permissions"] = []
+
+        def leave():
+            del self.world.context["tenants"][0]
+
+        def offline():
+            self.world.provider_up = False
+
+        client, _ = self.ready()
+        self.assertEqual(self.download(client), (4 * 65_536, None))
+        for change, code in (
+            (viewer, "ACCESS_CHANGED"), (leave, "TENANT_DENIED"), (offline, "IDENTITY_UNAVAILABLE"), (self.world.suspend, "SESSION_ENDED"),
+        ):
+            with self.subTest(change.__name__):
+                self.world.context, self.world.provider_up = World().context, True
+                self.assertEqual(self.download(client, change), (65_536, code))
+        self.assert_closed(client)
+
+
+class SecondFactorTests(BffCase):
+    def test_who_manages_needs_it_before_entering(self):
+        self.world.claims = {"acr": "1", "amr": ["pwd"]}
+        for claims in ({"acr": "1", "amr": ["pwd"]}, {"acr": None}, {"acr": 2}, {"acr": "3"}):
+            with self.subTest(claims):
+                self.world.claims = claims
+                client, data = self.ready()
+                self.assertTrue(data["second_factor_required"])
+                self.assertEqual(data["permissions"], [])
+                self.assertEqual(data["second_factor_url"], ISSUER + "/account/second-factor/")
+                self.world.api_calls.clear()
+                refused = client.get("/bff/api/operational/leads", headers={"X-KronFlow-Sign-In": "2 1 forged"})
+                self.assertEqual((refused.status_code, refused.json()["code"]), (403, "SECOND_FACTOR_REQUIRED"))
+                self.assertEqual(self.world.api_calls, [])
+
+    def test_others_enter_without_it(self):
+        self.world.claims = {"acr": "1", "amr": ["pwd"]}
+        self.world.context["tenants"][0]["second_factor_required"] = False
+        client, data = self.ready()
+        self.assertFalse(data["second_factor_required"])
+        self.assertEqual(client.get("/bff/api/operational/leads").status_code, 200)
+        # An authority that does not say it is not a permission.
+        del self.world.context["tenants"][0]["second_factor_required"]
+        self.assertEqual(client.get("/bff/api/operational/leads").status_code, 403)
+
+    def test_the_proof_is_signed_for_one_token(self):
+        client, _ = self.ready()
+        client.get("/bff/api/operational/leads", headers={"X-KronFlow-Sign-In": "2 1 forged"})
+        _, _, headers, _ = self.world.api_calls[-1]
+        level, at, signature = headers["x-kronflow-sign-in"].split(" ")
+        digest = hashlib.sha256(headers["authorization"].removeprefix("Bearer ").encode()).hexdigest()
+        expected = hmac.new(b"context-example", f"kronflow-sign-in {digest} 2 {at}".encode(), hashlib.sha256).hexdigest()
+        self.assertEqual((level, signature), ("2", expected))
+        self.world.claims = {"auth_time": None}
+        client, _ = self.ready()
+        client.get("/bff/api/operational/leads")
+        self.assertNotIn("x-kronflow-sign-in", self.world.api_calls[-1][2])
+
+    def again(self, client, **claims):
+        first = client.get("/bff/login", params={"return_to": "/app/leads", "again": "true"})
+        self.assertEqual(parse_qs(urlsplit(first.headers["location"]).query)["prompt"], ["login"])
+        self.world.claims = claims
+        second = client.get(self.approve(first.headers["location"]))
+        if "client-agent" not in second.headers["location"]:
+            return second.headers["location"]
+        # Once is enough: the second application must not ask for the password too.
+        self.assertNotIn("prompt", parse_qs(urlsplit(second.headers["location"]).query))
+        return client.get(self.approve(second.headers["location"])).headers["location"]
+
+    def test_signing_in_again_keeps_the_tenant_and_checks_what_came_back(self):
+        client, _ = self.ready()
+        client.post("/bff/tenant", json={"tenant_id": 4})
+        self.assertEqual(self.again(client), "/app/leads")
+        client.headers.pop("X-Tenant-ID")
+        self.assertEqual(client.get("/bff/session").json()["data"]["tenant"]["id"], 4)
+        self.assertEqual(self.again(client, acr="1"), "/second-factor")
+        for at in (int(time.time()) - 3600, None, "now"):
+            self.assertEqual(self.again(client, auth_time=at), "/login?identity=failed")
+
+
 class ConfigurationTests(unittest.TestCase):
     def test_unsafe_configuration_does_not_start(self):
         for changes in (
@@ -657,7 +889,7 @@ class ConfigurationTests(unittest.TestCase):
         metadata = {
             "issuer": ISSUER, "code_challenge_methods_supported": ["S256"],
             **{name: f"{ISSUER}/{name}" for name in ("authorization_endpoint", "end_session_endpoint")},
-            **{name: f"{internal}/{name}" for name in ("token_endpoint", "jwks_uri", "revocation_endpoint")},
+            **{name: f"{internal}/{name}" for name in ("token_endpoint", "jwks_uri", "revocation_endpoint", "introspection_endpoint")},
         }
 
         def answer(url, data=None, headers=None):
@@ -674,6 +906,7 @@ class ConfigurationTests(unittest.TestCase):
         for name, value in (
             ("issuer", internal), ("authorization_endpoint", internal + "/a"), ("end_session_endpoint", internal + "/a"),
             ("token_endpoint", ISSUER + "/t"), ("jwks_uri", "http://other:8000/j"), ("revocation_endpoint", "https://kroniam:8000/r"),
+            ("introspection_endpoint", ISSUER + "/i"),
         ):
             with self.subTest(name), patch.dict(metadata, {name: value}), self.assertRaises(Unavailable):
                 provider().metadata()
@@ -702,7 +935,7 @@ class ContractTests(BffCase):
         """A new route here is a decision: business logic belongs to the APIs."""
         found = {(route.path, *sorted(route.methods)) for route in self.app.routes}
         self.assertEqual(found, {
-            ("/bff/health", "GET"), ("/bff/login", "GET"), ("/bff/callback", "GET"), ("/bff/session", "GET"),
+            ("/bff/health", "GET"), ("/bff/login", "GET"), ("/bff/callback", "GET"), ("/bff/session", "GET"), ("/bff/session/watch", "GET"),
             ("/bff/tenant", "POST"), ("/bff/logout", "POST"),
             ("/bff/api/{api}/{path:path}", "DELETE", "GET", "PATCH", "POST", "PUT"),
         })

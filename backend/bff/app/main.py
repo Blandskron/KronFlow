@@ -6,6 +6,9 @@ The browser only holds an opaque HttpOnly cookie. Access tokens are kept encrypt
 server and each one is sent only to the API it was issued for. Any doubt closes or denies.
 """
 
+import asyncio
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -24,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.exceptions import RedisError
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
 
 from app.json_logs import configure_json_logs
 from app.oidc import Client, Provider, Rejected, Unavailable, request as send_json
@@ -34,6 +38,9 @@ APIS = ("operational", "agent")
 MAX_BODY_BYTES = 11 * 1024 * 1024
 LOGIN_SECONDS = 600
 RENEW_BEFORE_SECONDS = 30
+# KronIAM does not notify a suspension, so every open tab and long answer asks again this often.
+# The commitment is 60 seconds. The difference is for the slowest answer of each service.
+CHECK_SECONDS = 20
 # Tells the APIs which issuer to ask. The gateway removes it from every request from outside.
 CHANNEL = {"X-KronFlow-Identity": "kroniam"}
 REQUEST_HEADERS = ("accept", "accept-language", "content-type", "idempotency-key", "if-match", "if-none-match", "x-correlation-id")
@@ -103,6 +110,10 @@ class Failure(Exception):
 
 def ended():
     return Failure(401, "SESSION_ENDED", "Tu sesión terminó. Vuelve a ingresar.", end=True)
+
+
+def second_factor_required():
+    return Failure(403, "SECOND_FACTOR_REQUIRED", "Tu cuenta necesita un segundo factor para entrar a este espacio.")
 
 
 def unavailable():
@@ -183,6 +194,31 @@ class Bff:
                 self.close(session)
             raise
 
+    def check(self, session):
+        """Ask KronIAM and the authority now, and end the session if either withdrew the access."""
+        access = self.token(session, "operational")
+        try:
+            active = self.provider.is_active("operational", access)
+        except Unavailable:
+            raise unavailable() from None
+        if not active:
+            # Only the renewal tells a lost token from a lost access.
+            self.token(session, "operational", rejected=access)
+        return self.confirm(session)
+
+    def grant(self, session, context, tenant_id):
+        """What the person may do in one tenant. Its changes end the answers in progress."""
+        tenant = next((t for t in context["tenants"] if t["tenant_id"] == tenant_id), None)
+        if tenant is None:
+            raise Failure(403, "TENANT_DENIED", "No tienes acceso a ese espacio de trabajo.")
+        if self.lacks_second_factor(session, tenant):
+            raise second_factor_required()
+        return {key: tenant[key] for key in ("membership_id", "roles", "permissions", "subscription")}
+
+    @staticmethod
+    def lacks_second_factor(session, tenant):
+        return tenant.get("second_factor_required") is not False and session["meta"].get("acr") != "2"
+
     def close(self, session, everywhere=False):
         done = True
         for found in self.store.close(session, everywhere):
@@ -192,7 +228,7 @@ class Bff:
 
     # Session
 
-    def session(self, request: Request, mutation=True):
+    def session(self, request: Request, mutation=True, touch=True):
         """Load the session of the cookie. Everything except reading it needs the CSRF token."""
         if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
             raise Failure(403, "ORIGIN_DENIED", "Origen no permitido.")
@@ -208,17 +244,25 @@ class Bff:
             supplied = request.headers.get("x-kronflow-csrf", "")
             if not secrets.compare_digest(supplied.encode(), session["meta"]["csrf"].encode()):
                 raise Failure(403, "CSRF_FAILED", "La sesión cambió en otra pestaña. Recarga la página.")
-        if not self.store.touch(session):
+        if touch and not self.store.touch(session):
             self.close(session)
             raise ended()
         return session
 
-    def describe(self, session):
+    def describe(self, session, outage=False):
+        """Who the person is and what they may do. With `outage`, also while KronIAM does not answer."""
         meta = session["meta"]
-        context = self.confirm(session)
+        try:
+            context = self.check(session)
+        except Failure as failure:
+            if not outage or failure.status != 503:
+                raise
+            # It carries no data of the CRM, and each API still asks KronIAM. The authority has to answer.
+            context = self.confirm(session)
         tenants = context["tenants"]
         tenant = next((t for t in tenants if t["tenant_id"] == session["tenant"]), tenants[0] if tenants else None)
         plan = tenant and tenant["subscription"]
+        blocked = bool(tenant) and self.lacks_second_factor(session, tenant)
         return {
             "csrf_token": meta["csrf"],
             "expires_at": meta["expires"],
@@ -226,7 +270,7 @@ class Bff:
                 "id": context["actor_id"], "email": meta["email"], "is_active": True,
                 "profile": {
                     "display_name": meta["name"], "email_verified_at": None,
-                    "mfa_enabled": False, "mfa_confirmed_at": None,
+                    "mfa_enabled": meta.get("acr") == "2", "mfa_confirmed_at": None,
                 },
             },
             "tenant": tenant and {
@@ -235,7 +279,9 @@ class Bff:
                 "plan": plan["plan"], "subscription_status": plan["status"], "subscription": plan,
             },
             "tenants": [{"id": t["tenant_id"], "name": t["name"]} for t in tenants],
-            "membership": None, "roles": tenant["roles"] if tenant else [], "permissions": tenant["permissions"] if tenant else [],
+            "membership": None, "roles": tenant["roles"] if tenant else [],
+            "permissions": tenant["permissions"] if tenant and not blocked else [],
+            "second_factor_required": blocked, "second_factor_url": self.settings.issuer + "/account/second-factor/",
             "subscription": plan, "onboarding_required": not tenant, "session": None,
         }
 
@@ -291,9 +337,9 @@ class Bff:
 
     # Sign-in
 
-    def authorize(self, api, browser, login):
+    def authorize(self, api, browser, login, again=False):
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
-        url = self.provider.authorization_url(api, state, nonce, verifier)
+        url = self.provider.authorization_url(api, state, nonce, verifier, again)
         self.store.put_login(
             state, {**login, "api": api, "browser": fingerprint(browser), "nonce": nonce, "verifier": verifier},
             LOGIN_SECONDS,
@@ -332,6 +378,9 @@ class Bff:
             }
             if claims["sub"] != person["sub"]:
                 return fail("failed")
+            # They were asked to prove it again: an older sign-in does not count.
+            if login.get("again") and not (type(person["auth_time"]) is int and person["auth_time"] > login["since"] - 60):
+                return fail("failed")
             meta = {**person, "since": login["since"]}
             # Someone suspended or blocked gets nothing, not even while the second API is pending.
             found = self.context(meta)
@@ -339,12 +388,18 @@ class Bff:
             meta["actor"] = found["actor_id"] if found["tenants"] else None
             if set(held) != set(APIS):
                 following = next(name for name in APIS if name not in held)
-                carried = {key: login[key] for key in ("since", "return_to")}
+                carried = {key: login[key] for key in ("since", "return_to", "again", "replaces")}
                 return self.authorize(following, browser, {**carried, "tokens": held, "person": person}), None
-            previous = self.store.load(request.cookies.get(self.session_cookie, ""))
+            # The cookie is Strict: coming from another site it is missing here, but not when they left.
+            older = {login["replaces"], self.store.key(request.cookies.get(self.session_cookie, ""))}
             cookie = self.store.create(meta, held)
-            if previous:
+            for previous in filter(None, map(self.store.load_key, older)):
+                if previous["tenant"] and previous["meta"]["sub"] == meta["sub"]:
+                    self.store.save_tenant(self.store.load(cookie), previous["tenant"])
                 self.close(previous)
+            if login.get("again") and meta["acr"] != "2":
+                # It was for an action that needs it: explain how to configure it.
+                return "/second-factor", cookie
             return login["return_to"], cookie
         except Rejected:
             return fail("failed")
@@ -355,11 +410,21 @@ class Bff:
 
     # Proxy
 
-    def forward(self, api, method, path, query, headers, body, access):
+    def signed(self, meta, access):
+        """How and when the person signed in, for one token. KronIAM does not say it to the APIs."""
+        level, at = meta.get("acr"), meta.get("auth_time")
+        if not isinstance(level, str) or type(at) is not int:
+            return {}
+        # The credential for Operational, which is the one that checks it. The first one, during a rotation.
+        key = self.settings.context_token.get_secret_value().split()[0]
+        message = f"kronflow-sign-in {hashlib.sha256(access.encode()).hexdigest()} {level} {at}"
+        return {"X-KronFlow-Sign-In": f"{level} {at} {hmac.new(key.encode(), message.encode(), hashlib.sha256).hexdigest()}"}
+
+    def forward(self, meta, api, method, path, query, headers, body, access):
         url = f"{self.urls[api]}/api/v1/{path}" + (f"?{query}" if query else "")
         call = urllib.request.Request(
             url, data=body or (b"" if method in ("POST", "PUT", "PATCH") else None), method=method,
-            headers={**headers, **CHANNEL, "Authorization": "Bearer " + access},
+            headers={**headers, **CHANNEL, **self.signed(meta, access), "Authorization": "Bearer " + access},
         )
         try:
             return self.opener.open(call, timeout=120)
@@ -370,7 +435,9 @@ class Bff:
 
     def proxy(self, request: Request, api, path, body):
         session = self.session(request)
-        if session["meta"]["actor"] is None and not self.confirm(session)["tenants"]:
+        # Before the API decides, so that no change is missed while it answers.
+        checked, context = time.monotonic(), self.confirm(session)
+        if not context["tenants"]:
             raise Failure(403, "COMPANY_REQUIRED", "Primero necesitas una empresa.")
         headers = {name: request.headers[name] for name in REQUEST_HEADERS if name in request.headers}
         # Each tab says which tenant it shows. The API authorizes it against the live membership.
@@ -378,23 +445,40 @@ class Bff:
         if len(tenant) != 1 or not re.fullmatch(r"[1-9][0-9]{0,17}", tenant[0]):
             raise Failure(403, "TENANT_REQUIRED", "Selecciona un espacio de trabajo.")
         headers["X-Tenant-ID"] = tenant[0]
+        granted = self.grant(session, context, int(tenant[0]))
         query = request.scope["query_string"].decode("ascii", "strict")
         access = self.token(session, api)
-        response = self.forward(api, request.method, path, query, headers, body, access)
+        response = self.forward(session["meta"], api, request.method, path, query, headers, body, access)
         if response.status == 401:
             # Refused before reaching the operation, so repeating it once is safe.
             response.close()
             access = self.token(session, api, rejected=access)
-            response = self.forward(api, request.method, path, query, headers, body, access)
+            response = self.forward(session["meta"], api, request.method, path, query, headers, body, access)
         if response.status == 401 or 300 <= response.status < 400 and response.status != 304:
             response.close()
             raise Failure(502, "API_REJECTED", "El servicio rechazó la solicitud.")
-        return response
+        return response, self.content(session, response, int(tenant[0]), granted, checked)
+
+    def content(self, session, response, tenant_id, granted, checked):
+        """The body, cut as soon as the person may no longer read it. The browser sees an incomplete answer."""
+        with response:
+            while chunk := response.read(65_536):
+                if time.monotonic() - checked > CHECK_SECONDS:
+                    checked = time.monotonic()
+                    if self.grant(session, self.check(session), tenant_id) != granted:
+                        raise Failure(403, "ACCESS_CHANGED", "Tu acceso cambió. Vuelve a intentarlo.")
+                yield chunk
 
 
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     tenant_id: int = Field(gt=0, lt=2**63)
+
+
+def shown_tenant(request: Request):
+    """The tenant of the tab, when it already has one. It is only a preference: the authority decides."""
+    value = request.headers.get("x-tenant-id", "")
+    return {"tenant": int(value)} if re.fullmatch(r"[1-9][0-9]{0,17}", value) else {}
 
 
 class SignOut(BaseModel):
@@ -426,6 +510,29 @@ def redact(text: str) -> str:
     return SENSITIVE.sub("[REDACTED]", text)
 
 
+class Protect:
+    """Headers of every answer. Not `@app.middleware`: that one ends as complete an answer that was cut."""
+
+    HEADERS = {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        # An uploaded document must never run as a page of the CRM.
+        "Content-Security-Policy": "sandbox; default-src 'none'; frame-ancestors 'none'",
+    }
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        async def protected(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(self.HEADERS)
+            await send(message)
+
+        await self.app(scope, receive, protected if scope["type"] == "http" else send)
+
+
 def create_app(settings: Settings | None = None, redis=None, **overrides) -> FastAPI:
     configure_json_logs("bff", redact)
     settings = settings or Settings()
@@ -450,15 +557,7 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
             name, value, max_age=seconds, path="/", secure=bff.secure, httponly=True, samesite=samesite
         )
 
-    @app.middleware("http")
-    async def protect(request, call_next):
-        response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        # An uploaded document must never run as a page of the CRM.
-        response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'; frame-ancestors 'none'"
-        return response
+    app.add_middleware(Protect)
 
     def problem(failure):
         body = {"success": False, "code": failure.code, "message": failure.message, "details": {}}
@@ -485,13 +584,16 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
         return {"status": "ok"}
 
     @app.get("/bff/login")
-    def login(request: Request, return_to: str = ""):
+    def login(request: Request, return_to: str = "", again: bool = False):
         target = return_to if len(return_to) <= 200 and RETURN_PATH.fullmatch(return_to) else "/app/home"
         browser = request.cookies.get(bff.login_cookie) or secrets.token_urlsafe(32)
         try:
             if bff.store.count("login", client_address(request, settings.trusted_proxy_count)) > settings.login_rate_per_minute:
                 return RedirectResponse("/login?identity=limited", 303)
-            url = bff.authorize("operational", browser, {"since": time.time(), "return_to": target})
+            replaces = bff.store.key(request.cookies.get(bff.session_cookie, ""))
+            url = bff.authorize(
+                "operational", browser, {"since": time.time(), "return_to": target, "again": again, "replaces": replaces}, again
+            )
         except (Unavailable, RedisError):
             return RedirectResponse("/login?identity=unavailable", 303)
         response = RedirectResponse(url, 303)
@@ -514,7 +616,25 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
     def session(request: Request):
         if not request.cookies.get(bff.session_cookie):
             return Response(status_code=204)
-        return {"success": True, "data": bff.describe(bff.session(request, mutation=False))}
+        current = bff.session(request, mutation=False)
+        return {"success": True, "data": bff.describe({**current, **shown_tenant(request)}, outage=True)}
+
+    @app.get("/bff/session/watch")
+    async def watch(request: Request):
+        """Answers after a while with the session as it is then, or says that it ended.
+
+        The tab asks again at once. A background tab delays its timers, but not an answer. It does not
+        count as activity, and it holds no thread while it waits.
+        """
+        try:
+            await run_in_threadpool(bff.session, request, False, False)
+            await asyncio.sleep(CHECK_SECONDS)
+            current = await run_in_threadpool(bff.session, request, False, False)
+            return {"success": True, "data": await run_in_threadpool(bff.describe, {**current, **shown_tenant(request)})}
+        except Failure as failure:
+            # Meanwhile they may have signed in again in another tab: the cookie is no longer this one.
+            failure.end = False
+            raise
 
     @app.post("/bff/tenant")
     def tenant(request: Request, body: Selection):
@@ -547,14 +667,8 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
             body += chunk
             if len(body) > MAX_BODY_BYTES:
                 raise Failure(413, "BODY_TOO_LARGE", "El archivo supera el tamaño permitido.")
-        upstream = await run_in_threadpool(bff.proxy, request, api, target, bytes(body))
-
-        def content():
-            with upstream:
-                while chunk := upstream.read(65_536):
-                    yield chunk
-
+        upstream, content = await run_in_threadpool(bff.proxy, request, api, target, bytes(body))
         headers = {name: upstream.headers[name] for name in RESPONSE_HEADERS if name in upstream.headers}
-        return StreamingResponse(content(), upstream.status, headers)
+        return StreamingResponse(content, upstream.status, headers)
 
     return app

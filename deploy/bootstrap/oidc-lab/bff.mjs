@@ -1,28 +1,12 @@
 // The person's side of task 23. The CRM (127.0.0.1, with TLS) and the provider (localhost) are different sites.
-import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { createInterface } from 'node:readline';
+import { CRM, at, choosePassword, close, config, enter as signIn, failed, identify, invite, issuer, open, operator, person } from './crm.mjs';
 
-const input = createInterface({ input: process.stdin });
-const lines = input[Symbol.asyncIterator]();
-const read = async () => JSON.parse((await lines.next()).value);
-const operator = async action => { console.log('@' + action); return read(); };
-const { issuer, email, password, second, certificate } = await read();
-const CRM = 'https://127.0.0.1:8802';
+const { email, second } = config;
 const COOKIE = '__Host-kronflow_session';
 const LEADS = '/bff/api/operational/leads';
-// Chromium trusts the certificate of this run as it would any other: the check stays on.
-writeFileSync('/tmp/crm.crt', certificate);
-for (const dir of ['.pki/nssdb', '.local/share/pki/nssdb']) {
-  const db = `${homedir()}/${dir}`;
-  mkdirSync(db, { recursive: true });
-  execFileSync('certutil', ['-N', '-d', 'sql:' + db, '--empty-password']);
-  execFileSync('certutil', ['-A', '-d', 'sql:' + db, '-n', 'lab', '-t', 'C,,', '-i', '/tmp/crm.crt']);
-}
-const browser = await chromium.launch({ args: ['--no-proxy-server'] });
+const owner = person(email, config.password), colleague = person(second, config.password);
+const browser = await open();
 let step = 'start';
 setTimeout(() => { console.log('FAILED', step, 'took too long'); process.exit(1); }, 240000).unref();
 
@@ -33,6 +17,10 @@ try {
   const callbacks = [];
   context.on('request', r => {
     calls.push({ url: r.url(), headers: r.headers(), method: r.method() });
+    if (!r.serviceWorker() && !r.url().endsWith('/session/watch') && !r.isNavigationRequest()) {
+      const page = r.frame().page();
+      pending.set(page, (pending.get(page) ?? new Set()).add(r));
+    }
     if (r.url().startsWith(CRM + '/bff/callback')) callbacks.push(r.url());
   });
   context.on('response', async r => {
@@ -42,31 +30,20 @@ try {
   });
   const page = await context.newPage();
   const path = p => new URL(p.url()).pathname;
-  const at = (p, wanted) => p.waitForURL(u => u.origin === CRM && u.pathname === wanted);
 
-  // Follows whatever the provider shows until the browser is back on the CRM.
-  async function enter(p, expected, credentials, who = email) {
-    // The provider remembers consent, so it may come straight back.
-    const start = p.url();
-    await p.getByRole('button', { name: 'Continuar con KronIAM' }).click();
-    let asked = false;
-    for (let i = 0; i < 6; i++) {
-      await p.waitForURL(u => (u.origin === CRM && !u.pathname.startsWith('/bff') && u.href !== start) || u.origin === issuer);
-      if (new URL(p.url()).origin === CRM) break;
-      const field = p.locator('[name=password]'), allow = p.getByRole('button', { name: 'Permitir', exact: true });
-      await field.or(allow).first().waitFor();
-      const before = p.url();
-      if (await field.count()) {
-        asked = true;
-        await p.fill('[name=email]', who);
-        await p.fill('[name=password]', password);
-        await p.press('[name=password]', 'Enter');
-      } else {
-        await allow.click();
-      }
-      await p.waitForURL(u => u.href !== before);
+  // `networkidle` never comes: every tab of a session keeps one question open.
+  const pending = new Map();
+  const ended = r => pending.get(r.frame().page())?.delete(r);
+  context.on('requestfinished', ended);
+  context.on('requestfailed', ended);
+  async function settled(p) {
+    for (let quiet = 0; quiet < 5; quiet++) {
+      if (pending.get(p)?.size) quiet = -1;
+      await p.waitForTimeout(100);
     }
-    await at(p, expected);
+  }
+  async function enter(p, expected, credentials, who = owner) {
+    const asked = await signIn(p, who, expected);
     if (credentials !== undefined) assert.equal(asked, credentials);
   }
   const ready = p => p.locator('#workspace-content').waitFor();
@@ -92,8 +69,59 @@ try {
   assert.equal(await operator('COUNT'), 1);
   console.log('OK a KronIAM account without a company only sees that and how to sign out');
 
-  step = 'sign-in with a malicious return';
+  // What an API answers in the first tenant of the session. An empty body never runs the action.
+  const ask = (p, url, method = 'GET') => p.evaluate(async ([u, m]) => {
+    const { data } = await (await fetch('/bff/session')).json();
+    const answer = await fetch('/bff/api/' + u, {
+      method: m, body: m === 'POST' ? '{}' : undefined,
+      headers: { 'Content-Type': 'application/json', 'X-KronFlow-CSRF': data.csrf_token, 'X-Tenant-ID': String(data.tenant.id) }
+    });
+    const body = await answer.json();
+    return `${answer.status} ${answer.ok ? '' : body.error_code ?? body.code}`.trim();
+  }, [url, method]);
+  const critical = p => ask(p, 'operational/operational/retention/sweep', 'POST');
+
+  step = 'an owner without a second factor';
   await operator('LINK');
+  await page.goto(CRM + '/login?return_to=/app/leads');
+  await enter(page, '/second-factor');
+  await page.getByRole('heading', { name: 'Protege tu cuenta con un segundo factor' }).waitFor();
+  for (const url of ['operational/leads', 'agent/context/status']) assert.equal(await ask(page, url), '403 SECOND_FACTOR_REQUIRED');
+  await page.goto(CRM + '/app/leads');
+  await at(page, '/second-factor');
+  const account = await context.newPage();
+  await account.goto(await page.getByRole('link', { name: 'Configurar en KronIAM' }).getAttribute('href'));
+  await owner.protect(account);
+  await account.close();
+  // Having it is not enough: this session did not prove it.
+  assert.equal(await ask(page, 'operational/leads'), '403 SECOND_FACTOR_REQUIRED');
+  const continued = page.url();
+  await page.getByRole('button', { name: 'Ya lo configuré, continuar' }).click();
+  assert.equal(await identify(page, owner, continued), true);
+  await at(page, '/app/leads');
+  await ready(page);
+  assert.equal(await ask(page, 'operational/leads'), '200');
+  assert.equal(await operator('COUNT'), 1);
+  console.log('OK an owner enters only after configuring a second factor and proving it');
+
+  step = 'critical action';
+  // Allowed: what is refused is the empty body.
+  assert.equal((await critical(page)).split(' ')[0], '422');
+  await operator('AGE');
+  assert.equal(await ask(page, 'operational/leads'), '200');
+  assert.equal(await critical(page), '403 OPERATIONAL_403_RECENT_SECOND_FACTOR_REQUIRED');
+  await page.goto(CRM + '/second-factor?return_to=/app/contacts');
+  const before2 = page.url();
+  await page.getByRole('button', { name: 'Identificarme de nuevo' }).click();
+  assert.equal(await identify(page, owner, before2), true);
+  await at(page, '/app/contacts');
+  assert.equal((await critical(page)).split(' ')[0], '422');
+  assert(owner.given.includes('recovery'));
+  console.log('OK a critical action needs a recent second factor, also with a recovery code');
+
+  step = 'sign-in with a malicious return';
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await page.waitForURL(u => u.origin === issuer);
   await page.goto(CRM + '/login?identity=%3Cimg%3E&return_to=https://evil.example/app');
   await enter(page, '/app/home');
   await ready(page);
@@ -107,7 +135,7 @@ try {
   for (const target of ['/app/leads', '/app/contacts', '/app/agents', '/app/business-context']) {
     await page.goto(CRM + target);
     await ready(page);
-    await page.waitForLoadState('networkidle');
+    await settled(page);
     assert.equal(path(page), target);
   }
   const answered = api => calls.filter(c => c.url.startsWith(`${CRM}/bff/api/${api}/`));
@@ -149,20 +177,14 @@ try {
 
   step = 'second person';
   const admin = await context.newPage();
-  await admin.goto(issuer + '/console/people/new/');
-  await admin.fill('[name=email]', second);
-  await admin.getByRole('button', { name: 'Añadir', exact: true }).click();
-  const link = await admin.locator('#link').innerText();
+  const link = await invite(admin, second);
   await admin.close();
   const elsewhere = await browser.newContext();
   elsewhere.setDefaultTimeout(12000);
   const guest = await elsewhere.newPage();
-  await guest.goto(link);
-  for (const field of await guest.locator('[type=password]').all()) await field.fill(password);
-  await guest.locator('[type=password]').last().press('Enter');
-  await guest.waitForURL(u => u.href !== link);
+  await choosePassword(guest, link, colleague.password);
   await guest.goto(CRM + '/login');
-  await enter(guest, '/onboarding/company', undefined, second);
+  await enter(guest, '/onboarding/company', undefined, colleague);
   // Both at the same time, in both processes of the backend: nobody receives the session of the other.
   const shown = p => p.evaluate(async () => {
     const all = await Promise.all(Array.from({ length: 12 }, async () => (await (await fetch('/bff/session')).json()).data));
@@ -187,7 +209,7 @@ try {
   await Promise.all(tabs.map(async (tab, i) => {
     await tab.goto(CRM + ['/app/leads', '/app/contacts', '/app/business-context', '/app/business-context'][i]);
     await ready(tab);
-    await tab.waitForLoadState('networkidle');
+    await settled(tab);
   }));
   const after = await operator('TOKENS');
   assert.deepEqual(bad, []);
@@ -204,7 +226,7 @@ try {
   await selector.selectOption(next);
   await at(page, '/app/home');
   await page.waitForFunction(v => document.querySelector('.tenant-select')?.value === v, next);
-  await page.waitForLoadState('networkidle');
+  await settled(page);
   const sent = calls.slice(used).filter(c => c.url.includes('/bff/api/'));
   assert(sent.length && sent.every(c => c.headers['x-tenant-id'] === next));
   const mark = calls.length;
@@ -229,7 +251,7 @@ try {
 
   step = 'idle expiry';
   await operator('IDLE');
-  await page.getByRole('link', { name: 'Contactos', exact: true }).click();
+  await page.getByRole('link', { name: 'Contactos', exact: true }).click().catch(() => 0);
   await at(page, '/login');
   assert.equal(new URL(page.url()).searchParams.get('identity'), 'expired');
   await enter(page, new URL(page.url()).searchParams.get('return_to'));
@@ -268,6 +290,30 @@ try {
   await ready(page);
   console.log('OK sign-out closes every tab, the provider session and the old cookie');
 
+  step = 'passkey';
+  const device = await context.newCDPSession(page);
+  await device.send('WebAuthn.enable');
+  await device.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true }
+  });
+  await page.goto(issuer + '/account/passkeys/');
+  await page.fill('[name=name]', 'Lab');
+  await page.getByRole('button', { name: 'Crear passkey' }).click();
+  await page.waitForURL(issuer + '/account/');
+  await page.goto(CRM + '/app/home');
+  await ready(page);
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await page.waitForURL(u => u.origin === issuer);
+  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+  await at(page, '/login');
+  await page.getByRole('button', { name: 'Continuar con KronIAM' }).click();
+  await page.getByRole('link', { name: 'Entrar con una passkey' }).click();
+  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await at(page, '/app/home');
+  assert.equal(await ask(page, 'operational/leads'), '200');
+  assert.equal((await critical(page)).split(' ')[0], '422');
+  console.log('OK a passkey counts as both factors');
+
   step = 'sign-in limit';
   const ways = new Set();
   for (let i = 0; i < 70 && !ways.has('/login?identity=limited'); i++) {
@@ -281,21 +327,17 @@ try {
 
   step = 'provider outage';
   await page.goto(CRM + '/app/leads');
-  await page.waitForLoadState('networkidle');
+  await settled(page);
   await operator('PROVIDER_DOWN');
   bad = [];
   await page.reload();
   await ready(page);
-  await page.waitForLoadState('networkidle');
+  await settled(page);
   assert.equal(path(page), '/app/leads');
   assert(bad.length && bad.every(s => s === 503));
   console.log('OK a provider outage denies data without pretending the session ended');
 } catch (error) {
-  // Addresses may carry codes: only the step and the kind of error are shown.
-  console.log('FAILED', step, error.name, error.code ?? '', String(error.stack).match(/bff\.mjs:\d+/)?.[0] ?? '');
-  process.exitCode = 1;
+  await failed(browser, step, error);
 } finally {
-  await browser.close();
-  input.close();
-  process.stdin.destroy();
+  await close(browser);
 }

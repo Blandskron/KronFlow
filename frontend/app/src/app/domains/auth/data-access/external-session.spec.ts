@@ -26,6 +26,8 @@ const SESSION = {
   permissions: ['crm.read'],
   subscription: null,
   onboarding_required: false,
+  second_factor_required: false,
+  second_factor_url: 'https://id.example.test/account/second-factor/',
   session: null
 };
 
@@ -178,6 +180,56 @@ describe('KronIAM session', () => {
     mock.expectOne('/bff/logout').flush({ data: { end_session_url: 'https://id.example.test/end' } });
     expect(auth.isAuthenticated()).toBe(false);
     expect(location.assign).toHaveBeenCalledWith('https://id.example.test/end');
+  });
+
+  it('follows the access of the session until it ends', () => {
+    vi.useFakeTimers();
+    setup('/bff');
+    auth.watchExternalSession();
+    start();
+    auth.watchExternalSession();
+    const watch = () => mock.expectOne('/bff/session/watch');
+    const before = auth.externalSession();
+    watch().flush({ data: SESSION });
+    expect(auth.externalSession()).toBe(before);
+    watch().flush({ data: { ...SESSION, roles: ['VIEWER'], permissions: [] } });
+    expect(auth.hasPermission('crm.read')).toBe(false);
+    // An outage is not the end of the session: it asks again after a pause.
+    watch().flush({ code: 'IDENTITY_UNAVAILABLE' }, { status: 503, statusText: '' });
+    mock.expectNone('/bff/session/watch');
+    vi.advanceTimersByTime(5000);
+    const last = watch();
+    expect(last.request.headers.get('X-Tenant-ID')).toBe('3');
+    last.flush({ code: 'SESSION_ENDED' }, { status: 401, statusText: '' });
+    vi.advanceTimersByTime(60000);
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(router.navigate).toHaveBeenCalledWith(['/login'], { queryParams: { identity: 'expired', return_to: '/app/leads' } });
+    vi.useRealTimers();
+  });
+
+  it('reloads when the tab lost its tenant or the cookie belongs to another session', () => {
+    setup('/bff');
+    start();
+    auth.watchExternalSession();
+    mock.expectOne('/bff/session/watch').flush({ data: { ...SESSION, tenant: { ...TENANT, id: 4 } } });
+    expect(location.assign).toHaveBeenCalledWith('/app/home');
+    mock.expectOne('/bff/session/watch').flush({ data: { ...SESSION, csrf_token: 'csrf-2' } });
+    expect(location.reload).toHaveBeenCalledTimes(1);
+    auth.clearLocalSession();
+    mock.expectOne('/bff/session/watch').flush({ data: SESSION });
+  });
+
+  it('offers to sign in again when an action needs a recent second factor', () => {
+    setup('/bff');
+    start();
+    http.post(`${OPERATIONAL_API_BASE_URL}/retention/sweep`, {}).subscribe({ error: () => undefined });
+    mock
+      .expectOne('/bff/api/operational/retention/sweep')
+      .flush({ error_code: 'OPERATIONAL_403_RECENT_SECOND_FACTOR_REQUIRED' }, { status: 403, statusText: '' });
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(router.navigate).toHaveBeenCalledWith(['/second-factor'], { queryParams: { return_to: '/app/leads' } });
+    auth.startExternalLogin('/app/leads', true);
+    expect(location.assign).toHaveBeenLastCalledWith('/bff/login?return_to=%2Fapp%2Fleads&again=true');
   });
 
   it('starts sign-in and changes tenant with a full navigation', () => {

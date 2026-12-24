@@ -4,6 +4,9 @@ Lives in the administrative schema. Auth authorizes every actor without a row
 here, and nothing in this module is reachable from a browser.
 """
 
+import hashlib
+import hmac
+import re
 import time
 
 from sqlalchemy import (
@@ -34,6 +37,9 @@ links = Table(
     UniqueConstraint("issuer", "subject"),
 )
 PENDING_ATTEMPTS = 10
+# Who may change the company or its people needs a second factor. Owners and administrators have them.
+PRIVILEGED = {"tenants.manage", "members.manage", "users.create", "roles.assign"}
+SIGN_IN = re.compile(r"([0-9A-Za-z:._-]{1,64}) ([0-9]{1,12}) ([0-9a-f]{64})")
 TRANSITIONS = {
     "legacy": {"linking"},
     "linking": {"legacy", "external"},
@@ -92,6 +98,23 @@ def check_auth(engine, actor_id, issued_at=None):
     stale = issued_at is not None and row["cut_at"] is not None and issued_at <= row["cut_at"]
     if row["state"] not in {"legacy", "linking"} or stale:
         raise Denied
+
+
+def second_factor_at(proof, token_digest, credentials, now=None):
+    """When the person last gave a second factor, or None. Only the BFF can sign it, and for one token."""
+    found = SIGN_IN.fullmatch(proof or "")
+    if not found or not token_digest:
+        return None
+    level, at, signature = found.groups()
+    message = f"kronflow-sign-in {token_digest} {level} {at}".encode()
+    signed = any(
+        hmac.compare_digest(hmac.new(key.encode(), message, hashlib.sha256).hexdigest(), signature)
+        for key in credentials.split()
+    )
+    # One minute of difference between clocks.
+    if not signed or level != "2" or int(at) > (time.time() if now is None else now) + 60:
+        return None
+    return int(at)
 
 
 def external_session(engine, issuer, subject, issued_at, tenant_id=None):
@@ -176,6 +199,7 @@ def read_session(engine, issuer, subject, issued_at, tenant_id):
                 "roles": granted["members"][str(key)]["roles"],
                 "permissions": granted["members"][str(key)]["permissions"],
                 "subscription": granted["plans"][str(m["tenant_id"])],
+                "second_factor_required": not PRIVILEGED.isdisjoint(granted["members"][str(key)]["permissions"]),
             }
             for key, m in sorted(rows[s.memberships].items(), key=lambda item: item[1]["tenant_id"])
         ],
@@ -188,5 +212,5 @@ def external_context(engine, issuer, subject, tenant_id, issued_at):
     (tenant,) = session["tenants"]
     return {
         "actor_id": session["actor_id"],
-        **{key: tenant[key] for key in ("tenant_id", "membership_id", "roles", "permissions", "subscription")},
+        **{key: tenant[key] for key in ("tenant_id", "membership_id", "roles", "permissions", "subscription", "second_factor_required")},
     }

@@ -15,11 +15,15 @@ describe('authGuard', () => {
     hasUser?: boolean;
     hasTenant?: boolean;
     loadUserResult?: Observable<unknown>;
+    external?: boolean;
+    secondFactor?: boolean;
   }) {
     const authStub = {
       isAuthenticated: signal(overrides.authenticated ?? false),
       currentUser: signal(overrides.hasUser ? { id: 1, email: 'a@b.com' } : null),
       currentTenant: signal(overrides.hasTenant ? { id: 10, name: 'Acme' } : null),
+      externalSession: signal(overrides.external ? {} : null),
+      requiresSecondFactor: signal(overrides.secondFactor ?? false),
       loadCurrentUser: vi.fn(() => overrides.loadUserResult ?? of(null))
     };
 
@@ -43,6 +47,21 @@ describe('authGuard', () => {
     const result = TestBed.runInInjectionContext(() => authGuard(mockRoute, makeState('/app/home')));
 
     expect(router.serializeUrl(result as UrlTree)).toBe('/onboarding/company');
+  });
+
+  it('keeps who manages a company on the second factor page until they have one', () => {
+    const { router } = setup({ authenticated: true, hasUser: true, hasTenant: true, external: true, secondFactor: true });
+    const visit = (url: string) => TestBed.runInInjectionContext(() => authGuard(mockRoute, makeState(url)));
+
+    expect(router.serializeUrl(visit('/app/leads?q=private') as UrlTree)).toBe('/second-factor?return_to=%2Fapp%2Fleads');
+    expect(visit('/second-factor')).toBe(true);
+  });
+
+  it('has no second factor page for the sessions of Auth', () => {
+    const { router } = setup({ authenticated: true, hasUser: true, hasTenant: true });
+    const result = TestBed.runInInjectionContext(() => authGuard(mockRoute, makeState('/second-factor')));
+
+    expect(router.serializeUrl(result as UrlTree)).toBe('/app/home');
   });
 
   it('allows authenticated users with tenant on /app/home', () => {

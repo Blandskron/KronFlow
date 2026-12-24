@@ -1,5 +1,6 @@
 """Task 22: the agent validates its own audience and asks Operational for the context."""
 
+import hashlib
 import json
 import time
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ PUBLIC = KEY.public_key().public_bytes(
 CONTEXT = {
     "actor_id": 9, "tenant_id": 1, "membership_id": 1, "roles": ["MANAGER"],
     "permissions": ["agents.create"], "subscription": {"plan": "free"},
+    "second_factor_required": False, "second_factor_at": None,
 }
 
 
@@ -58,11 +60,12 @@ def pilot(monkeypatch):
     return state
 
 
-def call(state, token="synthetic-opaque-access-token", tenant="1", channel="kroniam"):
+def call(state, token="synthetic-opaque-access-token", tenant="1", channel="kroniam", proofs=()):
     headers = [(b"x-tenant-id", tenant.encode())] if tenant else []
     # The session backend marks its requests. A token of Auth comes without the mark.
     if channel and not token.startswith("eyJ"):
         headers.append((b"x-kronflow-identity", channel.encode()))
+    headers += [(b"x-kronflow-sign-in", value.encode()) for value in proofs]
     request = Request({"type": "http", "method": "POST", "path": "/api/v1/agent/chat", "headers": headers})
     return security.get_current_principal(request, f"Bearer {token}", tenant, state.settings)
 
@@ -93,6 +96,27 @@ def test_external_context_and_permissions_come_from_operational(pilot, monkeypat
     with pytest.raises(HTTPException) as error:
         tenant_with_permission("audit.read")(request, principal)
     assert error.value.status_code == 403
+
+
+def test_the_second_factor_is_decided_by_operational(pilot):
+    call(pilot, proofs=("signed",))
+    asked = json.loads(pilot.sent[1][1])
+    # It only passes on what it received, with the digest of the token: it cannot check the signature.
+    digest = hashlib.sha256(b"synthetic-opaque-access-token").hexdigest()
+    assert (asked["sign_in"], asked["token_digest"]) == ("signed", digest)
+    for change, allowed in (
+        ({"second_factor_required": True}, False), ({"second_factor_required": True, "second_factor_at": 1}, True),
+        ({"second_factor_required": True, "second_factor_at": True}, False), ({"second_factor_required": None}, False),
+    ):
+        pilot.context = (200, {**CONTEXT, **change})
+        if allowed:
+            assert call(pilot).user_id == "9"
+        else:
+            denied(403, pilot)
+    pilot.context = (200, CONTEXT)
+    pilot.sent.clear()
+    call(pilot, proofs=("one", "two"))
+    assert json.loads(pilot.sent[1][1])["sign_in"] == ""
 
 
 def test_invalid_tokens_are_401_and_an_outage_is_503(pilot):

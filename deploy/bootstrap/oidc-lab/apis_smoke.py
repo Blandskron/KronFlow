@@ -1,6 +1,8 @@
 """Runs inside the disposable image, on the provider's isolated network namespace."""
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import runpy
@@ -34,11 +36,22 @@ def call(url, method="GET", headers=None, data=None):
         return error.code, None
 
 
-def api(name, token, tenant=None, channel="kroniam"):
+# Credential of the BFF in this run. Only it can say how the person signed in.
+SIGNER = {"key": ""}
+
+
+def proof(token, level="2", key=None):
+    at = int(time.time()) - 1
+    message = f"kronflow-sign-in {hashlib.sha256(token.encode()).hexdigest()} {level} {at}"
+    return f"{level} {at} {hmac.new((key or SIGNER['key']).encode(), message.encode(), hashlib.sha256).hexdigest()}"
+
+
+def api(name, token, tenant=None, channel="kroniam", signed=None):
     headers = {"Authorization": f"Bearer {token}"}
     if channel:
         # What the session backend adds. Without it, only Auth is asked.
         headers["X-KronFlow-Identity"] = channel
+        headers["X-KronFlow-Sign-In"] = proof(token) if signed is None else signed
     if tenant is not None:
         headers["X-Tenant-ID"] = str(tenant)
     return call(f"http://127.0.0.1:{PORTS[name]}{PATHS[name]}", headers=headers)[0]
@@ -125,7 +138,7 @@ def redis(work):
     raise AssertionError("redis did not start")
 
 
-def prepare(config, work, cleanup, both_tenants=False):
+def prepare(config, work, cleanup, both_tenants=False, cases=()):
     """Auth, Operational, Agent and the administrative pilot with synthetic accounts."""
     data = work / "pg"
     quiet = dict(check=True, stdout=subprocess.DEVNULL)
@@ -138,6 +151,7 @@ def prepare(config, work, cleanup, both_tenants=False):
     cleanup.callback(lambda: (cache[0].terminate(), cache[0].wait()))
 
     pilot_token, internal, agent_token, bff_token = (secrets.token_urlsafe() for _ in range(4))
+    SIGNER["key"] = bff_token
     os.environ.update(
         DJANGO_SETTINGS_MODULE="config.settings.base", DJANGO_ALLOWED_HOSTS="testserver", DJANGO_DEBUG="True",
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
@@ -146,7 +160,7 @@ def prepare(config, work, cleanup, both_tenants=False):
     runpy.run_path(str(AUTH / "scripts/generate_jwt_keys.py"))
     # The same database, as in Compose: the administrative tables have their own schema.
     stage = "postgresql+psycopg://pilot@127.0.0.1:55431/runtime"
-    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
+    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token, ADMIN_PILOT_BFF_TOKEN=bff_token))
     common = dict(
         JWT_PUBLIC_KEY_PATH=str(work / "public.pem"), JWT_REVOCATION_REQUIRED="true",
         REDIS_URL="redis://127.0.0.1:16379/0", EXTERNAL_IDENTITY_ENABLED="true",
@@ -219,6 +233,15 @@ def prepare(config, work, cleanup, both_tenants=False):
     if both_tenants:
         second = TenantMembership.objects.create(tenant=foreign, user=owner, status="active")
         MembershipRole.objects.create(membership=second, role=foreign.roles.get(code="TENANT_OWNER"))
+    team = {}
+    for case in cases:
+        # Each one in their own company, so that its plan or its suspension is only theirs.
+        company, _ = create_owned_tenant(colleague, "Case " + case)
+        provision_operational_runtime(company)
+        worker = person(case)
+        seat = TenantMembership.objects.create(tenant=company, user=worker, status="active")
+        MembershipRole.objects.create(membership=seat, role=company.roles.get(code="VENDEDOR"))
+        team[case] = SimpleNamespace(actor=worker.pk, tenant=company.pk, seat=seat.pk, viewer=company.roles.get(code="VIEWER").pk)
     export_admin(work / "admin.json")
     engine = create_engine(stage)
     cleanup.callback(engine.dispose)
@@ -230,7 +253,7 @@ def prepare(config, work, cleanup, both_tenants=False):
             call_command("admin_writer", action, stdout=sink)
     return SimpleNamespace(
         APIClient=APIClient, identity=identity, engine=engine, cache=cache, password=password, bff_token=bff_token,
-        owner=owner, colleague=colleague, tenant=tenant, foreign=foreign, member=member,
+        owner=owner, colleague=colleague, tenant=tenant, foreign=foreign, member=member, team=team,
     )
 
 
@@ -264,6 +287,8 @@ def exercise(config, work, cleanup):
     time.sleep(1.1)
     access = provider.renew()
     both("external", 200, access, tenant.pk)
+    for signed in ("", proof(access["operational"], "1"), proof(access["operational"], key="synthetic-other-key"), proof(access["agent"])):
+        expect("owner without a proof of the second factor", api("operational", access["operational"], tenant.pk, signed=signed), 403)
     both("KronIAM token without its channel", 401, access["operational"], tenant.pk)
     both("Auth token in the channel of KronIAM", 401, peer["access"], tenant.pk, channel="kroniam")
     both("unknown channel", 401, access, tenant.pk, channel="auth")
@@ -273,7 +298,7 @@ def exercise(config, work, cleanup):
     refreshed = APIClient().post("/api/v1/auth/refresh/", {"refresh": session["refresh"]}, format="json")
     expect("Auth refresh after the cut", refreshed.status_code, 401)
     both("other person keeps Auth", 200, peer["access"])
-    print("OK one authority per actor in Auth, Operational and Agent", flush=True)
+    print("OK one authority per actor, and no owner without a signed second factor", flush=True)
 
     both("crossed audience", 401, {"operational": access["agent"], "agent": access["operational"]}, tenant.pk)
     for kind in ("id_token", "refresh"):
@@ -304,6 +329,7 @@ def exercise(config, work, cleanup):
     route = f"/api/v1/tenants/{tenant.pk}/members/{member.pk}/"
     expect("role change", admin.patch(route, {"role_codes": ["VIEWER"]}, format="json").status_code, 200)
     expect("viewer reads CRM", api("operational", access["operational"], tenant.pk), 200)
+    expect("viewer needs no second factor", api("operational", access["operational"], tenant.pk, signed=""), 200)
     expect("viewer cannot manage agents", api("agent", access["agent"], tenant.pk), 403)
     expect("suspension", admin.patch(route, {"status": "suspended"}, format="json").status_code, 200)
     both("suspended membership", 403, access, tenant.pk)

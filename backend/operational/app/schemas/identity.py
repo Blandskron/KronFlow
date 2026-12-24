@@ -10,3 +10,6 @@ class ExternalSession(BaseModel):
 
 class ExternalSubject(ExternalSession):
     tenant_id: int = Field(gt=0, lt=2**63)
+    # What the BFF signed about the sign-in, and the digest of the access token that it goes with.
+    sign_in: str = Field(default="", max_length=200)
+    token_digest: str = Field(default="", max_length=64)

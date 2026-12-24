@@ -100,8 +100,9 @@ http {
   proxy_set_header X-Baileys-Token "";
   proxy_set_header X-KronFlow-Tenant "";
   proxy_set_header X-Flowkron-Tenant "";
-  # Only the BFF says that a session is of KronIAM.
+  # Only the BFF says that a session is of KronIAM, and how the person signed in.
   proxy_set_header X-KronFlow-Identity "";
+  proxy_set_header X-KronFlow-Sign-In "";
 
   # The gateway ends TLS, so it alone sets this header. Every other one belongs to the service.
   proxy_hide_header Strict-Transport-Security;

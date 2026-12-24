@@ -11,6 +11,9 @@ import {
 } from '@core/config/api.config';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 
+/** The first closes a tenant to whoever manages it. The second, one critical action. */
+const SECOND_FACTOR = /^([A-Z_]+_403_)?(RECENT_)?SECOND_FACTOR_REQUIRED$/;
+
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const auth = inject(AuthService);
   const router = inject(Router);
@@ -130,6 +133,10 @@ function sendThroughBff(request: HttpRequest<unknown>, next: HttpHandlerFn, bffU
           const returnTo = router.url.split(/[?#]/)[0];
           auth.clearLocalSession();
           void router.navigate(['/login'], { queryParams: { identity: 'expired', return_to: returnTo } });
+        } else if (error.status === 403 && SECOND_FACTOR.test(error.error?.error_code ?? error.error?.code ?? '')) {
+          if (!router.url.startsWith('/second-factor')) {
+            void router.navigate(['/second-factor'], { queryParams: { return_to: router.url.split(/[?#]/)[0] } });
+          }
         } else if (error.status === 403 && error.error?.code === 'CSRF_FAILED') {
           auth.reload();
         }

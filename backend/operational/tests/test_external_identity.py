@@ -1,7 +1,11 @@
 """Task 22: validation by profile, common context and a single authority per actor."""
 
+import hashlib
+import hmac
+import importlib
 import json
 import os
+import pkgutil
 import threading
 import time
 import unittest
@@ -22,7 +26,7 @@ from starlette.requests import Request
 from app import admin_pilot
 from app.core import external_identity as profile
 from app.core.config import Settings
-from app.core.security import get_current_principal
+from app.core.security import RECENT_SECOND_FACTOR_SECONDS, get_current_principal, require_critical_permission
 from app.services import identity_authority as identity
 from app.services.admin_migrations import migrate
 from app.services.admin_snapshot import SnapshotError, import_snapshot
@@ -59,9 +63,17 @@ def configuration(**changes):
     return Settings(**{**values, **changes})
 
 
-def request(*tenants, channel=("kroniam",)):
+def signed(level="2", at=None, token=OPAQUE, key="bff-example"):
+    """What the BFF says about the sign-in."""
+    at = int(time.time()) - 5 if at is None else at
+    message = f"kronflow-sign-in {hashlib.sha256(token.encode()).hexdigest()} {level} {at}"
+    return f"{level} {at} {hmac.new(key.encode(), message.encode(), hashlib.sha256).hexdigest()}"
+
+
+def request(*tenants, channel=("kroniam",), proofs=()):
     headers = [(b"x-tenant-id", value.encode()) for value in tenants]
     headers += [(b"x-kronflow-identity", value.encode()) for value in channel]
+    headers += [(b"x-kronflow-sign-in", value.encode()) for value in proofs]
     return Request({"type": "http", "method": "GET", "path": "/api/v1/leads", "headers": headers})
 
 
@@ -110,7 +122,7 @@ class IdentityCase(unittest.TestCase):
         for target in (
             patch.object(profile, "_post", transport),
             patch.object(admin_pilot, "staging_engine", lambda: self.db),
-            patch.dict(os.environ, ADMIN_PILOT_INTERNAL_TOKEN="context-example"),
+            patch.dict(os.environ, ADMIN_PILOT_INTERNAL_TOKEN="context-example", ADMIN_PILOT_BFF_TOKEN="bff-example bff-previous"),
             patch("app.core.security._get_revocation_redis", lambda url: redis),
         ):
             target.start()
@@ -120,8 +132,9 @@ class IdentityCase(unittest.TestCase):
         identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
         return identity.transition(self.db, 9, "external", 1, now=time.time() - 60 if now is None else now)
 
-    def external(self, *tenants, token=OPAQUE):
-        return get_current_principal(request(*(tenants or ("1",))), f"Bearer {token}", self.settings)
+    def external(self, *tenants, token=OPAQUE, proofs=None):
+        proofs = (signed(token=token),) if proofs is None else proofs
+        return get_current_principal(request(*(tenants or ("1",)), proofs=proofs), f"Bearer {token}", self.settings)
 
     def auth(self, key=KEY, **changes):
         now = int(time.time())
@@ -146,7 +159,7 @@ class ExternalProfileTests(IdentityCase):
         self.assertEqual(principal.permissions, ["crm.manage"])
         self.assertEqual(principal.roles, ["TENANT_OWNER"])
         self.assertEqual(principal.subscription["plan"], "free")
-        self.assertEqual(set(principal.raw_claims), {"iss", "sub", "exp"})
+        self.assertEqual(set(principal.raw_claims), {"iss", "sub", "exp", "second_factor_at"})
 
     def test_invalid_introspection_is_401_before_context(self):
         self.cut()
@@ -232,6 +245,79 @@ class ExternalProfileTests(IdentityCase):
         self.denied(401, self.external)
         self.assertEqual(self.auth().tenant_id, 1)
         self.assertEqual(self.calls, [])
+
+
+class SecondFactorTests(IdentityCase):
+    """KronIAM does not tell the APIs how the person signed in: only the BFF can, with a signature."""
+
+    def privileged(self, code):
+        with self.db.begin() as conn:
+            conn.execute(identity.s.permissions.update().where(identity.s.permissions.c.id == 6).values(code=code))
+
+    def test_no_invalid_proof_is_a_second_factor(self):
+        now = int(time.time())
+        good = signed()
+        proofs = {
+            "none": (), "empty": ("",), "one factor": (signed("1"),), "without level": (signed(""),), "unknown level": (signed("3"),),
+            "another token": (signed(token="synthetic-opaque-access-other"),), "another key": (signed(key="context-example"),),
+            "without key": (signed(key=""),), "future": (signed(at=now + 3600),), "twice": (good, good),
+            "raised": (good.replace("2 ", "1 ", 1),), "changed": (signed("1").replace("1 ", "2 ", 1),), "only a level": ("2",),
+            "longer": (good + "0" * 300,),
+        }
+        self.cut()
+        for code, required in (("members.manage", True), ("crm.manage", False)):
+            self.privileged(code)
+            for name, proof in proofs.items():
+                with self.subTest(permission=code, proof=name):
+                    if required:
+                        self.denied(403, self.external, proofs=proof)
+                    else:
+                        self.assertIsNone(self.external(proofs=proof).raw_claims["second_factor_at"])
+            for proof in (good, signed(key="bff-previous")):
+                self.assertIsInstance(self.external(proofs=(proof,)).raw_claims["second_factor_at"], int)
+
+    def test_without_the_credential_of_the_bff_nobody_has_it(self):
+        self.cut()
+        self.privileged("tenants.manage")
+        with patch.dict(os.environ):
+            del os.environ["ADMIN_PILOT_BFF_TOKEN"]
+            self.denied(403, self.external)
+            self.denied(403, self.external, proofs=(signed(key=""),))
+
+    def test_an_authority_that_does_not_answer_it_denies(self):
+        self.cut()
+        with patch.object(admin_pilot.identity, "external_context", lambda *_: {"tenant_id": 1}):
+            self.denied(403, self.external, proofs=())
+
+    def test_a_critical_action_also_needs_it_recent_whatever_the_role(self):
+        critical = require_critical_permission("crm.manage")
+        # Auth keeps its rules until it is removed.
+        self.assertEqual(critical(self.auth()).user_id, "9")
+        self.cut()
+        now = int(time.time())
+        for proofs, allowed in (
+            ((signed(),), True), ((signed(at=now - RECENT_SECOND_FACTOR_SECONDS + 30),), True),
+            ((signed(at=now - RECENT_SECOND_FACTOR_SECONDS - 1),), False), ((signed("1"),), False), ((), False),
+        ):
+            principal = self.external(proofs=proofs)
+            if allowed:
+                self.assertIs(critical(principal), principal)
+            else:
+                self.denied(403, critical, principal)
+
+    def test_the_critical_actions_are_a_closed_list(self):
+        import app.api.v1 as public
+
+        def critical(dependant):
+            return any("require_critical_permission" in getattr(d.call, "__qualname__", "") for d in dependant.dependencies)
+
+        modules = [importlib.import_module(f"{public.__name__}.{module.name}") for module in pkgutil.iter_modules(public.__path__)]
+        routes = [route for module in modules if hasattr(module, "router") for route in module.router.routes]
+        found = {(min(r.methods), r.path.rsplit("/v1", 1)[-1]) for r in routes if critical(r.dependant)}
+        self.assertEqual(found, {
+            ("POST", "/operational/privacy-cases/{case_id}/export"), ("POST", "/operational/privacy-cases/{case_id}/erase"),
+            ("POST", "/operational/retention/sweep"), ("PUT", "/operational/retention-policy"),
+        })
 
 
 class SingleAuthorityTests(IdentityCase):

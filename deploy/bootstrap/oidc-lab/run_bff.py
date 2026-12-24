@@ -1,8 +1,13 @@
-"""Task 23 lab: Chromium, the Angular build and the session backend against real KronIAM."""
+"""Chromium, the Angular build and the session backend against real KronIAM.
+
+    python run_bff.py              sign-in, renewal, second factor and sign-out
+    python run_bff.py withdrawal   how long a withdrawn access survives in open tabs and answers
+"""
 
 import json
 import secrets
 import subprocess
+import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -12,6 +17,18 @@ from run_apis import APIS, ISSUER, RESOURCES, ROOT, SERVE_DOWN, build, claims, p
 
 APP = "kf-identity-app:lab"
 SECOND = "second@example.com"
+# One person for each way of losing access, and one who keeps it.
+CASES = ("suspended", "deleted", "membership", "role", "plan", "tenant", "everywhere", "authority", "untouched")
+PASSKEYS = """
+import os, django
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+django.setup()
+from audit.services import CLI
+from capabilities import services
+from capabilities.catalog import CATALOG, PASSKEYS
+services.add(CATALOG[PASSKEYS], CLI)
+services.activate(CATALOG[PASSKEYS], CLI)
+"""
 PIPE = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8")
 
 
@@ -42,7 +59,8 @@ def ask(process, message):
     raise RuntimeError("Lab services stopped")
 
 
-def main():
+def main(script):
+    cases = CASES if script == "withdrawal" else ()
     build()
     build_app()
     name = "kf23-" + secrets.token_hex(5)
@@ -50,6 +68,7 @@ def main():
     with ExitStack() as cleanup:
         email, password, clients = provide(cleanup, name)
         network = "container:" + name
+        docker("exec", name, "python", "-c", PASSKEYS)
         # The operator learns the subject from the provider, never from an email match.
         person = claims(sign_in(name, email, password, clients)["operational"]["id_token"])
         pem = certificate()
@@ -65,15 +84,15 @@ def main():
              "--tmpfs", "/tmp:rw,mode=1777", APIS, "python", "-B", "deploy/bootstrap/oidc-lab/bff_smoke.py"], **PIPE,
         ))
         config = {"issuer": ISSUER, "resources": RESOURCES, "clients": clients, "subject": person["sub"],
-                  "organization": person["organization"], "emails": [email, SECOND]}
+                  "organization": person["organization"], "emails": [email, SECOND], "cases": cases}
         if ask(api, json.dumps(config)) != '"READY"':
             raise RuntimeError("Lab services did not start")
         with subprocess.Popen(
-            ["docker", "run", "--rm", "--init", "-i", "--network", network, CLIENT, "node", "bff.mjs"], **PIPE,
+            ["docker", "run", "--rm", "--init", "-i", "--network", network, CLIENT, "node", script + ".mjs"], **PIPE,
         ) as browser:
             public = pem[pem.index("-----BEGIN CERTIFICATE"):].split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n"
             browser.stdin.write(json.dumps(
-                {"issuer": ISSUER, "email": email, "password": password, "second": SECOND, "certificate": public}) + "\n")
+                {"issuer": ISSUER, "email": email, "password": password, "second": SECOND, "certificate": public, "cases": cases}) + "\n")
             browser.stdin.flush()
             for line in browser.stdout:
                 action = line.strip()
@@ -103,4 +122,4 @@ def main():
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
-    main()
+    main(sys.argv[1] if len(sys.argv) > 1 else "bff")

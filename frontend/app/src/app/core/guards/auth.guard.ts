@@ -33,5 +33,14 @@ function resolveAuthenticatedRoute(auth: AuthService, router: Router, url: strin
     return router.createUrlTree(['/app/home']);
   }
 
+  if (hasTenant && auth.requiresSecondFactor() && !url.startsWith('/second-factor')) {
+    return router.createUrlTree(['/second-factor'], { queryParams: { return_to: url.split(/[?#]/)[0] } });
+  }
+
+  // Sessions of Auth have their own second factor.
+  if (url.startsWith('/second-factor') && !auth.externalSession()) {
+    return router.createUrlTree(['/app/home']);
+  }
+
   return true;
 }

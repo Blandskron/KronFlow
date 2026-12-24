@@ -84,6 +84,9 @@ def auth_authority(body: AuthAuthority, x_internal_token: str = Header(default="
 @app.post("/internal/identity/v1/context")
 def external_context(body: ExternalSubject, x_internal_token: str = Header(default="")):
     authenticate(x_internal_token)
-    return decide(
+    context = decide(
         identity.external_context, body.issuer, body.subject, body.tenant_id, body.issued_at
     )
+    # Without the credential of the BFF nobody has a second factor.
+    credentials = os.environ.get("ADMIN_PILOT_BFF_TOKEN", "")
+    return {**context, "second_factor_at": identity.second_factor_at(body.sign_in, body.token_digest, credentials)}

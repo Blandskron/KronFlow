@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,8 @@ except ImportError:  # pragma: no cover
     redis = None
 
 logger = logging.getLogger(__name__)
+# How long a second factor is enough for a critical action.
+RECENT_SECOND_FACTOR_SECONDS = 900
 REVOCATION_KEY_PREFIX = "kronflow:jwt_revoked:"
 # Markers written by an IAM deployment that predates the KronFlow rename.
 LEGACY_REVOCATION_KEY_PREFIX = "flowkron:jwt_revoked:"
@@ -239,6 +242,21 @@ def require_permission(permission: str):
     def dependency(principal: CurrentPrincipal = Depends(get_current_principal)) -> CurrentPrincipal:
         if not principal.has_permission(permission):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Missing permission: {permission}")
+        return principal
+
+    return dependency
+
+
+def require_critical_permission(permission: str):
+    """For what cannot be undone or takes personal data out: also a recent second factor, whatever the role.
+
+    Sessions of Auth keep their rules until Auth is removed: they carry no `second_factor_at`.
+    """
+
+    def dependency(principal: CurrentPrincipal = Depends(require_permission(permission))) -> CurrentPrincipal:
+        given = principal.raw_claims.get("second_factor_at", False)
+        if given is not False and (given is None or time.time() - given > RECENT_SECOND_FACTOR_SECONDS):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Recent second factor required")
         return principal
 
     return dependency

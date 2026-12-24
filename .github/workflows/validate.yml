@@ -152,6 +152,8 @@ jobs:
           python run.py
           wait "$apis"
           wait "$bff"
+      - name: Measure how long a withdrawn access survives
+        run: python run_bff.py withdrawal
 
   compose-startup:
     runs-on: ubuntu-latest

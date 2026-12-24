@@ -3,7 +3,9 @@
 import importlib.util
 import json
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from apis_smoke import PORTS, ROOT, main, prepare, start, wait
 from cryptography.fernet import Fernet
@@ -11,8 +13,27 @@ from cryptography.fernet import Fernet
 BFF = ROOT / "backend/bff"
 
 
+class SlowAnswer(BaseHTTPRequestHandler):
+    """In place of Agent: an answer that would last over a minute, to see when it is cut."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.end_headers()
+        try:
+            for _ in range(300):
+                self.wfile.write(bytes(65_536))
+                time.sleep(0.25)
+        except OSError:
+            pass
+
+    def log_message(self, *_):
+        pass
+
+
 def exercise(config, work, cleanup):
-    lab = prepare(config, work, cleanup, both_tenants=True)
+    cases = config.get("cases", ())
+    lab = prepare(config, work, cleanup, both_tenants=True, cases=cases)
     key = Fernet.generate_key().decode()
     log = cleanup.enter_context(open(work / "bff.log", "w+"))
     environment = dict(
@@ -27,6 +48,12 @@ def exercise(config, work, cleanup):
             f"BFF_{name.upper()}_RESOURCE": config["resources"][name],
             f"BFF_{name.upper()}_CLIENT_ID": client["id"], f"BFF_{name.upper()}_CLIENT_SECRET": client["secret"],
         })
+    if cases:
+        server = ThreadingHTTPServer(("127.0.0.1", 18096), SlowAnswer)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        cleanup.callback(server.shutdown)
+        environment["BFF_AGENT_URL"] = "http://127.0.0.1:18096"
     # Two processes: the renewal lock must work between them, not only between threads.
     start(cleanup, "app.main:create_app", 18094, BFF, environment, "--factory", "--workers", "2", log=log)
     wait("http://127.0.0.1:18094/bff/health")
@@ -46,7 +73,7 @@ def exercise(config, work, cleanup):
 
     def sessions():
         keys = [k for k in redis.scan_iter(PREFIX + "session:*") if ":lock:" not in k]
-        return [found for found in map(store._load, keys) if found]
+        return [found for found in map(store.load_key, keys) if found]
 
     def move(state, *link):
         nonlocal generation
@@ -58,8 +85,44 @@ def exercise(config, work, cleanup):
         seen.update(found)
         return sorted(found)
 
+    def change(table, key, **values):
+        """What the administration of the product writes."""
+        found = lab.identity.s
+        with found.bind(lab.engine).begin() as conn:
+            assert conn.execute(table.update().where(table.c.id == key).values(**values)).rowcount == 1
+
+    def withdraw(case):
+        person, s = lab.team[case], lab.identity.s
+        if case == "membership":
+            change(s.memberships, person.seat, status="suspended")
+        elif case == "tenant":
+            change(s.tenants, person.tenant, status="suspended")
+        elif case == "plan":
+            change(s.tenants, person.tenant, plan="enterprise")
+        elif case == "role":
+            with s.bind(lab.engine).begin() as conn:
+                held = s.membership_roles
+                assert conn.execute(held.update().where(held.c.membership_id == person.seat).values(role_id=person.viewer)).rowcount == 1
+        elif case == "authority":
+            lab.identity.transition(lab.engine, person.actor, "blocked", 2)
+        else:
+            raise AssertionError("unknown case")
+
     def act(action):
-        if action == "LINK":
+        action, _, argument = action.partition(" ")
+        if action == "TEAM":
+            for case, subject in json.loads(argument).items():
+                for step, state in enumerate(("linking", "external")):
+                    link = (config["issuer"], subject) if state == "linking" else ()
+                    lab.identity.transition(lab.engine, lab.team[case].actor, state, step, *link)
+            time.sleep(1.1)
+        elif action == "WITHDRAW":
+            withdraw(argument)
+        elif action == "AGE":
+            for session in sessions():
+                old = {**session["meta"], "auth_time": session["meta"]["auth_time"] - 3600}
+                redis.hset(session["key"], "meta", store.seal(session["key"] + "meta", old))
+        elif action == "LINK":
             move("linking", config["issuer"], config["subject"])
             move("external")
         elif action == "CUT":

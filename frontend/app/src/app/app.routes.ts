@@ -51,6 +51,13 @@ export const routes: Routes = [
       )
   },
   {
+    path: 'second-factor',
+    title: 'Segundo factor · KronFlow',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('@domains/auth/features/second-factor-page/second-factor-page.component').then((m) => m.SecondFactorPageComponent)
+  },
+  {
     path: 'app',
     canActivate: [authGuard],
     canActivateChild: [authGuard],

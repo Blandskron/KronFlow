@@ -77,7 +77,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 
 | Servicio | Tamaño y superficie | Estado propio | Quién lo llama |
 | --- | --- | --- | --- |
-| Auth | 7.600 líneas, 91 operaciones, 20 modelos | Schema `auth_`, claves JWT, avatares, Redis 0 | CRM, landing |
+| Auth | 6.900 líneas, 75 operaciones, 20 modelos | Schema `auth_`, claves JWT, avatares, Redis 0 | CRM, landing |
 | Operational | 33.200 líneas, 240 operaciones: 171 de panel, 32 internas, 25 de ingesta, 9 públicas y 3 de salud. 80 tablas por tenant y 16 comunes | Schemas `operational` y `tenant_*`, adjuntos, Redis 2 | CRM, Auth, Agent, Baileys, webhooks, webchat, MCP, formularios |
 | Worker | Mismo código que Operational. Un proceso que recorre los tenants cada 2 s | Ninguno: usa la cola en PostgreSQL | Nadie: consulta la base |
 | Agent | 29 operaciones y 3 de salud | Ninguno en producción: delega en Operational | CRM, Baileys, Operational (webchat) |
@@ -418,6 +418,23 @@ El 22 de diciembre de 2026 el propietario confirmó que ninguna instalación suy
 
 **Condición.** Si alguna instalación recibe usuarios reales antes de F9-02, estas tareas vuelven. KronFlow es público: quien tenga una instalación propia con usuarios no podrá conservar sus accesos al actualizar a la versión sin Auth, y las notas de esa versión deben decirlo.
 
+#### Solo KronIAM, sin convivencia
+
+El 24 de diciembre de 2026 el propietario pidió hacer lo mismo que en KronDocs: retirar Auth del todo y usar solo KronIAM. **Este orden manda sobre el de las etapas 4 a 7.** Cada bloque se prueba completo antes de empezar el siguiente.
+
+| Bloque | Tareas | Resultado |
+| --- | --- | --- |
+| 1. Sesión | F3-04, F3-05 | Un acceso retirado se corta en menos de 60 segundos y quien administra usa segundo factor |
+| 2. Empresa y equipo | F4-03, F5-01, F5-02 | Operational crea empresas, invita y reparte roles. Sirve él mismo el contexto de identidad, con el perfil de KronIAM activo en Compose |
+| 3. Resto del producto | F5-03, F5-04, F5-05 | WhatsApp, contacto, privacidad, auditoría y administración de plataforma sin Django |
+| 4. Interfaces | F6-01 a F6-04, A-13 | CRM y landing sin rutas de Auth. Un solo botón de entrada |
+| 5. Retirada | F9-02, F9-03, F9-04 | `backend/auth` no existe. Instalación limpia, CI y smoke solo con KronIAM. Versión mayor |
+
+- **Qué se simplifica:** las tareas F5 no conservan la fachada de Auth ni ensayan la vuelta a ella. Su reversión es la versión anterior con su copia. F8-04 se reduce a instalar desde cero, actualizar y volver a la versión anterior.
+- **Qué no se simplifica:** F8-01, F8-02, F8-03 y A-14 siguen siendo obligatorias antes de la primera persona real.
+- **Diferencia con KronDocs:** allí la web guarda los tokens. Aquí se mantiene el BFF y el navegador nunca los recibe (D6).
+- **Datos anteriores:** el código se retira en el bloque 5, pero las tablas `auth_*`, sus volúmenes y sus claves se conservan. Destruirlos es F9-05 y necesita aprobación propia.
+
 ### Etapas
 
 **Definición de terminado, común a todas.** Un cambio por tarea y revisable. Suites, lint, build, OpenAPI y ambos Compose en verde según [AGENTS.md](AGENTS.md#5-validación-proporcional-paridad-con-ci). Smoke estándar y demo desde cero con un solo comando. Reversión ensayada. Sin secretos ni datos personales en Git o registros. Evidencia y límites anotados aquí, y README del servicio al día. A esto se suma lo propio de cada etapa.
@@ -452,8 +469,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 3. Identidad y BFF
 
 - **Objetivo y alcance:** Acceso completo con KronIAM a través del BFF, con datos sintéticos y desactivado por defecto.
-- **Tareas:** A-08 (hecha) · F3-01 (hecha) · F3-02 (hecha) · F3-03 (hecha) · F3-04 A · F3-05 A
-- **Orden:** F3-04 y F3-05, que ya pueden empezar.
+- **Tareas:** A-08 (hecha) · F3-01 (hecha) · F3-02 (hecha) · F3-03 (hecha) · F3-04 (hecha) · F3-05 (hecha)
+- **Orden:** Terminada.
 - **Dependencias:** Etapa 2.
 - **Prioridad:** P0
 - **Riesgos:** Mezclar autoridades, perder MFA en acciones críticas o cerrar sesiones por una renovación repetida.
@@ -466,7 +483,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 - **Objetivo y alcance:** Que ningún proceso comercial necesite Django.
 - **Tareas:** F4-03 M · F5-01 A · F5-02 M · F5-03 A · F5-04 A · F5-05 A · F6-04 M · F7-01 (hecha)
-- **Orden:** F4-03, F5-01, F5-03 y F5-04 pueden empezar ya. El resto, tras F3-05 y F5-01. F6-04 tras F5-02.
+- **Orden:** F4-03, F5-01, F5-03 y F5-04 pueden empezar ya. El resto, tras F5-01. F6-04 tras F5-02.
 - **Dependencias:** F4-04, hecha. Etapa 3 para F4-03, F5-01, F5-02 y F5-05.
 - **Prioridad:** P0. F6-04 es P1
 - **Riesgos:** Dos escritores, efectos duplicados al cambiar de coordinador o una reorganización demasiado grande.
@@ -855,11 +872,11 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | ID | Hallazgo | Tarea |
 | --- | --- | --- |
 | K1 | Las API distinguen el emisor por [la forma del token](backend/operational/app/core/external_identity.py) (`is_opaque`), que KronIAM excluye de su contrato. **Resuelta:** lo decide el canal | F3-02 |
-| K2 | El [BFF](backend/bff/app/main.py) ya guarda `acr`, `amr` y `auth_time`, pero Operational no los conoce ni comprueba MFA. Hoy solo [Auth](backend/auth/apps/shared/permissions.py) lo exige en acciones críticas | F3-05 |
+| K2 | Operational no sabía cómo había entrado la persona ni comprobaba MFA. **Resuelta:** el BFF lo firma y Operational lo verifica | F3-05 |
 | K3 | Una persona sin tenant activo no obtenía sesión en el BFF. **Resuelta en parte:** recibe una limitada. Crear la empresa desde ella es de F5-01 | F3-03, F5-01 |
 | K4 | La configuración del BFF y de las API solo admite HTTPS o loopback. Rechazaría la [dirección interna](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/06-decisiones.md#adr-16) `http://kroniam:8000`. **Resuelta:** HTTP solo hacia los nombres configurados | F2-02 |
 | K5 | Si KronIAM no respondía, las API contestaban 401, igual que con un token inválido. **Resuelta:** 503 | F3-02 |
-| K6 | Una sesión anterior al corte puede seguir abierta hasta 10 minutos, y una respuesta en curso hasta 120 segundos | F3-04 |
+| K6 | Una sesión anterior al corte podía seguir abierta hasta 10 minutos, y una respuesta en curso hasta 120 segundos. **Resuelta:** se comprueban cada 20 segundos | F3-04 |
 | K7 | Las tareas 13 a 15 son pilotos, con un tope de 500 mensajes de contacto. La base desechable, el bloqueo global y la copia completa de las tareas 12 y 22 quedaron resueltos en F4-04 | F5-03, F5-04 |
 | K8 | Django Admin y el superusuario son hoy la administración de plataforma | F5-05 |
 
@@ -1147,30 +1164,32 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Riesgos y mitigación:** La sesión sin tenant podría dar más de lo debido: hoy solo permite salir. Perder Redis cierra sesiones, sin alternativa insegura.
 - **Aceptación:** Cumplida. Entrada, renovación única, cambio de tenant y salida por HTTPS. Sin tokens en el navegador, en Redis en claro ni en los registros.
 - **Pruebas:** 35 unitarias. `run_bff.py` en Chromium con KronIAM, TLS, cookies `__Host-`, dos procesos y dos personas a la vez: CSRF, código repetido, retorno a otro sitio, límite agotado, cuatro pestañas y caída del proveedor, 99 segundos. El smoke estándar comprueba la credencial, el límite y el contexto con las imágenes finales.
-- **Límites:** Crear empresa y aceptar una invitación con KronIAM llegan con F5-01 y F5-02, así que en Compose se entra solo hasta la sesión limitada. `acr`, `amr` y `auth_time` se guardan, pero nada los exige hasta F3-05. Las API de Compose siguen aceptando solo a Auth.
+- **Límites:** Crear empresa y aceptar una invitación con KronIAM llegan con F5-01 y F5-02, así que en Compose se entra solo hasta la sesión limitada. `acr`, `amr` y `auth_time` se guardan y los usa F3-05. Las API de Compose siguen aceptando solo a Auth.
 - **Reversión:** Publicar Angular sin `BFF_PUBLIC_PATH` y cerrar las sesiones del BFF.
 
 ##### F3-04 · Retirada de acceso en 60 segundos
 
-- **Prioridad y estado:** P0 · `Lista`
+- **Prioridad y estado:** P0 · `Hecha` el 24 de diciembre de 2026. Desactivado por defecto
 - **Objetivo y alcance:** Garantizar y medir el límite para suspensión o baja en KronIAM, membresía, rol, plan, tenant, salida global y cambio de autoridad. Cerrar también la sesión del navegador y las respuestas largas (K6).
 - **Dependencias:** F3-02, F3-03.
-- **Componentes:** BFF, Operational, Agent, Angular.
-- **Riesgos y mitigación:** KronIAM no avisa (B2, B4): el BFF vuelve a comprobar cada sesión activa antes de 60 segundos. Más consultas cargan al proveedor: medir en F8-02.
-- **Aceptación:** En cada caso, ningún dato nuevo pasados 60 segundos y sesión cerrada en ese plazo, también en una pestaña inactiva y en una descarga en curso.
-- **Pruebas:** Prueba cronometrada por caso con reloj monotónico, dos pestañas y dos procesos. Informa del peor valor, no de la media.
-- **Reversión:** Volver a comprobar en cada petición, sin caché.
+- **Componentes:** [BFF](backend/bff/app/main.py), [CRM](frontend/app/src/app/domains/auth/data-access/auth-api.service.ts).
+- **Diseño:** Cada petición pregunta a Operational antes de reenviarse. Cada pestaña mantiene abierta `/bff/session/watch`, que cada 20 segundos vuelve a comprobar a la persona en KronIAM y en Operational. Las respuestas largas se comprueban con el mismo ritmo y se cortan. Esperar no cuenta como actividad ni ocupa un hilo.
+- **Aceptación:** Cumplida. Un rol o un plan distintos también cortan la respuesta en curso, y el CRM aplica los nuevos sin recargar.
+- **Pruebas:** Unitarias del BFF y del CRM, y [withdrawal.mjs](deploy/bootstrap/oidc-lab/withdrawal.mjs) con KronIAM real, en CI: ocho formas de perder el acceso, cada una con dos pestañas y una respuesta en curso. **Peor valor: 34,7 segundos** en tres medidas de 24 casos, en un portátil cargado. Quien conserva el acceso no nota nada. Los ensayos descubrieron y dejaron con prueba dos fallos: una respuesta cortada llegaba al navegador como completa, y al identificarse de nuevo la sesión anterior quedaba abierta en el servidor.
+- **Límites:** Cerrar la sesión desde la página de cuenta o la consola de KronIAM no retira los tokens ya emitidos (B2, B4): el CRM sigue abierto hasta que caduque o se cierre en él. Cada pestaña añade una comprobación cada 20 segundos: medir la carga en F8-02.
+- **Reversión:** Volver a la versión anterior.
 
 ##### F3-05 · MFA y autenticación reciente
 
-- **Prioridad y estado:** P0 · `Lista`
-- **Objetivo y alcance:** Mantener el MFA que Auth exige hoy en acciones críticas y de plataforma (K2). El BFF guarda en servidor cómo y cuándo entró la persona, y las API lo consultan por la frontera interna.
+- **Prioridad y estado:** P0 · `Hecha` el 24 de diciembre de 2026. Desactivado por defecto
+- **Objetivo y alcance:** Mantener el MFA que Auth exige hoy en acciones críticas y de plataforma (K2).
 - **Dependencias:** F3-03, F1-03.
-- **Componentes:** BFF, contexto de identidad, permisos de Operational, Angular.
-- **Riesgos y mitigación:** La introspección no da `acr` (B3) y `acr_values` no obliga: se comprueba el `acr` recibido. Nunca se acepta una cabecera del navegador. La política de segundo factor de la organización es una segunda barrera.
-- **Aceptación:** Un propietario o administrador sin segundo factor no entra al CRM hasta configurarlo. Con `acr` 1 la acción crítica devuelve un error propio y ofrece volver a entrar. Con `acr` 2 y acceso reciente, se permite. Una llamada directa a la API sin esa prueba se deniega.
-- **Pruebas:** Matriz acción por nivel. TOTP, código de recuperación y passkey. `acr` ausente o falsificado y acceso antiguo.
-- **Reversión:** Bloquear las acciones críticas para sesiones de KronIAM.
+- **Componentes:** BFF, [identity_authority.py](backend/operational/app/services/identity_authority.py), [security.py](backend/operational/app/core/security.py), contexto en Agent, pantalla `/second-factor` del CRM y gateway.
+- **Diseño:** El BFF firma cómo y cuándo entró la persona, atado a su token, y solo Operational lo verifica. Es una cabecera entre servicios, no una consulta al BFF: así las API no dependen de él. El navegador no puede enviarla.
+- **Aceptación:** Cumplida. Quien administra la empresa, el equipo o los roles no entra sin segundo factor. Exportar o borrar los datos de una persona, aplicar la retención y cambiar su política exigen haberlo usado en los últimos 15 minutos, con cualquier rol. Si no, la API responde `403` y el CRM ofrece identificarse de nuevo.
+- **Pruebas:** Matriz por nivel y antigüedad, firma ausente, ajena o de otro token, y lista cerrada de acciones críticas. `run_bff.py` recorre TOTP, código de recuperación y passkey con KronIAM real.
+- **Límites:** A quien entró con passkey, KronIAM le vuelve a pedir solo la contraseña y conserva el nivel de esa sesión. Las sesiones de Auth conservan sus reglas hasta que se retire. Las acciones de equipo y de plataforma se añaden a la lista al llegar a Operational (F5-02, F5-05).
+- **Reversión:** Volver a la versión anterior.
 
 #### Fase 4. Migración de personas, organizaciones y permisos
 
@@ -1201,7 +1220,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Prioridad y estado:** P0 · `Lista`
 - **Objetivo y alcance:** Aplicar D4: una organización de KronIAM para KronFlow y correspondencia explícita en configuración. Documentar qué cambiaría para dar una organización propia a un cliente empresarial.
 - **Dependencias:** F1-03, F3-02, F4-04.
-- **Componentes:** Contexto de identidad, configuración de las API.
+- **Componentes:** Contexto de identidad, configuración de las API. Hoy el contexto lo sirve un proceso aparte que Compose no incluye: pasa a la propia API de Operational, que lo resuelve sin llamarse a sí misma y lo ofrece a Agent por su ruta interna.
 - **Riesgos y mitigación:** Confundir organización con tenant cruzaría datos de clientes. El tenant sale siempre de la membresía activa y nunca se guarda el UUID de la organización como `tenant_id`.
 - **Aceptación:** Con otra `organization`, 403. Con la esperada y sin membresía, 403. Cambiar de tenant no exige otro acceso. Suspender la organización corta a todos en 60 segundos.
 - **Pruebas:** Aislamiento A/B en ambas API, organización ajena, ausente y suspendida, y `X-Tenant-ID` manipulado.
@@ -1235,7 +1254,8 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Riesgos y mitigación:** El registro abierto da cuenta a cualquiera: sin empresa ni invitación no hay acceso a datos. Límite de altas por persona y por origen.
 - **Aceptación:** Una persona nueva crea empresa y queda como `TENANT_OWNER` con runtime activo. Repetir no duplica. Plan y estado iguales a los de Auth para los tenants existentes.
 - **Pruebas:** Alta completa, vínculo por `(iss, sub)` con un correo coincidente hostil, repetición, fallo a medias, plan suspendido y paridad de límites por plan.
-- **Reversión:** Devolver el onboarding a la fachada de Auth.
+- **Primera instalación:** quien entra con el correo verificado que indica la configuración queda como administrador, una sola vez.
+- **Reversión:** Volver a la versión anterior con su copia.
 
 ##### F5-02 · Invitaciones y equipo
 
@@ -1246,7 +1266,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Riesgos y mitigación:** Un enlace reenviado daría acceso a otra persona: exigir que el `email` verificado del ID Token coincida con el invitado, solo como condición de aceptación y no como vínculo. Si no está verificado, aprobación de quien invita.
 - **Aceptación:** Un uso, con caducidad. Otra persona no puede aceptarla. Un segundo intento falla. Aceptar no cambia otras membresías.
 - **Pruebas:** Con y sin cuenta previa, correo distinto o sin verificar, repetición, anulación y último propietario.
-- **Reversión:** Pausar invitaciones y volver a la fachada de Auth.
+- **Reversión:** Volver a la versión anterior con su copia.
 
 ##### F5-03 · Ciclo de vida y WhatsApp
 
@@ -1290,7 +1310,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Dependencias:** F5-01 a F5-05.
 - **Componentes:** `backend/operational`, OpenAPI, `iam_baseline.json`.
 - **Riesgos y mitigación:** Romper clientes externos: las rutas de Auth siguen durante la convivencia y su retirada se anuncia. Un cambio incompatible requiere aprobación.
-- **Aceptación:** Cada una de las 91 operaciones de Auth consta como sustituida, cubierta por KronIAM o retirada.
+- **Aceptación:** Cada una de las 75 operaciones de Auth consta como sustituida, cubierta por KronIAM o retirada.
 - **Pruebas:** Contratos por operación, permisos positivos y negativos, y aislamiento A/B.
 - **Reversión:** Volver a dirigir el tráfico a Auth.
 
@@ -1303,7 +1323,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Riesgos y mitigación:** Perder trabajo al caducar la sesión: volver a la misma página. El acceso ocurre en páginas de KronIAM, con otra marca: explicarlo antes de salir.
 - **Aceptación:** Todas las pantallas funcionan con sesión de KronIAM y con cada estado de `kronflow-state-view`. Ningún token en el navegador.
 - **Pruebas:** Lint, unitarias, build, recorrido completo por rol, y axe en claro y oscuro.
-- **Reversión:** Compilar sin `BFF_PUBLIC_PATH`: vuelve el acceso de Auth para quien siga en él.
+- **Reversión:** Volver a la versión anterior con su copia.
 
 ##### F6-03 · Landing
 
@@ -1676,7 +1696,7 @@ Para que las valore su propietario en el repositorio de KronIAM. Ninguna se da p
 | Solicitud genérica | Brecha | Alternativa en este plan |
 | --- | --- | --- |
 | Aviso firmado de suspensión o baja, o salida por canal trasero | B2, B4 | Comprobación periódica y directorio (F3-04, F5-04) |
-| `iat`, `auth_time` y `acr` en la introspección | B3 | El BFF los guarda desde el ID Token (F3-05) |
+| `iat`, `auth_time` y `acr` en la introspección | B3 | El BFF los guarda desde el ID Token y los firma para Operational (F3-05) |
 | Activación por lotes de personas importadas | B7 | Enlaces por lotes pequeños (F4-02) |
 | Cambio de correo por la persona | B8 | Corregir antes de importar (F1-02) |
 | Resultado de conformidad con 1.0.0 | B11 | Pruebas propias del flujo usado (F2-03) |

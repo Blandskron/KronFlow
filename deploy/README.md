@@ -304,6 +304,7 @@ La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo
 | `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |
 | `EXTERNAL_IDENTITY_ORGANIZATION` | Identificador (UUID) de la única organización de KronIAM admitida. No decide la empresa ni los permisos. |
 | `EXTERNAL_IDENTITY_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`, distinto de `INTERNAL_TOKEN`. |
+| `ADMIN_PILOT_BFF_TOKEN` | Solo en el proceso del contexto. Mismo valor que `BFF_CONTEXT_TOKEN`: verifica cómo entró la persona. Sin él, nadie tiene segundo factor. |
 | `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en KronIAM 1.0.0. Una vida mayor se rechaza. |
 
 El emisor lo decide la cabecera `X-KronFlow-Identity: kroniam`, que añade el BFF y borra el gateway. Sin ella solo vale Auth.
@@ -319,7 +320,10 @@ Para revertir antes de un piloto, desactivar el perfil en ambas API y después e
 ```sh
 docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_bff.py
+python deploy/bootstrap/oidc-lab/run_bff.py withdrawal
 ```
+
+El segundo mide cuánto sobrevive un acceso retirado: ocho formas de perderlo, cada una con dos pestañas y una respuesta en curso, y una novena persona que lo conserva. Falla si el peor valor llega a 60 segundos.
 
 El CRM usa `https://127.0.0.1:8802`, con un certificado efímero y cookies `__Host-`, y el proveedor `localhost`. Son sitios distintos para el navegador, por lo que las cookies `SameSite` se prueban en condiciones reales. Participan dos personas, una de ellas sin empresa al principio. No se publica ningún puerto.
 

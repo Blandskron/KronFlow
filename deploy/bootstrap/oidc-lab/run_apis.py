@@ -1,5 +1,6 @@
 """Task 22 lab: real KronIAM tokens against Auth, Operational and Agent. Synthetic data only."""
 
+import base64
 import io
 import json
 import secrets
@@ -25,8 +26,8 @@ resource = "{resource}"
 [[clients]]
 name = "web"
 kind = "web"
-redirect_uris = ["http://localhost:8801/callback", "http://127.0.0.1:8801/bff/callback"]
-post_logout_redirect_uris = ["http://127.0.0.1:8801/login"]
+redirect_uris = ["http://localhost:8801/callback", "https://127.0.0.1:8802/bff/callback"]
+post_logout_redirect_uris = ["https://127.0.0.1:8802/login"]
 secret_file = "{name}-web.secret"
 
 [[clients]]
@@ -103,6 +104,12 @@ else: raise SystemExit(1)
     return email, password, clients
 
 
+def claims(token):
+    """What an ID token of this run says. The console shows the same identifiers to an operator."""
+    body = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+
+
 def sign_in(name, email, password, clients, suffixes=("",)):
     request = {
         "issuer": ISSUER, "email": email, "password": password,
@@ -127,7 +134,8 @@ def main():
         # One session per application for the whole run and another one to revoke.
         tokens = sign_in(name, email, password, clients, ("", "-revocable"))
         print("OK KronIAM issued two sessions per application through Chromium", flush=True)
-        payload = {"issuer": ISSUER, "resources": RESOURCES, "clients": clients, "tokens": tokens}
+        organization = claims(tokens["operational"]["id_token"])["organization"]
+        payload = {"issuer": ISSUER, "organization": organization, "resources": RESOURCES, "clients": clients, "tokens": tokens}
         with subprocess.Popen(
             ["docker", "run", "--rm", "--init", "-i", "--name", name + "-apis", "--network", network,
              "--read-only", "--tmpfs", "/tmp:rw,mode=1777", APIS],

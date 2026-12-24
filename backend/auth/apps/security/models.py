@@ -28,6 +28,7 @@ class SigningKey(models.Model):
         return self.kid
 
 
+# Retired: nothing issues or accepts these two. The rows stay as history until Auth is retired.
 class ServiceAccount(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "Activa"

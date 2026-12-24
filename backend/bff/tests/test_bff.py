@@ -28,6 +28,7 @@ from app.oidc import Unavailable
 
 ORIGIN = "https://crm.example.test"
 ISSUER = "https://id.example.test"
+ORGANIZATION = "00000000-0000-4000-8000-0000000000aa"
 SUBJECT = "00000000-0000-4000-8000-000000000009"
 KEYS = {kid: rsa.generate_private_key(public_exponent=65537, key_size=2048) for kid in ("one", "two")}
 
@@ -108,6 +109,9 @@ class FakeRedis:
                 if self._get(keys[0]) == values[0]:
                     self.delete(keys[0])
                 return 0
+            if script == bff_store.COUNT:
+                self.set(keys[0], str(int(self._get(keys[0]) or 0) + 1), ex=values[0])
+                return int(self.data[keys[0]])
             assert script == bff_store.SAVE
             if values[0] and self._get(keys[1]) != values[0] or self._get(keys[0]) is None:
                 return 0
@@ -163,7 +167,7 @@ class World:
             body = json.loads(data)
             if self.context is None or body["issued_at"] <= self.cut_at:
                 return 403, None
-            return 200, self.context
+            return 200, {"success": True, "data": self.context}
         if not self.provider_up:
             raise Unavailable
         if url.endswith("openid-configuration"):
@@ -193,6 +197,7 @@ class World:
         tokens, now = self.issue(client), int(time.time())
         claims = {
             "iss": ISSUER, "aud": client, "sub": SUBJECT, "iat": now, "exp": now + 300, "nonce": query["nonce"],
+            "organization": ORGANIZATION, "acr": "2", "amr": ["pwd", "otp", "mfa"], "auth_time": now - 5,
             "email": "person@example.test", "name": "Persona Ejemplo", **self.claims,
         }
         return 200, {**tokens, "id_token": jwt.encode(claims, KEYS[self.kid], "RS256", {"kid": self.kid})}
@@ -211,7 +216,7 @@ class World:
 
 def configuration(**changes):
     values = dict(
-        public_origin=ORIGIN, issuer=ISSUER, redis_url="redis://localhost/0", session_keys=Fernet.generate_key().decode(),
+        public_origin=ORIGIN, issuer=ISSUER, organization=ORGANIZATION, login_rate_per_minute=1000, redis_url="redis://localhost/0", session_keys=Fernet.generate_key().decode(),
         context_url="http://localhost:18091", context_token="context-example",
         operational_url="http://localhost:8001", operational_resource="https://operational.example.test",
         operational_client_id="client-operational", operational_client_secret="operational-example",
@@ -309,6 +314,7 @@ class SignInTests(BffCase):
         for claims in (
             {"iss": "https://other.example"}, {"aud": "client-other"}, {"aud": ["client-operational", "x"]},
             {"azp": "x"}, {"nonce": "x"}, {"exp": 1}, {"sub": ""}, {"at_hash": "x"},
+            {"organization": "00000000-0000-4000-8000-0000000000bb"}, {"organization": None}, {"organization": [ORGANIZATION]},
         ):
             with self.subTest(claims):
                 self.world.claims = claims
@@ -353,6 +359,49 @@ class SignInTests(BffCase):
         self.world.provider_up, self.bff.provider._metadata = False, None
         self.assertEqual(client.get("/bff/login").headers["location"], "/login?identity=unavailable")
 
+    def test_sign_ins_are_limited_by_address(self):
+        settings = configuration(login_rate_per_minute=3, trusted_proxy_count=1)
+        redis = FakeRedis()
+        # Two processes share the count.
+        apps = [bff.create_app(settings, redis, send=self.world.send, opener=self.world) for _ in range(2)]
+        clients = [TestClient(app, base_url=ORIGIN, follow_redirects=False) for app in apps]
+
+        def start(turn, forwarded="203.0.113.7"):
+            answer = clients[turn % 2].get("/bff/login", headers={"X-Forwarded-For": forwarded})
+            return answer.headers["location"].split("?")[0], answer.headers["location"].endswith("identity=limited")
+
+        now = time.time() // 60 * 60 + 5
+        with patch.object(bff_store.time, "time", lambda: now):
+            self.assertEqual([start(turn)[1] for turn in range(5)], [False, False, False, True, True])
+            # Whatever the client writes before the address of the proxy does not give it a new count.
+            self.assertTrue(start(0, "198.51.100.1, 203.0.113.7")[1])
+            self.assertFalse(start(0, "203.0.113.8")[1])
+        logins = [key for key in redis.data if ":login:" in key and ":count:" not in key]
+        self.assertEqual(len(logins), 4)
+        self.assertNotIn("203.0.113", repr(redis.data))
+        with patch.object(bff_store.time, "time", lambda: now + 60):
+            self.assertFalse(start(0)[1])
+
+    def test_how_and_when_they_entered_is_kept(self):
+        client, data = self.ready()
+        meta = self.bff.store.load(client.cookies["__Host-kronflow_session"])["meta"]
+        self.assertEqual((meta["acr"], meta["amr"]), ("2", ["pwd", "otp", "mfa"]))
+        self.assertAlmostEqual(meta["auth_time"], time.time() - 5, delta=5)
+        self.assertNotIn("auth_time", data)
+
+    def test_the_shape_of_the_token_does_not_matter(self):
+        issue = self.world.issue
+
+        def dotted(client):
+            tokens = issue(client)
+            access = tokens["access_token"].replace("-", ".") + ".signature"
+            self.world.live[access] = self.world.live.pop(tokens["access_token"])
+            return {**tokens, "access_token": access}
+
+        self.world.issue = dotted
+        client, _ = self.ready()
+        self.assertEqual(client.get("/bff/api/operational/leads").status_code, 200)
+
     def test_issuer_parameter_is_enforced_when_announced(self):
         self.world.metadata["authorization_response_iss_parameter_supported"] = True
         client = self.browser()
@@ -367,7 +416,7 @@ class SignInTests(BffCase):
 class SessionTests(BffCase):
     def test_each_api_only_receives_its_own_token_and_safe_headers(self):
         client, _ = self.ready()
-        client.headers.update({"Authorization": "Bearer stolen", "X-Internal-Token": "x", "X-Ingest-Key": "x", "X-Forwarded-For": "1.1.1.1"})
+        client.headers.update({"X-KronFlow-Identity": "auth", "Authorization": "Bearer stolen", "X-Internal-Token": "x", "X-Ingest-Key": "x", "X-Forwarded-For": "1.1.1.1"})
         for api, port in (("operational", 8001), ("agent", 8002)):
             answer = client.get(f"/bff/api/{api}/leads/a%20b?limit=5&q=%2F")
             self.assertEqual(answer.status_code, 200)
@@ -376,7 +425,7 @@ class SessionTests(BffCase):
             _, url, headers, _ = self.world.api_calls[-1]
             self.assertEqual(url, f"http://localhost:{port}/api/v1/leads/a%20b?limit=5&q=%2F")
             self.assertEqual(self.world.live[headers["authorization"].removeprefix("Bearer ")], "client-" + api)
-            self.assertEqual(headers["x-tenant-id"], "3")
+            self.assertEqual((headers["x-tenant-id"], headers["x-kronflow-identity"]), ("3", "kroniam"))
             self.assertFalse(headers.keys() & {"cookie", "x-internal-token", "x-ingest-key", "x-forwarded-for", "x-kronflow-csrf", "origin"})
 
     def test_csrf_and_origin(self):
@@ -513,6 +562,38 @@ class SessionTests(BffCase):
         for value in ("", "0", "x", "3,4"):
             self.assertEqual(client.get("/bff/api/operational/leads", headers={"X-Tenant-ID": value}).status_code, 403)
 
+    def test_without_a_company_there_is_a_session_and_no_data(self):
+        tenants = self.world.context["tenants"]
+        for actor in (None, 7):
+            with self.subTest(actor):
+                self.world.context = {"actor_id": actor, "tenants": []}
+                client, data = self.ready()
+                self.assertEqual((data["tenant"], data["tenants"], data["permissions"]), (None, [], []))
+                self.assertTrue(data["onboarding_required"])
+                self.world.api_calls.clear()
+                for api in bff.APIS:
+                    for method in ("GET", "POST"):
+                        answer = client.request(method, f"/bff/api/{api}/leads")
+                        self.assertEqual((answer.status_code, answer.json()["code"]), (403, "COMPANY_REQUIRED"))
+                self.assertEqual(client.post("/bff/tenant", json={"tenant_id": 3}).json()["code"], "TENANT_DENIED")
+                self.assertEqual(self.world.api_calls, [])
+                # The same session works as soon as they have one, and ends if they are blocked.
+                self.world.context = {"actor_id": 7, "tenants": tenants}
+                self.assertEqual(client.get("/bff/session").json()["data"]["tenant"]["id"], 3)
+                self.assertEqual(client.get("/bff/api/operational/leads").status_code, 200)
+                self.world.context = None
+                self.assertEqual(client.get("/bff/api/operational/leads").json()["code"], "SESSION_ENDED")
+                self.assertEqual(client.get("/bff/session").status_code, 204)
+        self.world.context = {"actor_id": None, "tenants": []}
+        client, _ = self.ready()
+        self.assertEqual(client.post("/bff/logout", json={}).json()["data"]["revoked"], True)
+
+    def test_a_malformed_context_is_an_outage(self):
+        client, _ = self.ready()
+        for context in ([], {}, {"actor_id": 7}, {"actor_id": 7, "tenants": None}):
+            self.world.context = context
+            self.assertEqual(client.get("/bff/session").status_code, 503)
+
     def test_sign_out_here_and_everywhere(self):
         (first, _), (second, _), (third, _) = self.ready(), self.ready(), self.ready()
         answer = first.post("/bff/logout", json={})
@@ -563,6 +644,7 @@ class ConfigurationTests(unittest.TestCase):
             {"issuer": "http://kroniam:8000", "private_hosts": "kroniam"},
             {"public_origin": "http://crm", "private_hosts": "crm"},
             {"agent_client_id": "client-operational"}, {"agent_client_secret": "operational-example"}, {"context_token": ""},
+            {"organization": ""}, {"login_rate_per_minute": 0},
         ):
             with self.subTest(changes), self.assertRaises(ValidationError) as raised:
                 configuration(**changes)

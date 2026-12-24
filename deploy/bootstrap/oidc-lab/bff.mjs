@@ -1,15 +1,27 @@
-// The person's side of task 23. The CRM (127.0.0.1) and the provider (localhost) are different sites.
+// The person's side of task 23. The CRM (127.0.0.1, with TLS) and the provider (localhost) are different sites.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 
 const input = createInterface({ input: process.stdin });
 const lines = input[Symbol.asyncIterator]();
 const read = async () => JSON.parse((await lines.next()).value);
 const operator = async action => { console.log('@' + action); return read(); };
-const { issuer, email, password } = await read();
-const CRM = 'http://127.0.0.1:8801';
+const { issuer, email, password, second, certificate } = await read();
+const CRM = 'https://127.0.0.1:8802';
+const COOKIE = '__Host-kronflow_session';
 const LEADS = '/bff/api/operational/leads';
+// Chromium trusts the certificate of this run as it would any other: the check stays on.
+writeFileSync('/tmp/crm.crt', certificate);
+for (const dir of ['.pki/nssdb', '.local/share/pki/nssdb']) {
+  const db = `${homedir()}/${dir}`;
+  mkdirSync(db, { recursive: true });
+  execFileSync('certutil', ['-N', '-d', 'sql:' + db, '--empty-password']);
+  execFileSync('certutil', ['-A', '-d', 'sql:' + db, '-n', 'lab', '-t', 'C,,', '-i', '/tmp/crm.crt']);
+}
 const browser = await chromium.launch({ args: ['--no-proxy-server'] });
 let step = 'start';
 setTimeout(() => { console.log('FAILED', step, 'took too long'); process.exit(1); }, 240000).unref();
@@ -33,7 +45,7 @@ try {
   const at = (p, wanted) => p.waitForURL(u => u.origin === CRM && u.pathname === wanted);
 
   // Follows whatever the provider shows until the browser is back on the CRM.
-  async function enter(p, expected, credentials) {
+  async function enter(p, expected, credentials, who = email) {
     // The provider remembers consent, so it may come straight back.
     const start = p.url();
     await p.getByRole('button', { name: 'Continuar con KronIAM' }).click();
@@ -46,7 +58,7 @@ try {
       const before = p.url();
       if (await field.count()) {
         asked = true;
-        await p.fill('[name=email]', email);
+        await p.fill('[name=email]', who);
         await p.fill('[name=password]', password);
         await p.press('[name=password]', 'Enter');
       } else {
@@ -61,13 +73,24 @@ try {
   const status = (p, url, init) => p.evaluate(async ([u, i]) => (await fetch(u, i)).status, [url, init]);
   const session = p => status(p, '/bff/session');
 
-  step = 'outside the cohort';
+  // Everything the CRM would load, with the token of the session: refused without reaching an API.
+  const denied = p => p.evaluate(async () => {
+    const { data } = await (await fetch('/bff/session')).json();
+    const headers = { 'X-KronFlow-CSRF': data.csrf_token, 'X-Tenant-ID': '1' };
+    const answers = await Promise.all(['operational/leads', 'agent/context/status'].map(u => fetch('/bff/api/' + u, { headers })));
+    return [data.tenant, data.tenants.length, ...await Promise.all(answers.map(async a => `${a.status} ${(await a.json()).code}`))];
+  });
+  const NOTHING = [null, 0, '403 COMPANY_REQUIRED', '403 COMPANY_REQUIRED'];
+
+  step = 'without a company';
   await page.goto(CRM + '/login');
-  await enter(page, '/login', true);
-  await page.getByText('aún no tiene acceso a KronFlow').waitFor();
-  assert.equal(await session(page), 204);
-  assert.equal(await operator('COUNT'), 0);
-  console.log('OK a KronIAM account outside the cohort gets no session');
+  await enter(page, '/onboarding/company', true);
+  await page.getByText('Tu cuenta aún no tiene una empresa').waitFor();
+  await page.goto(CRM + '/app/leads');
+  await at(page, '/onboarding/company');
+  assert.deepEqual(await denied(page), NOTHING);
+  assert.equal(await operator('COUNT'), 1);
+  console.log('OK a KronIAM account without a company only sees that and how to sign out');
 
   step = 'sign-in with a malicious return';
   await operator('LINK');
@@ -75,8 +98,8 @@ try {
   await enter(page, '/app/home');
   await ready(page);
   const spent = callbacks.slice(-2);
-  const [cookie] = (await context.cookies(CRM)).filter(c => c.name === 'kronflow_session');
-  assert(cookie.httpOnly && cookie.sameSite === 'Strict');
+  const [cookie] = (await context.cookies(CRM)).filter(c => c.name === COOKIE);
+  assert(cookie.httpOnly && cookie.secure && cookie.path === '/' && cookie.sameSite === 'Strict');
   assert.equal(await page.evaluate(() => document.cookie), '');
   console.log('OK sign-in with one session for both audiences, and a foreign return is ignored');
 
@@ -123,6 +146,36 @@ try {
     await other.close();
   }
   console.log('OK a replayed callback opens nothing, here or in another browser');
+
+  step = 'second person';
+  const admin = await context.newPage();
+  await admin.goto(issuer + '/console/people/new/');
+  await admin.fill('[name=email]', second);
+  await admin.getByRole('button', { name: 'Añadir', exact: true }).click();
+  const link = await admin.locator('#link').innerText();
+  await admin.close();
+  const elsewhere = await browser.newContext();
+  elsewhere.setDefaultTimeout(12000);
+  const guest = await elsewhere.newPage();
+  await guest.goto(link);
+  for (const field of await guest.locator('[type=password]').all()) await field.fill(password);
+  await guest.locator('[type=password]').last().press('Enter');
+  await guest.waitForURL(u => u.href !== link);
+  await guest.goto(CRM + '/login');
+  await enter(guest, '/onboarding/company', undefined, second);
+  // Both at the same time, in both processes of the backend: nobody receives the session of the other.
+  const shown = p => p.evaluate(async () => {
+    const all = await Promise.all(Array.from({ length: 12 }, async () => (await (await fetch('/bff/session')).json()).data));
+    return [...new Set(all.map(d => `${d.user.email} ${d.tenants.length}`))];
+  });
+  assert.deepEqual(await Promise.all([shown(page), shown(guest)]), [[email + ' 2'], [second + ' 0']]);
+  assert.deepEqual(await denied(guest), NOTHING);
+  assert.equal(await operator('COUNT'), 2);
+  await guest.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await guest.waitForURL(u => u.origin === issuer);
+  assert.equal(await operator('COUNT'), 1);
+  await elsewhere.close();
+  console.log('OK two people at the same time, each with their own session');
 
   step = 'several tabs renewing';
   const tabs = [page, await context.newPage(), await context.newPage(), await context.newPage()];
@@ -200,20 +253,31 @@ try {
   console.log('OK no token in web storage, cookies, pages or answers');
 
   step = 'global sign-out';
-  const second = tabs[1];
-  await second.goto(CRM + '/app/leads');
-  await ready(second);
+  const other = tabs[1];
+  await other.goto(CRM + '/app/leads');
+  await ready(other);
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await page.waitForURL(u => u.origin === issuer);
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
   await at(page, '/login');
-  await at(second, '/login');
+  await at(other, '/login');
   assert.equal(await operator('COUNT'), 0);
   await context.addCookies([cookie]);
   assert.equal(await session(page), 401);
   await enter(page, '/app/home', true);
   await ready(page);
   console.log('OK sign-out closes every tab, the provider session and the old cookie');
+
+  step = 'sign-in limit';
+  const ways = new Set();
+  for (let i = 0; i < 70 && !ways.has('/login?identity=limited'); i++) {
+    const answer = await context.request.get(CRM + '/bff/login', { maxRedirects: 0, ignoreHTTPSErrors: true });
+    ways.add(answer.headers().location.replace(/^http:.*/, 'provider'));
+  }
+  assert.deepEqual([...ways], ['provider', '/login?identity=limited']);
+  await page.goto(CRM + '/login?identity=limited');
+  await at(page, '/app/home');
+  console.log('OK too many sign-ins from one address wait, and open sessions do not');
 
   step = 'provider outage';
   await page.goto(CRM + '/app/leads');

@@ -18,6 +18,12 @@ redis.call('HSET', KEYS[1], ARGV[2], ARGV[3])
 return 1
 """
 RELEASE = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
+# Atomic, so that several processes share one count.
+COUNT = """
+local used = tonumber(redis.call('GET', KEYS[1]) or '0') + 1
+redis.call('SET', KEYS[1], used, 'EX', ARGV[1])
+return used
+"""
 
 
 def fingerprint(value: str) -> str:
@@ -39,6 +45,11 @@ class Store:
         except (InvalidToken, ValueError, AttributeError):
             return None
         return content if found == slot else None
+
+    def count(self, name, value):
+        """How many times it was seen in this minute."""
+        key = f"{PREFIX}count:{name}:{fingerprint(value)}:{int(time.time() // 60)}"
+        return int(self.redis.eval(COUNT, 1, key, 120))
 
     def put_login(self, state, value, seconds):
         key = PREFIX + "login:" + fingerprint(state)

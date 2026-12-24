@@ -17,8 +17,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.accounts.models import UserProfile
 from apps.contact.models import ContactMessage
 from apps.security.management.commands import auth_usage_report as report
-from apps.security.models import APIKey, MfaDevice
-from apps.security.services import create_service_account, issue_client_credentials_token
+from apps.security.models import APIKey, MfaDevice, ServiceAccount
 from apps.tenants.models import Tenant, TenantInvitation, TenantMembership
 
 
@@ -33,6 +32,11 @@ def person(name, email=None, password="synthetic-pass-123", google=None, verifie
     if mfa:
         MfaDevice.objects.create(user=user, secret="synthetic", confirmed_at=timezone.now())
     return user
+
+
+def service_account(name, **fields):
+    """As the previous version left it."""
+    return ServiceAccount.objects.create(name=name, client_id=f"svc_{name}", secret_hash="h", **fields)
 
 
 def legacy_token(user):
@@ -96,10 +100,9 @@ class UsageReportTests(TestCase):
         )
 
     def test_credentials_show_real_use(self):
-        used = create_service_account("custom integration")
-        issue_client_credentials_token(used.client_id, used.plain_client_secret)
-        create_service_account("auth")
-        create_service_account("rag-service", expires_at=timezone.now() - timedelta(days=1))
+        service_account("custom integration", last_used_at=timezone.now())
+        service_account("auth")
+        service_account("rag-service", expires_at=timezone.now() - timedelta(days=1))
         APIKey.objects.create(tenant=self.alpha, name="k", prefix="p", key_hash="h")
         data = report.build_report()["credentials"]
         today = timezone.now().date().isoformat()
@@ -122,7 +125,7 @@ class UsageReportTests(TestCase):
         self.assertEqual(report.build_report()["live_refresh_tokens"], {"current": 1, "flowkron": 1, "unreadable": 1})
 
     def test_output_is_repeatable_reveals_nobody_and_only_reads(self):
-        account = create_service_account("private partner")
+        account = service_account("private partner")
         token = str(RefreshToken.for_user(self.ana))
         outputs = []
         with CaptureQueriesContext(connection) as queries:
@@ -133,7 +136,7 @@ class UsageReportTests(TestCase):
         self.assertEqual(outputs[0], outputs[1])
         json.loads(outputs[0])
         for private in ("example.test", "not-an-address", "ana", "google-subject", "Alpha", "Visitor",
-                        "private partner", account.client_id, token):
+                        account.name, account.client_id, token):
             self.assertNotIn(private, outputs[0])
         verbs = {q["sql"].split()[0].upper() for q in queries.captured_queries}
         # DECLARE is how Django reads a large result on PostgreSQL.

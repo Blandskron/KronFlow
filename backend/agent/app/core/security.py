@@ -8,7 +8,7 @@ import jwt
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.core.config import Settings, get_settings
-from app.core.external_identity import external_principal, is_opaque, require_auth_authority
+from app.core.external_identity import external_principal, require_auth_authority, uses_external_identity
 
 try:
     import redis
@@ -123,19 +123,19 @@ def get_current_principal(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     settings: Settings = Depends(get_settings),
 ) -> CurrentPrincipal:
-    if settings.external_identity_enabled and authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        if is_opaque(token):
-            context, claims = external_principal(settings, request, token)
-            principal = CurrentPrincipal(
-                user_id=str(context["actor_id"]),
-                tenant_id=str(context["tenant_id"]),
-                roles=context["roles"],
-                permissions=context["permissions"],
-                raw_claims=claims,
-            )
-            request.state.user = principal
-            return principal
+    if uses_external_identity(settings, request):
+        if not authorization or not authorization.lower().startswith("bearer "):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
+        context, claims = external_principal(settings, request, authorization.split(" ", 1)[1].strip())
+        principal = CurrentPrincipal(
+            user_id=str(context["actor_id"]),
+            tenant_id=str(context["tenant_id"]),
+            roles=context["roles"],
+            permissions=context["permissions"],
+            raw_claims=claims,
+        )
+        request.state.user = principal
+        return principal
 
     public_key = load_public_key(settings)
     if authorization and authorization.lower().startswith("bearer ") and public_key:

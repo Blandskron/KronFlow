@@ -21,7 +21,6 @@ from apps.security.services import (
     _fernet,
     create_password_reset_token,
     generate_recovery_codes,
-    issue_client_credentials_token,
     password_reset_code_hash,
 )
 from apps.sessions.models import UserSession
@@ -300,22 +299,18 @@ class RenameCompatibilityTests(IsolatedThrottleTestCase):
         self.assertEqual(APIClient().post("/api/v1/auth/refresh/", {"refresh": legacy}, format="json").status_code, 401)
 
     def test_signing_key_encrypted_with_legacy_salt_still_signs_and_is_reencrypted(self):
-        from apps.security.services import create_signing_key, decrypt_private_key
-        from apps.security.models import ServiceAccount
-        from apps.security.services import create_service_account
+        from apps.security.services import create_signing_key, decrypt_private_key, signing_private_key
 
         key = create_signing_key(kid="legacy-kid")
         plaintext = decrypt_private_key(key.encrypted_private_key)
         legacy_ciphertext = _fernet(LEGACY_SIGNING_KEY_ENCRYPTION_SALT).encrypt(plaintext.encode()).decode()
         SigningKey.objects.filter(pk=key.pk).update(encrypted_private_key=legacy_ciphertext)
         SigningKey.objects.exclude(pk=key.pk).delete()
-        account = create_service_account("legacy-signer", scopes=["users.read"])
-        token = issue_client_credentials_token(account.client_id, account.plain_client_secret, ["users.read"])
-        self.assertEqual(jwt.get_unverified_header(token)["kid"], "legacy-kid")
+        key.refresh_from_db()
+        self.assertEqual(signing_private_key(key), plaintext)
         key.refresh_from_db()
         self.assertNotEqual(key.encrypted_private_key, legacy_ciphertext)
         self.assertEqual(decrypt_private_key(key.encrypted_private_key), plaintext)
-        self.assertTrue(ServiceAccount.objects.filter(pk=account.pk).exists())
 
 
 class ObservabilityAndInputTests(IsolatedThrottleTestCase):
@@ -351,11 +346,10 @@ class ObservabilityAndInputTests(IsolatedThrottleTestCase):
         response = client.post("/api/v1/auth/profile/avatar/", {"image": upload}, format="multipart")
         self.assertEqual(response.status_code, 400)
 
-    def test_revoked_session_token_is_reported_inactive_by_introspection(self):
-        from apps.security.services import introspect_token
-
-        user = make_verified_user("introspect-user@example.com")
+    def test_token_of_a_revoked_session_is_refused(self):
+        user = make_verified_user("revoked-user@example.com")
         response = login(APIClient(), user.email)
-        access = response.data["data"]["access"]
+        client = APIClient(HTTP_AUTHORIZATION=f"Bearer {response.data['data']['access']}")
+        self.assertEqual(client.get("/api/v1/auth/me/").status_code, 200)
         UserSession.objects.filter(user=user).update(status=UserSession.Status.REVOKED, revoked_at=timezone.now() - timedelta(seconds=1))
-        self.assertEqual(introspect_token(access), {"active": False, "reason": "session_inactive"})
+        self.assertEqual(client.get("/api/v1/auth/me/").status_code, 401)

@@ -3,6 +3,9 @@
 Trust comes only from configuration: the issuer, introspection URL and audience are
 never read from the token. There is no cache, so a revocation applies to the next
 request, and no failure ever falls back to the other issuer.
+
+401 means that the token is not valid, 403 that the person may not use the tenant, and
+503 that nobody could tell: the session is still good and the request can be repeated.
 """
 
 import base64
@@ -19,7 +22,11 @@ from fastapi import HTTPException, Request
 
 MAX_RESPONSE_BYTES = 262_144
 _TRANSPORT_ERRORS = (OSError, ValueError, http.client.HTTPException)
-_OPAQUE_TOKEN = re.compile(r"[A-Za-z0-9_~+/-]{16,512}=*")
+# The session backend names the issuer here. The gateway removes it from every request from outside.
+CHANNEL_HEADER = "x-kronflow-identity"
+CHANNEL = "kroniam"
+# Any bearer token (RFC 6750). Its shape is not part of the contract of KronIAM.
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{16,4096}=*")
 _PRIVATE_HOST = re.compile(r"[a-z][a-z0-9-]*")
 
 
@@ -54,8 +61,11 @@ def validate_settings(settings) -> None:
         settings.external_identity_client_secret.get_secret_value(),
         settings.external_identity_context_token.get_secret_value(),
     ]
-    if not settings.external_identity_resource or not settings.external_identity_client_id or not all(secrets):
-        raise ValueError("external identity requires a resource, a client and two secrets")
+    required = (
+        settings.external_identity_resource, settings.external_identity_organization, settings.external_identity_client_id
+    )
+    if not all(required) or not all(secrets):
+        raise ValueError("external identity requires a resource, an organization, a client and two secrets")
     if len({*secrets, settings.internal_token}) != 3:
         raise ValueError("external identity secrets must be independent")
     if settings.external_identity_issuer in {settings.jwt_issuer, *settings.jwt_legacy_issuers}:
@@ -64,18 +74,26 @@ def validate_settings(settings) -> None:
         raise ValueError("external identity requires jwt_revocation_required")
 
 
-def is_opaque(token: str) -> bool:
-    """Auth issues three-part JWTs and KronIAM issues opaque access tokens."""
-    return "." not in token
+def uses_external_identity(settings, request: Request) -> bool:
+    """The channel decides the issuer, never the token, and there is no second attempt with the other one."""
+    channel = request.headers.getlist(CHANNEL_HEADER)
+    if not channel:
+        return False
+    if channel != [CHANNEL] or not settings.external_identity_enabled:
+        raise HTTPException(401, "Identity channel not accepted")
+    return True
 
 
 def _post(url: str, data: bytes, headers: dict[str, str]) -> tuple[int, Any]:
     request = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
         with _opener.open(request, timeout=3) as response:
-            raw = response.read(MAX_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_RESPONSE_BYTES:
-                raise ValueError("response too large")
+            raw, deadline = b"", time.monotonic() + 3
+            # The timeout above is for each read: this one is for all of them.
+            while chunk := response.read1(65_536):
+                raw += chunk
+                if len(raw) > MAX_RESPONSE_BYTES or time.monotonic() > deadline:
+                    raise ValueError("response too large or too slow")
             return response.status, json.loads(raw)
     except urllib.error.HTTPError as exc:
         exc.close()
@@ -84,7 +102,7 @@ def _post(url: str, data: bytes, headers: dict[str, str]) -> tuple[int, Any]:
 
 def _introspect(settings, token: str) -> dict[str, Any]:
     denied = HTTPException(401, "Invalid bearer token")
-    if not _OPAQUE_TOKEN.fullmatch(token):
+    if not _BEARER_TOKEN.fullmatch(token):
         raise denied
     pair = ":".join(
         quote_plus(value)
@@ -102,13 +120,15 @@ def _introspect(settings, token: str) -> dict[str, Any]:
         )
     except _TRANSPORT_ERRORS:
         status, claims = 503, None
-    if status != 200 or not isinstance(claims, dict):
-        raise HTTPException(401, "Bearer token cannot be verified")
+    # Also when it refuses the credentials of this service: that says nothing about the token.
+    if status != 200 or not isinstance(claims, dict) or not isinstance(claims.get("active"), bool):
+        raise HTTPException(503, "Identity provider unavailable")
     audience = claims.get("aud")
     audience = [audience] if isinstance(audience, str) else audience
     subject, expires, now = claims.get("sub"), claims.get("exp"), time.time()
     if (
-        claims.get("active") is not True
+        not claims["active"]
+        or claims.get("organization") != settings.external_identity_organization
         or claims.get("iss") != settings.external_identity_issuer
         or not isinstance(audience, list)
         or settings.external_identity_resource not in audience
@@ -155,8 +175,10 @@ def external_principal(settings, request: Request, token: str) -> tuple[dict[str
             "issued_at": float(claims["exp"] - settings.external_identity_max_token_seconds),
         },
     )
-    if status != 200 or not isinstance(context, dict) or context.get("tenant_id") != tenant_id:
+    if status == 403:
         raise HTTPException(403, "Identity is not authorized for this tenant")
+    if status != 200 or not isinstance(context, dict) or context.get("tenant_id") != tenant_id:
+        raise HTTPException(503, "Identity context unavailable")
     return context, {"iss": claims["iss"], "sub": claims["sub"], "exp": claims["exp"]}
 
 
@@ -168,5 +190,7 @@ def require_auth_authority(settings, claims: dict[str, Any]) -> None:
     status = 403
     if re.fullmatch(r"[1-9][0-9]{0,17}", actor):
         status, _ = _ask_context(settings, "auth", {"actor_id": int(actor), "issued_at": float(claims["iat"])})
-    if status != 200:
+    if status == 403:
         raise HTTPException(401, "Token authority cannot be confirmed")
+    if status != 200:
+        raise HTTPException(503, "Identity context unavailable")

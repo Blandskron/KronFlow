@@ -9,11 +9,11 @@ Use this skill whenever editing `backend/operational`, `backend/auth`, `backend/
 
 ## 1. Service Ownership Rules
 
-- **`backend/auth` (Django 5 / DRF):** Owns users, memberships, plans, RBAC, MFA TOTP, RS256 JWT issuance, signing keys, and service accounts. Never stores tenant CRM tables.
+- **`backend/auth` (Django 5 / DRF):** Owns users, memberships, plans, RBAC, MFA TOTP, RS256 JWT issuance, and signing keys. Machine credentials are retired. Never stores tenant CRM tables.
 - **`backend/operational` (FastAPI / PG 18):** Owns `public` runtime metadata (`tenant_runtime`, `migration_registry`, `system_events`, `webchat_widgets`, `channel_webhook_routes`, `capture_access`) and all per-tenant schemas (`tenant_schema_v21`). Also runs the durable outbox worker (`app/worker.py` + `app/services/outbox_dispatcher.py`).
 - **`backend/agent` (FastAPI):** Channel-agnostic AI runtime, document extraction, RAG, and simulator. In production (`PERSISTENCE_MODE=operational`), it delegates storage/retrieval to Operational over `/internal/*` and never creates tenant schemas.
 - **`backend/mail` (FastAPI / Redis):** Transactional email gateway over Resend HTTPS. Uses Redis for distributed idempotency; never accepts SMTP credentials. Hands permanent bounces and complaints to Operational by message id, never by address.
-- **`backend/bff` (FastAPI / Redis):** Browser session for KronIAM, off by default. No database and no business rules. Until the previous module in Operational is retired, `tests/test_identity_bff.py` keeps both copies identical.
+- **`backend/bff` (FastAPI / Redis):** Browser session for KronIAM, off by default. No database and no business rules. Asks Operational who the person is over `/internal/identity/v1/session`.
 - **`backend/baileys` (Node 24 / TS):** Optional WhatsApp QR lab connector with durable turn handoff to Operational.
 
 ## 2. Non-Negotiable Invariants

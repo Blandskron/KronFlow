@@ -9,7 +9,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.security.services import create_password_reset_token, introspect_token
+from apps.security.services import create_password_reset_token
 from apps.shared.authority import AuthorityModelBackend, auth_allowed
 
 PASSWORD = "Synthetic-Example-22"
@@ -68,7 +68,6 @@ class AuthorityTests(TestCase):
                     self.assertEqual(self.me(tokens["access"]), 401)
                     self.assertEqual(self.login().status_code, 403)
                     self.assertEqual(self.refresh(tokens["refresh"]).status_code, 401)
-                    self.assertEqual(introspect_token(tokens["access"]), {"active": False, "reason": "authority"})
                     self.assertIsNone(AuthorityModelBackend().get_user(self.user.pk))
                     reset = APIClient().post(
                         "/api/v1/auth/password/reset/",

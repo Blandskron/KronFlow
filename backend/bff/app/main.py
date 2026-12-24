@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 from urllib.parse import unquote, urlsplit
 
 from fastapi import FastAPI, Request
@@ -33,6 +34,8 @@ APIS = ("operational", "agent")
 MAX_BODY_BYTES = 11 * 1024 * 1024
 LOGIN_SECONDS = 600
 RENEW_BEFORE_SECONDS = 30
+# Tells the APIs which issuer to ask. The gateway removes it from every request from outside.
+CHANNEL = {"X-KronFlow-Identity": "kroniam"}
 REQUEST_HEADERS = ("accept", "accept-language", "content-type", "idempotency-key", "if-match", "if-none-match", "x-correlation-id")
 RESPONSE_HEADERS = ("content-type", "content-disposition", "content-language", "etag", "retry-after", "x-correlation-id")
 # Only paths of the CRM. No query, encoding, backslash or second slash that could change the origin.
@@ -46,6 +49,8 @@ class Settings(BaseSettings):
     )
     public_origin: str
     issuer: str
+    # The only organization of KronIAM whose people may enter. It never says which tenant.
+    organization: str = Field(min_length=1)
     # Where this service calls KronIAM, when it is not by its public address.
     internal_issuer_url: str = ""
     # Names, separated by commas, that may be called over HTTP inside a private network.
@@ -65,6 +70,10 @@ class Settings(BaseSettings):
     agent_client_secret: SecretStr
     idle_seconds: int = Field(default=3600, ge=60, le=86400)
     session_seconds: int = Field(default=28800, ge=300, le=86400)
+    # Sign-ins that one address may start each minute. An office shares one address.
+    login_rate_per_minute: int = Field(default=30, ge=1)
+    # Proxies in front of this service that set X-Forwarded-For. 0 ignores the header.
+    trusted_proxy_count: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def check(self):
@@ -100,6 +109,18 @@ def unavailable():
     return Failure(503, "IDENTITY_UNAVAILABLE", "No pudimos confirmar tu sesión. Intenta nuevamente.")
 
 
+def client_address(request: Request, proxies: int) -> str:
+    """Same rule as Operational and Auth: only the right-most hops, written by our own proxies, count."""
+    peer = request.client.host if request.client else "unknown"
+    hops = [hop.strip() for value in request.headers.getlist("x-forwarded-for") for hop in value.split(",") if hop.strip()]
+    if not proxies or not hops:
+        return peer
+    try:
+        return str(ip_address(hops[-min(proxies, len(hops))]))
+    except ValueError:
+        return peer
+
+
 class Bff:
     def __init__(self, settings: Settings, redis, send=send_json, opener=api_opener):
         self.settings, self.send, self.opener = settings, send, opener
@@ -109,6 +130,7 @@ class Bff:
         self.urls = {name: getattr(settings, name + "_url") for name in APIS}
         self.provider = Provider(
             settings.issuer,
+            settings.organization,
             {
                 name: Client(
                     getattr(settings, name + "_client_id"),
@@ -127,7 +149,10 @@ class Bff:
     # Authority
 
     def context(self, meta):
-        """Live actor and tenants. `since` makes every session older than a cut useless."""
+        """Live actor and tenants. `since` makes every session older than a cut useless.
+
+        Without tenants the person has no company yet: they only see who they are and sign out.
+        """
         try:
             status, data = self.send(
                 self.settings.context_url + "/internal/identity/v1/session",
@@ -141,11 +166,22 @@ class Bff:
             raise unavailable() from None
         if status == 403:
             raise ended()
-        if status != 200 or not isinstance(data, dict) or not data.get("tenants"):
+        # The envelope of Operational.
+        data = data.get("data") if status == 200 and isinstance(data, dict) else None
+        if not isinstance(data, dict) or not isinstance(data.get("tenants"), list):
             raise unavailable()
-        if data["actor_id"] != meta.get("actor", data["actor_id"]):
+        if meta.get("actor") not in (None, data["actor_id"]):
             raise ended()
         return data
+
+    def confirm(self, session):
+        """The context of an open session, which ends here if the person lost their access."""
+        try:
+            return self.context(session["meta"])
+        except Failure as failure:
+            if failure.end:
+                self.close(session)
+            raise
 
     def close(self, session, everywhere=False):
         done = True
@@ -179,15 +215,10 @@ class Bff:
 
     def describe(self, session):
         meta = session["meta"]
-        try:
-            context = self.context(meta)
-        except Failure as failure:
-            if failure.end:
-                self.close(session)
-            raise
+        context = self.confirm(session)
         tenants = context["tenants"]
-        tenant = next((t for t in tenants if t["tenant_id"] == session["tenant"]), tenants[0])
-        plan = tenant["subscription"]
+        tenant = next((t for t in tenants if t["tenant_id"] == session["tenant"]), tenants[0] if tenants else None)
+        plan = tenant and tenant["subscription"]
         return {
             "csrf_token": meta["csrf"],
             "expires_at": meta["expires"],
@@ -198,14 +229,14 @@ class Bff:
                     "mfa_enabled": False, "mfa_confirmed_at": None,
                 },
             },
-            "tenant": {
+            "tenant": tenant and {
                 "id": tenant["tenant_id"], "slug": tenant["slug"], "name": tenant["name"],
                 "logo_url": tenant["logo_url"], "country": tenant["country"], "status": "active",
                 "plan": plan["plan"], "subscription_status": plan["status"], "subscription": plan,
             },
             "tenants": [{"id": t["tenant_id"], "name": t["name"]} for t in tenants],
-            "membership": None, "roles": tenant["roles"], "permissions": tenant["permissions"],
-            "subscription": plan, "onboarding_required": False, "session": None,
+            "membership": None, "roles": tenant["roles"] if tenant else [], "permissions": tenant["permissions"] if tenant else [],
+            "subscription": plan, "onboarding_required": not tenant, "session": None,
         }
 
     def token(self, session, api, rejected=None):
@@ -252,13 +283,8 @@ class Bff:
             self.provider.revoke(api, tokens)
             self.close(current)
             raise ended()
-        try:
-            # After, because the token could have been issued right after a change of authority.
-            self.context(current["meta"])
-        except Failure as failure:
-            if failure.end:
-                self.close(current)
-            raise
+        # After, because the token could have been issued right after a change of authority.
+        self.confirm(current)
         if not self.store.save_tokens(session, api, owner, tokens):
             raise ended()
         return tokens["access"]
@@ -301,12 +327,16 @@ class Bff:
                 "sub": claims["sub"],
                 "email": str(claims.get("email") or "")[:254],
                 "name": str(claims.get("name") or "")[:150],
+                # How and when they proved who they are. For the actions that will ask for more.
+                **{name: claims.get(name) for name in ("acr", "amr", "auth_time")},
             }
             if claims["sub"] != person["sub"]:
                 return fail("failed")
             meta = {**person, "since": login["since"]}
-            # Outside the cohort nothing is created, not even while the second API is pending.
-            meta["actor"] = self.context(meta)["actor_id"]
+            # Someone suspended or blocked gets nothing, not even while the second API is pending.
+            found = self.context(meta)
+            # Without a company there is nobody to fix yet: `proxy` asks again.
+            meta["actor"] = found["actor_id"] if found["tenants"] else None
             if set(held) != set(APIS):
                 following = next(name for name in APIS if name not in held)
                 carried = {key: login[key] for key in ("since", "return_to")}
@@ -329,7 +359,7 @@ class Bff:
         url = f"{self.urls[api]}/api/v1/{path}" + (f"?{query}" if query else "")
         call = urllib.request.Request(
             url, data=body or (b"" if method in ("POST", "PUT", "PATCH") else None), method=method,
-            headers={**headers, "Authorization": "Bearer " + access},
+            headers={**headers, **CHANNEL, "Authorization": "Bearer " + access},
         )
         try:
             return self.opener.open(call, timeout=120)
@@ -340,6 +370,8 @@ class Bff:
 
     def proxy(self, request: Request, api, path, body):
         session = self.session(request)
+        if session["meta"]["actor"] is None and not self.confirm(session)["tenants"]:
+            raise Failure(403, "COMPANY_REQUIRED", "Primero necesitas una empresa.")
         headers = {name: request.headers[name] for name in REQUEST_HEADERS if name in request.headers}
         # Each tab says which tenant it shows. The API authorizes it against the live membership.
         tenant = request.headers.getlist("x-tenant-id")
@@ -457,6 +489,8 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
         target = return_to if len(return_to) <= 200 and RETURN_PATH.fullmatch(return_to) else "/app/home"
         browser = request.cookies.get(bff.login_cookie) or secrets.token_urlsafe(32)
         try:
+            if bff.store.count("login", client_address(request, settings.trusted_proxy_count)) > settings.login_rate_per_minute:
+                return RedirectResponse("/login?identity=limited", 303)
             url = bff.authorize("operational", browser, {"since": time.time(), "return_to": target})
         except (Unavailable, RedisError):
             return RedirectResponse("/login?identity=unavailable", 303)
@@ -486,7 +520,7 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
     def tenant(request: Request, body: Selection):
         current = bff.session(request)
         found = bff.describe({**current, "tenant": body.tenant_id})
-        if found["tenant"]["id"] != body.tenant_id:
+        if not found["tenant"] or found["tenant"]["id"] != body.tenant_id:
             raise Failure(403, "TENANT_DENIED", "No tienes acceso a ese espacio de trabajo.")
         if not bff.store.save_tenant(current, body.tenant_id):
             raise ended()

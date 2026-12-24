@@ -11,14 +11,12 @@ BASE_PERMISSIONS = [
     "tenants.read",
     "tenants.manage",
     "members.manage",
-    "api_keys.manage",
     "signing_keys.rotate",
-    "service_accounts.manage",
 ]
 
 BASE_ROLES = {
     "TENANT_OWNER": BASE_PERMISSIONS,
-    "TENANT_ADMIN": ["users.read", "users.create", "roles.assign", "audit.read", "tenants.read", "members.manage", "api_keys.manage"],
+    "TENANT_ADMIN": ["users.read", "users.create", "roles.assign", "audit.read", "tenants.read", "members.manage"],
     "MANAGER": ["users.read", "agents.create", "crm.manage"],
     "VENDEDOR": ["users.read", "crm.manage", "whatsapp.connect"],
     "AGENT_SUPERVISOR": ["users.read", "agents.create"],

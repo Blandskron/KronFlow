@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.security.views import ClientCredentialsView, EmailConfirmView, EmailResendView, ForgotPasswordView, InitialPasswordView, JwksView, MfaConfirmView, MfaSetupView, MfaVerifyView, ResetPasswordView, TokenIntrospectionView
+from apps.security.views import EmailConfirmView, EmailResendView, ForgotPasswordView, InitialPasswordView, JwksView, MfaConfirmView, MfaSetupView, MfaVerifyView, ResetPasswordView
 
 from .public_auth import AuthOptionsView, GoogleLoginView, SignupCompleteView, SignupView
 from .views import ChangePasswordView, LoginView, LogoutAllView, LogoutView, MeEraseView, MeExportView, MeView, ProfileAvatarView, ProfileView, TaggedTokenRefreshView, TaggedTokenVerifyView
@@ -13,8 +13,6 @@ urlpatterns = [
     path("login/", LoginView.as_view(), name="auth-login"),
     path("refresh/", TaggedTokenRefreshView.as_view(), name="auth-refresh"),
     path("verify/", TaggedTokenVerifyView.as_view(), name="auth-token-verify"),
-    path("client-credentials/", ClientCredentialsView.as_view(), name="client-credentials"),
-    path("introspect/", TokenIntrospectionView.as_view(), name="token-introspect"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),
     path("logout-all/", LogoutAllView.as_view(), name="auth-logout-all"),
     path("me/", MeView.as_view(), name="auth-me"),

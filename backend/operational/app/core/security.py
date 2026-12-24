@@ -10,7 +10,7 @@ import jwt
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.core.config import Settings, get_settings
-from app.core.external_identity import external_principal, is_opaque, require_auth_authority
+from app.core.external_identity import external_principal, require_auth_authority, uses_external_identity
 
 try:
     import redis
@@ -149,7 +149,7 @@ def credential_matches(presented: str | None, accepted: str) -> bool:
     return any(hmac.compare_digest((presented or "").encode(), token.encode()) for token in accepted.split())
 
 
-CALLER_SETTINGS = {"auth": "internal_token", "agent": "agent_caller_token", "mail": "mail_caller_token", "operator": "operator_token"}
+CALLER_SETTINGS = {"auth": "internal_token", "agent": "agent_caller_token", "mail": "mail_caller_token", "bff": "bff_caller_token", "operator": "operator_token"}
 
 
 def internal_caller(*allowed: str):
@@ -182,7 +182,7 @@ def get_current_principal(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
 
     token = authorization.split(" ", 1)[1].strip()
-    if settings.external_identity_enabled and is_opaque(token):
+    if uses_external_identity(settings, request):
         context, claims = external_principal(settings, request, token)
         principal = CurrentPrincipal(
             user_id=str(context["actor_id"]),

@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     agent_caller_token: str = ""  # Received from Agent.
     baileys_internal_token: str = ""  # Received from Baileys.
     mail_caller_token: str = ""  # Received from Mail.
+    bff_caller_token: str = ""  # Received from the BFF. Only for the context of a session.
     operator_token: str = ""  # Metrics and maintenance.
     agent_service_token: str = ""  # Sent to Agent.
     baileys_service_token: str = ""  # Sent to Baileys.
@@ -52,6 +53,8 @@ class Settings(BaseSettings):
     # Names, separated by commas, that may be called over HTTP inside a private network.
     external_identity_private_hosts: str = ""
     external_identity_resource: str = ""
+    # The only organization of KronIAM whose people may enter. It never says which tenant.
+    external_identity_organization: str = ""
     external_identity_client_id: str = ""
     external_identity_client_secret: SecretStr = SecretStr("")
     external_identity_context_url: str = ""

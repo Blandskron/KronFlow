@@ -1,16 +1,25 @@
-"""Session context for the BFF, and the shared contract with its service (`backend/bff`).
-
-The service carries its own tests. The previous module stays here as its rollback until it is retired.
-"""
+"""Session context for the BFF, and the shared contract with its service (`backend/bff`), which has its own tests."""
 
 import ast
 import re
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from app.core import external_identity
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, update
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.pool import StaticPool
+
+from app.api.internal import identity as route
+from app.api.internal.identity import store
+from app.core.config import get_settings
+from app.core.external_identity import CHANNEL, CHANNEL_HEADER
+from app.main import app
 from app.services import identity_authority as identity
+from app.services.admin_snapshot import SnapshotError, actors, memberships
 from app.services.identity_authority import external_session
 from test_external_identity import ISSUER, SUBJECT, IdentityCase
 
@@ -18,11 +27,11 @@ BACKEND = Path(__file__).resolve().parents[2]
 
 
 class SharedContractTests(unittest.TestCase):
-    """Both copies validate tokens and sessions the same way: only the names of the imports differ."""
+    """Both call the few addresses of the configuration the same way: only the names differ."""
 
     RENAMED = {
-        "_opener": "opener", "api_opener": "opener", "_TRANSPORT_ERRORS": "TRANSPORT_ERRORS",
-        "_NoRedirect": "NoRedirect", "(OSError, ValueError, http.client.HTTPException)": "TRANSPORT_ERRORS",
+        "_opener": "opener", "_TRANSPORT_ERRORS": "TRANSPORT_ERRORS", "_NoRedirect": "NoRedirect",
+        "_BEARER_TOKEN": "BEARER_TOKEN",
     }
 
     def definitions(self, path):
@@ -35,22 +44,14 @@ class SharedContractTests(unittest.TestCase):
             if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.Assign))
         }
 
-    def test_the_service_and_the_previous_module_do_not_diverge(self):
-        for old, new, own in (
-            ("operational/app/services/bff_oidc.py", "bff/app/oidc.py", set()),
-            ("operational/app/services/bff_store.py", "bff/app/store.py", set()),
-            # Only how each one reads its configuration and writes its logs.
-            ("operational/app/identity_bff.py", "bff/app/main.py", {"Settings", "create_app"}),
-        ):
-            old, new = self.definitions(old), self.definitions(new)
-            self.assertGreater(len(old), 5)
-            self.assertEqual({k: v for k, v in old.items() if k not in own}, {k: new.get(k) for k in old if k not in own})
-
     def test_the_transport_is_the_one_of_the_apis(self):
         profile, own = self.definitions("operational/app/core/external_identity.py"), self.definitions("bff/app/transport.py")
-        for name in ("NoRedirect", "opener", "is_opaque", "is_trusted_address", "_PRIVATE_HOST", "MAX_RESPONSE_BYTES"):
+        for name in ("NoRedirect", "opener", "BEARER_TOKEN", "TRANSPORT_ERRORS", "is_trusted_address", "_PRIVATE_HOST", "MAX_RESPONSE_BYTES"):
             self.assertEqual(profile[name], own[name], name)
-        self.assertTrue(external_identity.is_opaque("opaque"))
+        # The mark that the BFF writes is the one that the APIs read.
+        source = (BACKEND / "bff/app/main.py").read_text(encoding="utf-8")
+        self.assertIn('CHANNEL = {"X-KronFlow-Identity": "kroniam"}', source)
+        self.assertEqual((CHANNEL_HEADER, CHANNEL), ("x-kronflow-identity", "kroniam"))
 
 
 class DeploymentTests(unittest.TestCase):
@@ -67,8 +68,8 @@ class ContextTests(IdentityCase):
     def test_session_context_lists_only_active_tenants(self):
         actor = self.data["actors"][0]["id"]
         now = time.time()
-        with self.assertRaises(identity.Denied):
-            external_session(self.db, ISSUER, SUBJECT, now)
+        # Unknown: they may create a company or accept an invitation.
+        self.assertEqual(external_session(self.db, ISSUER, SUBJECT, now), {"actor_id": None, "tenants": []})
         identity.transition(self.db, actor, "linking", 0, ISSUER, SUBJECT, now=now - 20)
         identity.transition(self.db, actor, "external", 1, now=now - 10)
         found = external_session(self.db, ISSUER, SUBJECT, now)
@@ -78,6 +79,68 @@ class ContextTests(IdentityCase):
         self.assertEqual(one["permissions"], found["tenants"][0]["permissions"])
         with self.assertRaises(identity.Denied):
             external_session(self.db, ISSUER, SUBJECT, now - 10)
+
+    def linked(self):
+        actor, now = self.data["actors"][0]["id"], time.time()
+        identity.transition(self.db, actor, "linking", 0, ISSUER, SUBJECT, now=now - 20)
+        with self.assertRaises(identity.Denied):
+            external_session(self.db, ISSUER, SUBJECT, now)
+        identity.transition(self.db, actor, "external", 1, now=now - 10)
+        return actor, now
+
+    def test_only_who_nobody_suspended_has_a_session_without_companies(self):
+        actor, now = self.linked()
+        for state, allowed in (("suspended", False), ("removed", True)):
+            with self.subTest(state), self.db.begin() as conn:
+                conn.execute(update(memberships).where(memberships.c.user_id == actor).values(status=state))
+            if allowed:
+                self.assertEqual(external_session(self.db, ISSUER, SUBJECT, now), {"actor_id": actor, "tenants": []})
+            else:
+                with self.assertRaises(identity.Denied):
+                    external_session(self.db, ISSUER, SUBJECT, now)
+        with self.db.begin() as conn:
+            conn.execute(update(actors).where(actors.c.id == actor).values(is_active=False))
+        with self.assertRaises(identity.Denied):
+            external_session(self.db, ISSUER, SUBJECT, now)
+
+
+class RouteTests(IdentityCase):
+    """What Operational answers to the BFF, with the credential of the BFF only."""
+
+    def setUp(self):
+        super().setUp()
+        settings = SimpleNamespace(internal_token="auth-example", agent_caller_token="agent-example", mail_caller_token="mail-example",
+                                   bff_caller_token="bff-example", operator_token="operator-example", baileys_internal_token="baileys-example")
+        app.dependency_overrides[get_settings] = lambda: settings
+        self.addCleanup(app.dependency_overrides.clear)
+        store.cache_clear()
+        self.addCleanup(store.cache_clear)
+        self.client = TestClient(app, raise_server_exceptions=False)
+
+    def ask(self, token="bff-example", **changes):
+        body = {"issuer": ISSUER, "subject": SUBJECT, "issued_at": time.time(), **changes}
+        return self.client.post("/internal/identity/v1/session", json=body, headers={"X-Internal-Token": token})
+
+    def test_only_the_bff_asks(self):
+        with patch.object(route, "engine", self.db):
+            for token in ("", "auth-example", "agent-example", "operator-example"):
+                self.assertIn(self.ask(token).status_code, (401, 403, 422))
+            self.assertEqual(self.ask().json()["data"], {"actor_id": None, "tenants": []})
+            self.assertEqual(self.ask(tenant_id=1).status_code, 422)
+
+    def test_denied_and_unavailable_are_different(self):
+        with patch.object(route, "engine", self.db):
+            for error, status in ((identity.Denied(), 403), (SnapshotError("x"), 503), (OperationalError("a", {}, Exception()), 503)):
+                with patch.object(route, "external_session", side_effect=error):
+                    self.assertEqual(self.ask().status_code, status)
+
+    def test_the_tables_are_created_on_the_first_question_and_a_failure_is_not_remembered(self):
+        empty = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        self.addCleanup(empty.dispose)
+        with patch.object(route, "engine", empty):
+            with patch.object(route, "migrate", side_effect=OperationalError("a", {}, Exception())):
+                self.assertEqual(self.ask().status_code, 503)
+            self.assertEqual(self.ask().json()["data"], {"actor_id": None, "tenants": []})
 
 
 if __name__ == "__main__":

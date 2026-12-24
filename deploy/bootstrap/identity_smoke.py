@@ -20,6 +20,7 @@ assert Settings().external_identity_enabled is False
 settings = Settings(
     external_identity_enabled=True, jwt_revocation_required=True,
     external_identity_context_url="http://operational:8001", external_identity_context_token="synthetic",
+    external_identity_organization="00000000-0000-4000-8000-000000000001",
 )
 def ask(secret):
     pair = base64.b64encode(f"{settings.external_identity_client_id}:{secret}".encode()).decode()

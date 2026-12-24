@@ -1,7 +1,7 @@
 """Versions of the administrative schema, independent from tenant migrations v3-v22.
 
 Nothing runs at startup. The operator migrates, and the private process refuses
-to serve any other version.
+to serve any other version. The API creates its own copy when the BFF first asks.
 """
 
 import os

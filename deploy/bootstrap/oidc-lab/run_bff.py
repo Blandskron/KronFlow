@@ -8,9 +8,10 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from run import CLIENT, docker
-from run_apis import APIS, ISSUER, RESOURCES, ROOT, SERVE_DOWN, build, provide, sign_in
+from run_apis import APIS, ISSUER, RESOURCES, ROOT, SERVE_DOWN, build, claims, provide, sign_in
 
 APP = "kf-identity-app:lab"
+SECOND = "second@example.com"
 PIPE = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8")
 
 
@@ -21,6 +22,14 @@ def build_app():
          "--build-arg", "AGENT_CORE_API_PUBLIC_URL=http://127.0.0.1:18093/api/v1",
          "--build-arg", "API_PUBLIC_URL=http://127.0.0.1:18095/api/v1", str(ROOT / "frontend/app")],
         stdout=subprocess.DEVNULL, check=True,
+    )
+
+
+def certificate():
+    """Private key and certificate for the address of the CRM, together. Only its containers receive the key."""
+    return docker(
+        "run", "--rm", CLIENT, "openssl", "req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1", "-subj", "/CN=crm",
+        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", "/dev/stdout", "-out", "/dev/stdout",
     )
 
 
@@ -42,24 +51,29 @@ def main():
         email, password, clients = provide(cleanup, name)
         network = "container:" + name
         # The operator learns the subject from the provider, never from an email match.
-        subject = sign_in(name, email, password, clients)["operational"]["sub"]
+        person = claims(sign_in(name, email, password, clients)["operational"]["id_token"])
+        pem = certificate()
         docker("create", "--rm", "--name", name + "-app", "--network", network, "-e", "PORT=8801", APP)
         docker("cp", str(Path(__file__).with_name("bff.nginx.conf")), f"{name}-app:/etc/nginx/bff.conf")
         cleanup.callback(subprocess.run, ["docker", "rm", "-f", name + "-app"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         docker("start", name + "-app")
+        docker("exec", "-i", name + "-app", "sh", "-c", "umask 077; cat > /etc/nginx/lab.pem", data=pem.encode())
         docker("exec", name + "-app", "sh", "-c",
                "mkdir -p /etc/nginx/kronflow.d && mv /etc/nginx/bff.conf /etc/nginx/kronflow.d/ && nginx -t -q && nginx -s reload")
         api = cleanup.enter_context(subprocess.Popen(
             ["docker", "run", "--rm", "--init", "-i", "--name", name + "-apis", "--network", network, "--read-only",
              "--tmpfs", "/tmp:rw,mode=1777", APIS, "python", "-B", "deploy/bootstrap/oidc-lab/bff_smoke.py"], **PIPE,
         ))
-        config = {"issuer": ISSUER, "resources": RESOURCES, "clients": clients, "subject": subject, "email": email}
+        config = {"issuer": ISSUER, "resources": RESOURCES, "clients": clients, "subject": person["sub"],
+                  "organization": person["organization"], "emails": [email, SECOND]}
         if ask(api, json.dumps(config)) != '"READY"':
             raise RuntimeError("Lab services did not start")
         with subprocess.Popen(
             ["docker", "run", "--rm", "--init", "-i", "--network", network, CLIENT, "node", "bff.mjs"], **PIPE,
         ) as browser:
-            browser.stdin.write(json.dumps({"issuer": ISSUER, "email": email, "password": password}) + "\n")
+            public = pem[pem.index("-----BEGIN CERTIFICATE"):].split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n"
+            browser.stdin.write(json.dumps(
+                {"issuer": ISSUER, "email": email, "password": password, "second": SECOND, "certificate": public}) + "\n")
             browser.stdin.flush()
             for line in browser.stdout:
                 action = line.strip()

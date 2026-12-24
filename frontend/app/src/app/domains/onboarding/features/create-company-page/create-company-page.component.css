@@ -1,4 +1,5 @@
-      form {
+      form,
+      .no-company {
         display: grid;
         gap: 14px;
       }

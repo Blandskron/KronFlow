@@ -53,7 +53,7 @@ Para usar otra instancia, con HTTPS y un certificado de confianza:
 2. Llevar por un canal cifrado la carpeta `clients` del volumen `kronflow-kroniam-config`, que contiene secretos, y registrar allí cada manifiesto: `kroniam register-application operational.toml` y lo mismo con `agent.toml`. Borrarla del servidor al terminar.
 3. Con los cuatro `client_id` que responde, `KRONIAM_CLIENT_IDS=operational-web=…,operational-api=…,agent-web=…,agent-api=…` y `docker compose up --wait`.
 
-Una instancia de KronIAM sirve a un solo KronFlow: los códigos y las audiencias son únicos.
+Una instancia de KronIAM sirve a un solo KronFlow: los códigos y las audiencias son únicos. Para usar el BFF, `KRONIAM_ORGANIZATION` lleva el [identificador de la organización](../backend/bff/README.md#compose) en esa instancia.
 
 ### Actualizar desde el KronIAM de `localhost:8090`
 
@@ -209,6 +209,7 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 | Baileys | Operational | Ingesta de WhatsApp |
 | Baileys | Agent | Turnos de WhatsApp |
 | Mail | Operational | [Rebotes y quejas](../backend/mail/README.md#rebotes-y-quejas) de correo |
+| BFF | Operational | Quién es la persona que entra con KronIAM |
 | Operador | Operational, Agent y Baileys | Métricas, migraciones y sesión de laboratorio. Una credencial por servicio, en su archivo `operator_token` |
 
 - **Actualizar:** `docker compose up --build --wait --remove-orphans`. No hay que configurar nada.
@@ -291,6 +292,8 @@ docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_apis.py
 ```
 
+El ensayo cubre ambos emisores: cada API rechaza un token de Auth por el canal de KronIAM y al revés, responde `401` a un token no válido y `503` si el proveedor o el contexto no responden.
+
 La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo que excluye `.env` y claves locales. PostgreSQL, Redis, cuentas, claves y secretos se crean en tmpfs dentro de una red interna sin puertos publicados. La salida muestra solo etiquetas y códigos HTTP. Con las imágenes construidas tarda cerca de un minuto.
 
 | Variable del perfil en Operational y Agent | Uso |
@@ -299,10 +302,13 @@ La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo
 | `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL`, `EXTERNAL_IDENTITY_CONTEXT_URL` | HTTPS o loopback. Las dos últimas, también HTTP hacia un nombre de `EXTERNAL_IDENTITY_PRIVATE_HOSTS`. |
 | `EXTERNAL_IDENTITY_PRIVATE_HOSTS` | Nombres de una red privada, separados por comas y sin espacios. Nunca direcciones IP ni nombres con dominio. |
 | `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |
+| `EXTERNAL_IDENTITY_ORGANIZATION` | Identificador (UUID) de la única organización de KronIAM admitida. No decide la empresa ni los permisos. |
 | `EXTERNAL_IDENTITY_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`, distinto de `INTERNAL_TOKEN`. |
 | `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en KronIAM 1.0.0. Una vida mayor se rechaza. |
 
-En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose ya indica dónde está KronIAM, la audiencia y el cliente de cada API, pero no ofrece el interruptor ni el contexto (F3-02).
+El emisor lo decide la cabecera `X-KronFlow-Identity: kroniam`, que añade el BFF y borra el gateway. Sin ella solo vale Auth.
+
+En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose ya indica dónde está KronIAM, la audiencia y el cliente de cada API, pero no ofrece el interruptor: Auth sigue siendo la única autoridad hasta F9-02.
 
 Para revertir antes de un piloto, desactivar el perfil en ambas API y después el control en Auth. Si ya hubo personas con autoridad externa, aplicar antes la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia): bloquear, comprobar bajas y MFA, volver a `legacy` y exigir una entrada nueva. Ante una interrupción, retirar solo los recursos con prefijo kf22.
 
@@ -315,7 +321,7 @@ docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_bff.py
 ```
 
-El CRM usa `127.0.0.1` y el proveedor `localhost`, que son sitios distintos para el navegador, por lo que las cookies `SameSite` se prueban en condiciones reales. No se publica ningún puerto.
+El CRM usa `https://127.0.0.1:8802`, con un certificado efímero y cookies `__Host-`, y el proveedor `localhost`. Son sitios distintos para el navegador, por lo que las cookies `SameSite` se prueban en condiciones reales. Participan dos personas, una de ellas sin empresa al principio. No se publica ningún puerto.
 
 El laboratorio arranca el servicio [bff](../backend/bff/README.md), donde están sus variables, y lo publica con [bff.nginx.conf](bootstrap/oidc-lab/bff.nginx.conf). En Compose lo publica el [gateway](#gateway).
 

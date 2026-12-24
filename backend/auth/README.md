@@ -1,6 +1,6 @@
 # KronFlow Auth Service (`backend/auth`)
 
-Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Gestiona usuarios humanos, registro y verificación por correo, Google Identity Services, tenants y membresías, RBAC, sesiones, JWT RS256, MFA TOTP, service accounts, API keys y auditoría. También coordina el aprovisionamiento del runtime de cada tenant con `operational`.
+Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Gestiona usuarios humanos, registro y verificación por correo, Google Identity Services, tenants y membresías, RBAC, sesiones, JWT RS256, MFA TOTP y auditoría. También coordina el aprovisionamiento del runtime de cada tenant con `operational`.
 
 > **Retirada planificada.** Este servicio se sustituirá por KronIAM 1.0.0 y por módulos propios de Operational. Hasta completar la fase 9 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas) sigue siendo la única autoridad de identidad. El destino de cada ruta está en el [inventario](../../ARCHITECTURE.md#inventario-y-destino).
 
@@ -22,7 +22,7 @@ Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py ad
 
 Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escritor previo. Nunca deshabilitar la fachada como mecanismo de conmutación. La barrera evita escrituras accidentales de otros procesos, pero no sustituye los permisos de PostgreSQL. El ensayo reproducible se describe en [despliegue](../../deploy/README.md#ensayo-de-corte-administrativo).
 
-**Autoridad de identidad (tarea 22).** `IDENTITY_AUTHORITY_ENFORCED` vale `false` y Auth autoriza a todas las personas sin consultar a nadie. Solo en el laboratorio, con `true`, el [control](apps/shared/authority.py) pregunta al piloto si Auth conserva la autoridad antes de aceptar un token o sesión, emitir, renovar, introspeccionar o restablecer una contraseña. Una denegación o una caída bloquean. [Evidencias](../../ARCHITECTURE.md#tarea-22-validación-por-perfil-y-autoridad-única).
+**Autoridad de identidad (tarea 22).** `IDENTITY_AUTHORITY_ENFORCED` vale `false` y Auth autoriza a todas las personas sin consultar a nadie. Solo en el laboratorio, con `true`, el [control](apps/shared/authority.py) pregunta al piloto si Auth conserva la autoridad antes de aceptar un token o sesión, emitir, renovar o restablecer una contraseña. Una denegación o una caída bloquean. [Evidencias](../../ARCHITECTURE.md#tarea-22-validación-por-perfil-y-autoridad-única).
 
 ## Informe de uso antes de migrar
 
@@ -51,11 +51,12 @@ En una instalación muy pequeña los totales pueden señalar a una persona concr
 - Permisos efectivos como intersección de RBAC y entitlements del plan.
 - Sesiones con revocación y señales básicas de riesgo por IP/dispositivo.
 - MFA TOTP, JWKS y rotación de claves de firma.
-- Credenciales de máquina y API keys administrativas por tenant.
 - Aprovisionamiento y rotación de ingest key en el servicio operacional.
 - OpenAPI/Swagger, healthcheck y logs JSON en el [formato común](../operational/README.md#registros-latido-y-métricas), con una línea por petición. Los IDs de correlación se envían a Operational, Mail y Baileys.
 
-Límites importantes: este servicio no autentica requests mediante `Authorization: ApiKey`; solo administra esas claves. Tampoco contiene los datos operacionales schema-per-tenant: estos viven en el servicio operacional.
+Límite importante: este servicio no contiene los datos operacionales schema-per-tenant: estos viven en el servicio operacional.
+
+**Credenciales de máquina retiradas (F7-01).** Ya no existen `client-credentials`, `introspect`, `service-accounts` ni `api-keys`: ningún servicio las aceptaba. Al actualizar se desactivan las que hubiera y sus filas quedan como historial. Las integraciones usan las [credenciales con alcance de Operational](../operational/README.md). Para volver atrás, desplegar la versión anterior y activar a mano la cuenta concreta con un secreto nuevo.
 
 ## Stack
 
@@ -120,11 +121,11 @@ La lista completa de variables vive en `.env.example` y `config/settings/base.py
 
 | Área | Base |
 | --- | --- |
-| Auth, perfil, MFA, JWKS y M2M | `/api/v1/auth/` |
+| Auth, perfil, MFA y JWKS | `/api/v1/auth/` |
 | Tenants, miembros, invitaciones y runtime | `/api/v1/tenants/` |
 | RBAC | `/api/v1/rbac/` |
 | Sesiones | `/api/v1/sessions/` |
-| Claves y service accounts | `/api/v1/security/` |
+| Claves de firma | `/api/v1/security/` |
 | Auditoría | `/api/v1/audit/` |
 
 Swagger (`/api/docs/`) y el esquema OpenAPI (`/api/schema/`) son la referencia viva para payloads y requisitos de autorización.

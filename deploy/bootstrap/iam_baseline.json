@@ -286,8 +286,7 @@
       "roles.assign",
       "audit.read",
       "tenants.read",
-      "members.manage",
-      "api_keys.manage"
+      "members.manage"
     ],
     "TENANT_OWNER": [
       "users.read",
@@ -302,9 +301,7 @@
       "tenants.read",
       "tenants.manage",
       "members.manage",
-      "api_keys.manage",
-      "signing_keys.rotate",
-      "service_accounts.manage"
+      "signing_keys.rotate"
     ],
     "VENDEDOR": [
       "users.read",
@@ -325,16 +322,6 @@
       "product",
       "crm",
       "TenantRoleViewSet"
-    ],
-    "DELETE /api/v1/security/api-keys/{pk}/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "DELETE /api/v1/security/service-accounts/{pk}/": [
-      "identity",
-      "admin",
-      "ServiceAccountViewSet"
     ],
     "DELETE /api/v1/tenants/{pk}/": [
       "product",
@@ -411,26 +398,6 @@
       "crm",
       "TenantRoleViewSet"
     ],
-    "GET /api/v1/security/api-keys/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "GET /api/v1/security/api-keys/{pk}/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "GET /api/v1/security/service-accounts/": [
-      "identity",
-      "admin",
-      "ServiceAccountViewSet"
-    ],
-    "GET /api/v1/security/service-accounts/{pk}/": [
-      "identity",
-      "admin",
-      "ServiceAccountViewSet"
-    ],
     "GET /api/v1/security/signing-keys/": [
       "identity",
       "admin",
@@ -506,16 +473,6 @@
       "crm",
       "TenantRoleViewSet"
     ],
-    "PATCH /api/v1/security/api-keys/{pk}/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "PATCH /api/v1/security/service-accounts/{pk}/": [
-      "identity",
-      "admin",
-      "ServiceAccountViewSet"
-    ],
     "PATCH /api/v1/tenants/{pk}/": [
       "product",
       "crm",
@@ -525,11 +482,6 @@
       "product",
       "crm",
       "TenantViewSet"
-    ],
-    "POST /api/v1/auth/client-credentials/": [
-      "identity",
-      "service",
-      "ClientCredentialsView"
     ],
     "POST /api/v1/auth/email/confirm/": [
       "identity",
@@ -545,11 +497,6 @@
       "identity",
       "crm",
       "GoogleLoginView"
-    ],
-    "POST /api/v1/auth/introspect/": [
-      "identity",
-      "service",
-      "TokenIntrospectionView"
     ],
     "POST /api/v1/auth/login/": [
       "identity",
@@ -651,26 +598,6 @@
       "crm",
       "TenantRoleViewSet"
     ],
-    "POST /api/v1/security/api-keys/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "POST /api/v1/security/api-keys/{pk}/revoke/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "POST /api/v1/security/api-keys/{pk}/rotate/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "POST /api/v1/security/service-accounts/": [
-      "identity",
-      "admin",
-      "ServiceAccountViewSet"
-    ],
     "POST /api/v1/security/signing-keys/rotate/": [
       "identity",
       "admin",
@@ -756,16 +683,6 @@
       "crm",
       "TenantRoleViewSet"
     ],
-    "PUT /api/v1/security/api-keys/{pk}/": [
-      "identity",
-      "admin",
-      "APIKeyViewSet"
-    ],
-    "PUT /api/v1/security/service-accounts/{pk}/": [
-      "identity",
-      "admin",
-      "ServiceAccountViewSet"
-    ],
     "PUT /api/v1/tenants/{pk}/": [
       "product",
       "crm",
@@ -773,7 +690,7 @@
     ]
   },
   "schema_sha256": {
-    "posix": "a69dca32383e4e02eb89d0a643a5c7e3b7ee1eaf8542a4aa1de9177e2a040460",
-    "windows": "79886afa715ec9b6a5530246b6ea5b2614c4ad81b798744e918d957e0877a05e"
+    "posix": "c08828786be47b69d6e61351211a9e6e60d09247c73a7d47811a6eb3fd406662",
+    "windows": "0a50e4fd7122778937165f1a5346b90d76df4a131a8148b800176b0810214b3b"
   }
 }

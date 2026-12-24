@@ -205,7 +205,6 @@ REST_FRAMEWORK = {
         "login": "10/minute",
         "password": "5/minute",
         "mfa": "10/minute",
-        "machine": "20/minute",
         "contact": "5/minute",
         "invitation": "20/minute",
         "email": "10/minute",

@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.audit.models import AuditLog
-from apps.rbac.models import MembershipRole, TenantRole
+from apps.rbac.models import MembershipRole
 from apps.tenants.models import Tenant, TenantInvitation, TenantMembership, TenantOperationalRuntime
 from apps.tenants.services import create_owned_tenant, provision_operational_runtime, stop_workspace
 
@@ -98,9 +98,11 @@ class AuthorizationBoundaryTests(TestCase):
         self.assertEqual(former.status, "active")
         self.assertEqual(list(former.membership_roles.values_list("role__code", flat=True)), ["VIEWER"])
 
-    def test_api_key_conflicting_tenant_selectors_are_denied(self):
-        response = self.client.post(f"/api/v1/security/api-keys/?tenant_id={self.tenant.pk}", {"tenant_id": self.target.pk, "name": "Test", "scopes": []}, format="json")
-        self.assertEqual(response.status_code, 403)
+    def test_conflicting_tenant_selectors_are_denied(self):
+        role = {"code": "CUSTOM", "name": "Custom"}
+        for tenant, status in ((self.target, 403), (self.tenant, 201)):
+            response = self.client.post(f"/api/v1/rbac/roles/?tenant_id={self.tenant.pk}", {**role, "tenant_id": tenant.pk}, format="json")
+            self.assertEqual(response.status_code, status, response.content)
 
     def test_audit_without_tenant_header_never_lists_global_or_other_workspace_events(self):
         AuditLog.objects.create(event=AuditLog.Event.LOGIN_FAILED, metadata={"scope": "global"})

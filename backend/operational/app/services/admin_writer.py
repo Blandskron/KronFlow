@@ -46,9 +46,7 @@ ENTITLEMENTS = frozenset(
         "tenants.read",
         "tenants.manage",
         "members.manage",
-        "api_keys.manage",
         "signing_keys.rotate",
-        "service_accounts.manage",
     ]
 )
 

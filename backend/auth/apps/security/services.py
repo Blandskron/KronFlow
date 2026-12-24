@@ -8,7 +8,6 @@ from datetime import timedelta
 from hmac import compare_digest
 from urllib.parse import quote
 
-import jwt
 import pyotp
 from django.conf import settings
 from django.core.cache import cache
@@ -25,22 +24,14 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from apps.audit.models import AuditLog
 from apps.audit.services import audit
-from apps.sessions.models import UserSession
-from apps.sessions.revocation import is_token_revoked
-from apps.shared.authority import auth_allowed
 
-from .models import APIKey, EmailVerificationToken, MfaDevice, MfaRecoveryCode, PasswordResetToken, ServiceAccount, SigningKey
+from .models import EmailVerificationToken, MfaDevice, MfaRecoveryCode, PasswordResetToken, SigningKey
 
-MACHINE_SCOPES = ["auth.verify_token", "users.read", "sessions.validate", "tenants.read"]
 logger = logging.getLogger(__name__)
 
 
 def hash_token(token):
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def hash_secret(secret):
-    return hash_token(secret)
 
 
 def _fernet(salt=None):
@@ -129,106 +120,6 @@ def jwks_payload():
         payload.update({"kid": signing_key.kid, "alg": signing_key.algorithm, "use": "sig"})
         keys.append(payload)
     return {"keys": keys}
-
-
-def create_service_account(name, scopes=None, expires_at=None, request=None):
-    client_secret = secrets.token_urlsafe(40)
-    account = ServiceAccount.objects.create(
-        name=name,
-        client_id=f"svc_{secrets.token_urlsafe(18)}",
-        secret_hash=hash_secret(client_secret),
-        scopes=scopes or MACHINE_SCOPES,
-        expires_at=expires_at,
-    )
-    account.plain_client_secret = client_secret
-    audit(AuditLog.Event.SERVICE_ACCOUNT_CREATED, request=request, service_account=account.client_id)
-    return account
-
-
-def issue_client_credentials_token(client_id, client_secret, requested_scopes=None):
-    account = ServiceAccount.objects.get(client_id=client_id, status=ServiceAccount.Status.ACTIVE)
-    if account.expires_at and account.expires_at < timezone.now():
-        raise ValueError("Service account expired")
-    if not compare_digest(account.secret_hash, hash_secret(client_secret)):
-        raise ValueError("Invalid client credentials")
-    scopes = requested_scopes or account.scopes
-    if not set(scopes).issubset(set(account.scopes)):
-        raise ValueError("Requested scope not allowed")
-    signing_key = get_active_signing_key()
-    now = timezone.now()
-    payload = {
-        "iss": settings.SIMPLE_JWT["ISSUER"],
-        "aud": settings.SIMPLE_JWT["AUDIENCE"],
-        "sub": account.client_id,
-        "typ": "service_account",
-        "scopes": scopes,
-        "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(minutes=10)).timestamp()),
-        "jti": secrets.token_urlsafe(16),
-    }
-    token = jwt.encode(payload, signing_private_key(signing_key), algorithm=signing_key.algorithm, headers={"kid": signing_key.kid})
-    account.last_used_at = now
-    account.save(update_fields=["last_used_at", "updated_at"])
-    return token
-
-
-def create_api_key(tenant, name, scopes, created_by=None, expires_at=None, request=None):
-    plain_key = f"kronflow_{secrets.token_urlsafe(32)}"
-    api_key = APIKey.objects.create(
-        tenant=tenant,
-        name=name,
-        prefix=plain_key[:12],
-        key_hash=hash_secret(plain_key),
-        scopes=scopes,
-        expires_at=expires_at,
-        created_by=created_by,
-    )
-    api_key.plain_key = plain_key
-    audit(AuditLog.Event.API_KEY_CREATED, request=request, tenant=tenant, api_key=api_key.id)
-    return api_key
-
-
-def rotate_api_key(api_key, request=None):
-    api_key.status = APIKey.Status.REVOKED
-    api_key.revoked_at = timezone.now()
-    api_key.save(update_fields=["status", "revoked_at", "updated_at"])
-    replacement = create_api_key(api_key.tenant, api_key.name, api_key.scopes, api_key.created_by, api_key.expires_at, request)
-    audit(AuditLog.Event.API_KEY_ROTATED, request=request, tenant=api_key.tenant, old_api_key=api_key.id, new_api_key=replacement.id)
-    return replacement
-
-
-def _accepted_claim_values(current, legacy):
-    return [current, *[value for value in legacy if value and value != current]]
-
-
-def introspect_token(raw_token):
-    if not raw_token:
-        return {"active": False}
-    unverified = jwt.get_unverified_header(raw_token)
-    kid = unverified.get("kid")
-    signing_key = SigningKey.objects.filter(kid=kid).exclude(status=SigningKey.Status.REVOKED).first() if kid else None
-    audiences = _accepted_claim_values(settings.SIMPLE_JWT["AUDIENCE"], getattr(settings, "JWT_LEGACY_AUDIENCES", []))
-    issuers = _accepted_claim_values(settings.SIMPLE_JWT["ISSUER"], getattr(settings, "JWT_LEGACY_ISSUERS", []))
-    if signing_key:
-        payload = jwt.decode(raw_token, signing_key.public_key, algorithms=[signing_key.algorithm], audience=audiences, issuer=issuers)
-    else:
-        payload = jwt.decode(
-            raw_token,
-            settings.SIMPLE_JWT.get("VERIFYING_KEY", ""),
-            algorithms=[settings.SIMPLE_JWT.get("ALGORITHM", "RS256")],
-            audience=audiences,
-            issuer=issuers,
-        )
-    session_id = payload.get("session_id")
-    if session_id:
-        session = UserSession.objects.filter(id=session_id).first()
-        if not session or not session.is_active:
-            return {"active": False, "reason": "session_inactive"}
-    if is_token_revoked(payload):
-        return {"active": False, "reason": "revoked"}
-    if payload.get("user_id") and not auth_allowed(payload["user_id"], payload.get("iat")):
-        return {"active": False, "reason": "authority"}
-    return {"active": True, "claims": payload}
 
 
 def create_email_token(user):

@@ -9,13 +9,14 @@ suite did not exercise over HTTP.
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.urls import resolve
 from django.utils import timezone
 from drf_spectacular.generators import SchemaGenerator
 from rest_framework.test import APIClient
 
 from apps.audit.models import AuditLog
 from apps.rbac.models import MembershipRole, Permission, TenantRole
-from apps.security.models import APIKey, ServiceAccount, SigningKey
+from apps.security.models import SigningKey
 from apps.security.services import get_active_signing_key
 from apps.sessions.models import UserSession
 from apps.shared.test_audit_hardening import PASSWORD, IsolatedThrottleTestCase, login, make_verified_user
@@ -33,7 +34,6 @@ PUBLIC_OPERATIONS = {
     "POST /api/v1/auth/signup/",
     "POST /api/v1/auth/signup/complete/",
     "POST /api/v1/auth/verify/",
-    "POST /api/v1/auth/client-credentials/",
     "POST /api/v1/auth/password/forgot/",
     "POST /api/v1/auth/password/reset/",
     "POST /api/v1/auth/email/confirm/",
@@ -97,7 +97,7 @@ class SchemaWideAccessTests(TenantFixtureMixin, IsolatedThrottleTestCase):
                 self.assertLess(response.status_code, 500, key)
                 open_operations.add(key)
         self.assertEqual(open_operations, PUBLIC_OPERATIONS)
-        self.assertGreaterEqual(protected, 70)
+        self.assertGreaterEqual(protected, 59)
 
     def test_members_of_another_tenant_never_reach_tenant_scoped_routes(self):
         _owner, tenant, _ = self.make_tenant("victim-owner@example.com", "Victim Co")
@@ -206,26 +206,6 @@ class TenantAdministrationTests(TenantFixtureMixin, IsolatedThrottleTestCase):
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.status, Tenant.Status.ACTIVE)
 
-    def test_api_key_lifecycle(self):
-        created = self.client.post("/api/v1/security/api-keys/", {"name": "crm-sync", "scopes": []}, format="json")
-        self.assertEqual(created.status_code, 201, created.content)
-        key_id = created.json()["data"]["id"]
-        self.assertTrue(created.json()["data"]["key"])
-        listed = self.client.get("/api/v1/security/api-keys/")
-        self.assertEqual(listed.status_code, 200)
-        self.assertNotIn(created.json()["data"]["key"], listed.content.decode())
-        self.assertEqual(self.client.get(f"/api/v1/security/api-keys/{key_id}/").status_code, 200)
-        rotated = self.client.post(f"/api/v1/security/api-keys/{key_id}/rotate/")
-        self.assertEqual(rotated.status_code, 201, rotated.content)
-        new_id = rotated.json()["data"]["id"]
-        revoked = self.client.post(f"/api/v1/security/api-keys/{new_id}/revoke/")
-        self.assertEqual(revoked.status_code, 200, revoked.content)
-        self.assertEqual(APIKey.objects.get(pk=new_id).status, APIKey.Status.REVOKED)
-
-    def test_api_keys_require_mfa_session(self):
-        client = self.client_for(self.owner, self.tenant, amr="pwd")
-        self.assertEqual(client.get("/api/v1/security/api-keys/").status_code, 403)
-
     def test_audit_log_entries_are_retrievable_by_tenant_admin(self):
         self.client.post(f"/api/v1/tenants/{self.tenant.pk}/invite/", {"email": "audit-me@example.com"}, format="json")
         listed = self.client.get("/api/v1/audit/")
@@ -331,42 +311,10 @@ class PlatformMachineIdentityTests(IsolatedThrottleTestCase):
         key = SigningKey.objects.first()
         self.assertEqual(self.client.get(f"/api/v1/security/signing-keys/{key.pk}/").status_code, 200)
 
-    def test_service_account_issues_tokens_and_introspects(self):
-        created = self.client.post(
-            "/api/v1/security/service-accounts/",
-            {"name": "gateway", "scopes": ["auth.verify_token"]},
-            format="json",
-        )
-        self.assertEqual(created.status_code, 201, created.content)
-        data = created.json()["data"]
-        listed = self.client.get("/api/v1/security/service-accounts/")
-        self.assertEqual(listed.status_code, 200)
-        self.assertNotIn(data["client_secret"], listed.content.decode())
-        self.assertEqual(self.client.get(f"/api/v1/security/service-accounts/{data['id']}/").status_code, 200)
-
-        bad = APIClient().post(
-            "/api/v1/auth/client-credentials/",
-            {"client_id": data["client_id"], "client_secret": "wrong-secret"},
-            format="json",
-        )
-        self.assertEqual(bad.status_code, 401)
-        issued = APIClient().post(
-            "/api/v1/auth/client-credentials/",
-            {"client_id": data["client_id"], "client_secret": data["client_secret"]},
-            format="json",
-        )
-        self.assertEqual(issued.status_code, 200, issued.content)
-        machine_token = issued.json()["data"]["access_token"]
-
-        caller = APIClient()
-        caller.credentials(HTTP_AUTHORIZATION=f"Bearer {machine_token}")
-        introspected = caller.post("/api/v1/auth/introspect/", {"token": machine_token}, format="json")
-        self.assertEqual(introspected.status_code, 200, introspected.content)
-        self.assertTrue(introspected.json()["data"]["active"])
-
-        removed = self.client.delete(f"/api/v1/security/service-accounts/{data['id']}/")
-        self.assertIn(removed.status_code, (200, 204))
-        self.assertFalse(ServiceAccount.objects.filter(pk=data["id"], status=ServiceAccount.Status.ACTIVE).exists())
+    def test_machine_credentials_are_retired(self):
+        """Not even a platform administrator can create one. Nothing accepts them."""
+        for path in ("auth/client-credentials/", "auth/introspect/", "security/service-accounts/", "security/api-keys/"):
+            self.assertEqual(resolve(f"/api/v1/{path}").url_name, "api-docs-fallback", path)
 
     def test_tenant_admins_cannot_manage_platform_identities(self):
         owner = make_verified_user("not-platform@example.com")
@@ -375,4 +323,3 @@ class PlatformMachineIdentityTests(IsolatedThrottleTestCase):
         client.force_authenticate(owner, {"tenant_id": str(tenant.pk), "amr": "mfa"})
         self.assertEqual(client.get("/api/v1/security/signing-keys/").status_code, 403)
         self.assertEqual(client.post("/api/v1/security/signing-keys/rotate/").status_code, 403)
-        self.assertEqual(client.get("/api/v1/security/service-accounts/").status_code, 403)

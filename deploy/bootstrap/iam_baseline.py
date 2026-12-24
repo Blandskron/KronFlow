@@ -63,7 +63,7 @@ def exercise(auth):
             "security": ("identity", "admin"),
             "auth": ("identity", "crm"),
         }[group]
-        if any(s in path for s in ("client-credentials", "introspect", "jwks")):
+        if "jwks" in path:
             client = "service"
         if "/profile" in path or "/me/" in path:
             owner = "mixed"

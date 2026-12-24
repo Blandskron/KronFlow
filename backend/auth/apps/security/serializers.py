@@ -12,7 +12,7 @@ from apps.sessions.models import UserSession
 from apps.sessions.revocation import revoke_user_tokens
 from apps.shared.authority import auth_allowed
 
-from .models import APIKey, EmailVerificationToken, PasswordResetToken, ServiceAccount, SigningKey
+from .models import EmailVerificationToken, PasswordResetToken, SigningKey
 from .services import hash_token, password_reset_code_hash
 
 User = get_user_model()
@@ -142,39 +142,3 @@ class SigningKeySerializer(serializers.ModelSerializer):
         model = SigningKey
         fields = ["id", "kid", "algorithm", "status", "created_at", "expires_at", "rotated_at"]
         read_only_fields = fields
-
-
-class ServiceAccountSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = ServiceAccount
-        fields = ["id", "name", "client_id", "scopes", "status", "expires_at", "last_used_at", "created_at", "updated_at"]
-        read_only_fields = ["client_id", "last_used_at", "created_at", "updated_at"]
-
-
-class ServiceAccountCreateSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=120)
-    scopes = serializers.ListField(child=serializers.CharField(), required=False)
-    expires_at = serializers.DateTimeField(required=False)
-
-
-class ClientCredentialsSerializer(serializers.Serializer):
-    client_id = serializers.CharField()
-    client_secret = serializers.CharField(write_only=True)
-    scopes = serializers.ListField(child=serializers.CharField(), required=False)
-
-
-class APIKeySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = APIKey
-        fields = ["id", "tenant", "name", "prefix", "scopes", "status", "expires_at", "last_used_at", "revoked_at", "created_at"]
-        read_only_fields = fields
-
-
-class APIKeyCreateSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=120)
-    scopes = serializers.ListField(child=serializers.CharField())
-    expires_at = serializers.DateTimeField(required=False)
-
-
-class TokenIntrospectionSerializer(serializers.Serializer):
-    token = serializers.CharField()

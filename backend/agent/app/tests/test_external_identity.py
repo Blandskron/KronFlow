@@ -18,6 +18,7 @@ from app.core.tenant import tenant_with_permission
 
 ISSUER = "https://id.example.test"
 RESOURCE = "https://agent.example.test"
+ORGANIZATION = "00000000-0000-4000-8000-0000000000aa"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 PUBLIC = KEY.public_key().public_bytes(
     serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
@@ -31,12 +32,13 @@ CONTEXT = {
 @pytest.fixture
 def pilot(monkeypatch):
     state = SimpleNamespace(
-        claims={"active": True, "iss": ISSUER, "sub": "subject", "aud": [RESOURCE], "exp": int(time.time()) + 600},
+        claims={"active": True, "iss": ISSUER, "sub": "subject", "aud": [RESOURCE], "organization": ORGANIZATION, "exp": int(time.time()) + 600},
         provider=200, context=(200, CONTEXT), auth=(200, {"authority": "auth"}), sent=[],
         settings=Settings(
             _env_file=None, jwt_public_key=PUBLIC, jwt_revocation_required=True, internal_token="internal-example",
             allow_insecure_tenant_header=True, external_identity_enabled=True, external_identity_issuer=ISSUER,
             external_identity_introspection_url=ISSUER + "/oauth/introspect", external_identity_resource=RESOURCE,
+            external_identity_organization=ORGANIZATION,
             external_identity_client_id="agent-example", external_identity_client_secret="client-example",
             external_identity_context_url="http://localhost:18091", external_identity_context_token="context-example",
         ),
@@ -56,8 +58,11 @@ def pilot(monkeypatch):
     return state
 
 
-def call(state, token="synthetic-opaque-access-token", tenant="1"):
+def call(state, token="synthetic-opaque-access-token", tenant="1", channel="kroniam"):
     headers = [(b"x-tenant-id", tenant.encode())] if tenant else []
+    # The session backend marks its requests. A token of Auth comes without the mark.
+    if channel and not token.startswith("eyJ"):
+        headers.append((b"x-kronflow-identity", channel.encode()))
     request = Request({"type": "http", "method": "POST", "path": "/api/v1/agent/chat", "headers": headers})
     return security.get_current_principal(request, f"Bearer {token}", tenant, state.settings)
 
@@ -90,32 +95,41 @@ def test_external_context_and_permissions_come_from_operational(pilot, monkeypat
     assert error.value.status_code == 403
 
 
-def test_cross_audience_inactive_and_outage_are_401(pilot):
+def test_invalid_tokens_are_401_and_an_outage_is_503(pilot):
     original = dict(pilot.claims)
-    for change in ({"aud": ["https://operational.example.test"]}, {"active": False}, {"iss": "https://other.example.test"}):
+    for change in ({"aud": ["https://operational.example.test"]}, {"active": False}, {"iss": "https://other.example.test"}, {"organization": "another"}):
         pilot.claims = {**original, **change}
         denied(401, pilot)
     pilot.claims, pilot.provider = original, 503
-    denied(401, pilot)
+    denied(503, pilot)
     assert all("/internal/" not in url for url, *_ in pilot.sent)
 
 
-def test_foreign_tenant_missing_selection_and_context_outage_are_403(pilot):
+def test_the_channel_chooses_the_issuer(pilot):
+    assert call(pilot, "synthetic.token.with-three-parts").user_id == "9"
+    pilot.sent.clear()
+    # Without the mark the insecure tenant header of development does not apply either: there is a token.
+    denied(401, pilot, channel=None)
+    denied(401, pilot, channel="auth")
+    assert pilot.sent == []
+
+
+def test_foreign_tenant_and_missing_selection_are_403_and_context_outage_is_503(pilot):
     denied(403, pilot, tenant=None)
     denied(403, pilot, tenant="tenant_a")
     # An answer for another tenant is never accepted.
-    denied(403, pilot, tenant="2")
-    for answer in ((403, None), (503, None), (200, [])):
+    denied(503, pilot, tenant="2")
+    for code, answer in ((403, (403, None)), (503, (503, None)), (503, (401, None)), (503, (200, []))):
         pilot.context = answer
-        denied(403, pilot)
+        denied(code, pilot)
 
 
 def test_auth_tokens_need_auth_authority_and_never_fall_back(pilot):
     assert call(pilot, auth_token()).tenant_id == "1"
     assert call(pilot, auth_token(iss="flowkron-auth-service", aud="flowkron")).tenant_id == "1"
-    for answer in ((403, None), (503, None)):
+    for code, answer in ((401, (403, None)), (503, (503, None))):
         pilot.auth = answer
-        denied(401, pilot, auth_token())
+        denied(code, pilot, auth_token())
     pilot.sent.clear()
     denied(401, pilot, auth_token(aud=RESOURCE))
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048)

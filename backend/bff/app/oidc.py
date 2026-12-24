@@ -12,7 +12,7 @@ from urllib.parse import quote_plus, urlencode, urlsplit
 
 import jwt
 
-from app.transport import MAX_RESPONSE_BYTES, TRANSPORT_ERRORS, is_opaque, opener
+from app.transport import BEARER_TOKEN, MAX_RESPONSE_BYTES, TRANSPORT_ERRORS, opener
 
 ALGORITHMS = {"RS256", "PS256", "ES256", "EdDSA"}
 # Those the browser opens and those this service calls.
@@ -45,9 +45,12 @@ def request(url, data=None, headers=None):
     call = urllib.request.Request(url, data=data, headers={"Accept": "application/json", **(headers or {})})
     try:
         with opener.open(call, timeout=5) as response:
-            raw = response.read(MAX_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_RESPONSE_BYTES:
-                raise Unavailable
+            raw, deadline = b"", time.monotonic() + 5
+            # The timeout above is for each read: this one is for all of them.
+            while chunk := response.read1(65_536):
+                raw += chunk
+                if len(raw) > MAX_RESPONSE_BYTES or time.monotonic() > deadline:
+                    raise Unavailable
             return response.status, json.loads(raw) if raw.strip() else None
     except urllib.error.HTTPError as exc:
         exc.close()
@@ -57,8 +60,9 @@ def request(url, data=None, headers=None):
 
 
 class Provider:
-    def __init__(self, issuer: str, clients: dict[str, Client], callback: str, send=request, internal: str = ""):
-        self.issuer, self.clients, self.callback, self.send = issuer, clients, callback, send
+    def __init__(self, issuer: str, organization: str, clients: dict[str, Client], callback: str, send=request, internal: str = ""):
+        self.issuer, self.organization = issuer, organization
+        self.clients, self.callback, self.send = clients, callback, send
         self.internal = internal or issuer
         self._metadata = self._keys = None
         self._metadata_until = 0.0
@@ -105,7 +109,7 @@ class Provider:
         if not isinstance(body, dict) or str(body.get("token_type")).lower() != "bearer":
             raise Rejected
         access, refresh, seconds = body.get("access_token"), body.get("refresh_token"), body.get("expires_in")
-        if not (isinstance(access, str) and access and is_opaque(access) and isinstance(refresh, str) and refresh):
+        if not all(isinstance(token, str) and BEARER_TOKEN.fullmatch(token) for token in (access, refresh)):
             raise Rejected
         if type(seconds) is not int or not 0 < seconds <= 3600:
             raise Rejected
@@ -171,6 +175,8 @@ class Provider:
         if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != client.id:
             raise Rejected
         if claims.get("azp", client.id) != client.id or not 0 < len(claims["sub"]) <= 255:
+            raise Rejected
+        if claims.get("organization") != self.organization:
             raise Rejected
         if not secrets.compare_digest(str(claims["nonce"]).encode(), nonce.encode()):
             raise Rejected

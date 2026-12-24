@@ -56,7 +56,16 @@ export class CreateCompanyPageComponent {
     }
 
     this.loggingOut.set(true);
-    this.workspace.logout();
-    this.auth.logout().subscribe(() => void this.router.navigate(['/login']));
+    this.errorMessage.set('');
+    this.auth.logout().subscribe({
+      next: () => {
+        this.workspace.logout();
+        void this.router.navigate(['/login']);
+      },
+      error: (error: AuthError) => {
+        this.loggingOut.set(false);
+        this.errorMessage.set(error.message);
+      }
+    });
   }
 }

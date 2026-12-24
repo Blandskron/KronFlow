@@ -9,7 +9,8 @@ from app.core.database import get_db
 from app.main import app
 from test_trace_and_signals import captured_lines
 
-TOKENS = {"auth": "synthetic-auth", "agent": "synthetic-agent", "mail": "synthetic-mail", "operator": "synthetic-operator"}
+TOKENS = {"auth": "synthetic-auth", "agent": "synthetic-agent", "mail": "synthetic-mail", "operator": "synthetic-operator",
+          "bff": "synthetic-bff"}
 OTHERS = {"baileys": "synthetic-baileys", "to-agent": "synthetic-to-agent", "to-baileys": "synthetic-to-baileys", "none": ""}
 
 
@@ -18,6 +19,8 @@ def allowed_for(method, path):
         return {"operator"}
     if path == "/internal/email-events":
         return {"mail"}
+    if path.startswith("/internal/identity/"):
+        return {"bff"}
     if path == "/internal/tenants/{tenant_id}/runtime" or path == "/internal/tenants/{tenant_id}/context/documents":
         return {"auth", "agent"}
     return {"agent"} if "/context/" in path else {"auth"}
@@ -31,6 +34,7 @@ class InternalCallerTests(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(
             _env_file=None, internal_token=TOKENS["auth"], agent_caller_token=TOKENS["agent"], operator_token=TOKENS["operator"], mail_caller_token=TOKENS["mail"],
+            bff_caller_token=TOKENS["bff"],
             baileys_internal_token=OTHERS["baileys"], agent_service_token=OTHERS["to-agent"],
             baileys_service_token=OTHERS["to-baileys"],
         )

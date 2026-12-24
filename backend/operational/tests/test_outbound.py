@@ -312,8 +312,6 @@ class OutboundUsageTests(unittest.TestCase):
     ALLOWED = {
         "core/outbound.py",
         "core/external_identity.py",  # KronIAM and context; kept identical to backend/agent
-        "identity_bff.py",
-        "services/bff_oidc.py",
         "services/tenant_lifecycle.py",  # Baileys session control
     }
     CLIENTS = ("urllib.request", "http.client", "socket", "httpx", "requests", "aiohttp", "urllib3", "smtplib")

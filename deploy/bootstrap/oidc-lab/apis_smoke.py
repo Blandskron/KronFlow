@@ -34,8 +34,11 @@ def call(url, method="GET", headers=None, data=None):
         return error.code, None
 
 
-def api(name, token, tenant=None):
+def api(name, token, tenant=None, channel="kroniam"):
     headers = {"Authorization": f"Bearer {token}"}
+    if channel:
+        # What the session backend adds. Without it, only Auth is asked.
+        headers["X-KronFlow-Identity"] = channel
     if tenant is not None:
         headers["X-Tenant-ID"] = str(tenant)
     return call(f"http://127.0.0.1:{PORTS[name]}{PATHS[name]}", headers=headers)[0]
@@ -46,10 +49,11 @@ def expect(label, actual, wanted):
     assert actual == wanted, f"{label}: {actual} != {wanted}"
 
 
-def both(label, wanted, tokens, tenant=None):
+def both(label, wanted, tokens, tenant=None, channel=None):
+    """One token of Auth for both APIs, or the one that KronIAM issued for each."""
     for name in PORTS:
-        token = tokens if isinstance(tokens, str) else tokens[name]
-        expect(f"{label} {name}", api(name, token, tenant), wanted)
+        token, sent = (tokens, channel) if isinstance(tokens, str) else (tokens[name], channel or "kroniam")
+        expect(f"{label} {name}", api(name, token, tenant, sent), wanted)
 
 
 def signal(action):
@@ -128,26 +132,27 @@ def prepare(config, work, cleanup, both_tenants=False):
     subprocess.run([BINARIES / "initdb", "-D", data, "-A", "trust", "-U", "pilot", "--no-locale", "-E", "UTF8"], **quiet)
     subprocess.run([BINARIES / "pg_ctl", "-D", data, "-l", work / "pg.log", "-o", f"-p 55431 -h 127.0.0.1 -k {work}", "-w", "start"], **quiet)
     cleanup.callback(subprocess.run, [BINARIES / "pg_ctl", "-D", data, "-m", "fast", "-w", "stop"], **quiet)
-    for name in ("identity", "product_admin", "runtime"):
+    for name in ("identity", "runtime"):
         subprocess.run(["createdb", "-h", "127.0.0.1", "-p", "55431", "-U", "pilot", name], **quiet)
     cache = [redis(work)]
     cleanup.callback(lambda: (cache[0].terminate(), cache[0].wait()))
 
-    pilot_token, internal, agent_token = (secrets.token_urlsafe() for _ in range(3))
+    pilot_token, internal, agent_token, bff_token = (secrets.token_urlsafe() for _ in range(4))
     os.environ.update(
         DJANGO_SETTINGS_MODULE="config.settings.base", DJANGO_ALLOWED_HOSTS="testserver", DJANGO_DEBUG="True",
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
         JWT_PRIVATE_KEY_PATH=str(work / "private.pem"), JWT_PUBLIC_KEY_PATH=str(work / "public.pem"),
     )
     runpy.run_path(str(AUTH / "scripts/generate_jwt_keys.py"))
-    stage = "postgresql+psycopg://pilot@127.0.0.1:55431/product_admin"
+    # The same database, as in Compose: the administrative tables have their own schema.
+    stage = "postgresql+psycopg://pilot@127.0.0.1:55431/runtime"
     start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
     common = dict(
         JWT_PUBLIC_KEY_PATH=str(work / "public.pem"), JWT_REVOCATION_REQUIRED="true",
         REDIS_URL="redis://127.0.0.1:16379/0", EXTERNAL_IDENTITY_ENABLED="true",
         EXTERNAL_IDENTITY_ISSUER=config["issuer"], EXTERNAL_IDENTITY_CONTEXT_URL="http://127.0.0.1:18091",
         EXTERNAL_IDENTITY_INTROSPECTION_URL=config["issuer"] + "/oauth/introspect",
-        EXTERNAL_IDENTITY_CONTEXT_TOKEN=pilot_token,
+        EXTERNAL_IDENTITY_CONTEXT_TOKEN=pilot_token, EXTERNAL_IDENTITY_ORGANIZATION=config["organization"],
     )
 
     def client(name):
@@ -158,8 +163,9 @@ def prepare(config, work, cleanup, both_tenants=False):
         )
 
     start(cleanup, "app.main:app", PORTS["operational"], OP, {
-        **common, **client("operational"), "INTERNAL_TOKEN": internal, "AGENT_CALLER_TOKEN": agent_token, "TENANT_LIFECYCLE_ENABLED": "true",
-        "DATABASE_URL": "postgresql+psycopg://pilot@127.0.0.1:55431/runtime",
+        **common, **client("operational"), "INTERNAL_TOKEN": internal, "AGENT_CALLER_TOKEN": agent_token,
+        "BFF_CALLER_TOKEN": bff_token, "TENANT_LIFECYCLE_ENABLED": "true",
+        "DATABASE_URL": stage,
     })
     start(cleanup, "app.main:app", PORTS["agent"], AGENT, {
         **common, **client("agent"), "INTERNAL_TOKEN": agent_token, "OPERATIONAL_SERVICE_URL": f"http://127.0.0.1:{PORTS['operational']}",
@@ -223,7 +229,7 @@ def prepare(config, work, cleanup, both_tenants=False):
         with open(os.devnull, "w") as sink:
             call_command("admin_writer", action, stdout=sink)
     return SimpleNamespace(
-        APIClient=APIClient, identity=identity, engine=engine, cache=cache, password=password, pilot_token=pilot_token,
+        APIClient=APIClient, identity=identity, engine=engine, cache=cache, password=password, bff_token=bff_token,
         owner=owner, colleague=colleague, tenant=tenant, foreign=foreign, member=member,
     )
 
@@ -258,6 +264,9 @@ def exercise(config, work, cleanup):
     time.sleep(1.1)
     access = provider.renew()
     both("external", 200, access, tenant.pk)
+    both("KronIAM token without its channel", 401, access["operational"], tenant.pk)
+    both("Auth token in the channel of KronIAM", 401, peer["access"], tenant.pk, channel="kroniam")
+    both("unknown channel", 401, access, tenant.pk, channel="auth")
     both("legacy after the cut", 401, session["access"])
     expect("Auth access after the cut", me(session["access"]), 401)
     expect("Auth login after the cut", login(owner)[0], 403)
@@ -271,7 +280,7 @@ def exercise(config, work, cleanup):
         both(kind, 401, {name: value[kind] for name, value in provider.tokens.items()}, tenant.pk)
     header, body, signature = peer["access"].split(".")
     both("invalid signature", 401, ".".join((header, body, signature[::-1])))
-    both("unknown opaque token", 401, "synthetic-unknown-access-token", tenant.pk)
+    both("unknown opaque token", 401, "synthetic-unknown-access-token", tenant.pk, channel="kroniam")
     both("foreign tenant", 403, access, foreign.pk)
     both("missing tenant", 403, access)
     print("OK crossed audience, ID and refresh tokens, signature and foreign tenant", flush=True)
@@ -325,7 +334,7 @@ def exercise(config, work, cleanup):
     print("OK Redis outage and rollback without reviving sessions", flush=True)
 
     signal("PROVIDER_DOWN")
-    both("provider down", 401, access, tenant.pk)
+    both("provider down", 503, access, tenant.pk)
     both("provider down, Auth token", 200, session["access"])
     print("OK provider outage denies external tokens and keeps Auth working", flush=True)
 

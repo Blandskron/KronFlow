@@ -106,6 +106,7 @@ PAIRS = {
     ("baileys", "agent"): ("channel/agent_service_token", "agent/baileys_internal_token", ""),
     ("auth", "baileys"): ("iam/baileys_internal_token", "channel/auth_caller_token", ""),
     ("mail", "operational"): ("mail/operational_internal_token", "operational/mail_caller_token", ""),
+    ("bff", "operational"): ("bff/bff_context_token", "operational/bff_caller_token", ""),
     ("operational", "baileys"): ("operational/baileys_service_token", "channel/operational_caller_token", ""),
 }
 

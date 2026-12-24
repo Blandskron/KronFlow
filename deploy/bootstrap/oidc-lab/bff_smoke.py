@@ -16,9 +16,9 @@ def exercise(config, work, cleanup):
     key = Fernet.generate_key().decode()
     log = cleanup.enter_context(open(work / "bff.log", "w+"))
     environment = dict(
-        BFF_PUBLIC_ORIGIN="http://127.0.0.1:8801", BFF_ISSUER=config["issuer"], BFF_SESSION_KEYS=key,
-        BFF_REDIS_URL="redis://127.0.0.1:16379/1", BFF_CONTEXT_URL="http://127.0.0.1:18091",
-        BFF_CONTEXT_TOKEN=lab.pilot_token,
+        BFF_PUBLIC_ORIGIN="https://127.0.0.1:8802", BFF_ISSUER=config["issuer"], BFF_ORGANIZATION=config["organization"],
+        BFF_SESSION_KEYS=key, BFF_REDIS_URL="redis://127.0.0.1:16379/1", BFF_TRUSTED_PROXY_COUNT="1",
+        BFF_CONTEXT_URL=f"http://127.0.0.1:{PORTS['operational']}", BFF_CONTEXT_TOKEN=lab.bff_token,
     )
     for name, port in PORTS.items():
         client = config["clients"][name]["web"]
@@ -82,7 +82,7 @@ def exercise(config, work, cleanup):
             dump = [log.seek(0), log.read()][1]
             for name in redis.scan_iter("*"):
                 dump += name + repr({"hash": redis.hgetall, "set": redis.smembers, "string": redis.get}[redis.type(name)](name))
-            assert not [value for value in (*seen, config["email"], config["subject"], "code=") if value in dump]
+            assert not [value for value in (*seen, *config["emails"], config["subject"], "code=") if value in dump]
         else:
             raise AssertionError("unknown action")
         return None

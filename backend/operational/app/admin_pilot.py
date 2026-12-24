@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.schemas.identity import ExternalSubject
 from app.services import identity_authority as identity
 from app.services.admin_migrations import product_engine, require_current
 from app.services.admin_writer import Pending, change, dispatch, lookup, settle
@@ -64,17 +65,6 @@ class AuthAuthority(BaseModel):
     issued_at: float | None = None
 
 
-class ExternalSession(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    issuer: str = Field(min_length=1, max_length=255)
-    subject: str = Field(min_length=1, max_length=255)
-    issued_at: float
-
-
-class ExternalSubject(ExternalSession):
-    tenant_id: int = Field(gt=0, lt=2**63)
-
-
 def decide(operation, *args):
     try:
         return operation(staging_engine(), *args)
@@ -97,9 +87,3 @@ def external_context(body: ExternalSubject, x_internal_token: str = Header(defau
     return decide(
         identity.external_context, body.issuer, body.subject, body.tenant_id, body.issued_at
     )
-
-
-@app.post("/internal/identity/v1/session")
-def external_session(body: ExternalSession, x_internal_token: str = Header(default="")):
-    authenticate(x_internal_token)
-    return decide(identity.external_session, body.issuer, body.subject, body.issued_at)

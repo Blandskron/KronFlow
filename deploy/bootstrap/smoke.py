@@ -98,12 +98,15 @@ def check_service_pairs(project, standard):
         "operational>baileys": secret("operational", "baileys_service_token"),
         "baileys>operational": secret("baileys", "internal_token"),
         "mail>operational": secret("mail", "operational_internal_token"),
+        # The BFF is off here: this is what Operational accepts from it.
+        "bff>operational": secret("operational", "bff_caller_token"),
         "baileys>agent": secret("baileys", "agent_service_token"),
         **{f"operator>{service}": secret(service, "operator_token") for service in ("operational", "agent", "baileys")},
     }
     assert len(set(tokens.values())) == len(tokens), "Two pairs share a credential"
     turn = {"conversation_id": "1", "customer": {"external_id": "smoke"}, "message": {"type": "text", "content": "Hola", "attachments": []}}
     event = {"event_id": "smoke", "event_type": "bounced", "message_id": "smoke-unknown", "occurred_at": "2026-01-01T00:00:00Z"}
+    person = {"issuer": "https://id.example.test", "subject": "smoke-unknown", "issued_at": time.time()}
     missing = 999999999  # No such workspace: an accepted call changes nothing.
     operational, agent, baileys = "http://operational:8001", "http://agent:8002", "http://baileys:3001/internal/baileys"
     routes = [
@@ -111,6 +114,7 @@ def check_service_pairs(project, standard):
         (f"{operational}/internal/tenants/{missing}/runtime", "X-Internal-Token", None, ["auth>operational", "agent>operational"]),
         (f"{operational}/internal/tenants/{missing}/context/status", "X-Internal-Token", None, ["agent>operational"]),
         (f"{operational}/internal/email-events", "X-Internal-Token", event, ["mail>operational"]),
+        (f"{operational}/internal/identity/v1/session", "X-Internal-Token", person, ["bff>operational"]),
         (f"{operational}/internal/metrics", "X-Internal-Token", None, ["operator>operational"]),
         (f"{operational}/api/v1/ingest/whatsapp/runtime-ready", "X-Baileys-Token", None, ["baileys>operational"]),
         (f"{agent}/api/v1/agent/internal/tenants/{missing}/messages", "X-Internal-Token", {**turn, "channel": "webchat"}, ["operational>agent"]),

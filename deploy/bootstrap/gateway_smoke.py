@@ -214,9 +214,7 @@ for profile in UserProfile.objects.exclude(avatar_url=""):
 def check_bff(gateway, check_sign_in):
     """Off by default. One variable starts it and opens its route, and removing it closes both."""
     assert answered_by_gateway(gateway.request(CRM, "/bff/health")[1])
-    # Compose gives it everything except the context of the person, which no service serves yet (F3-02).
-    # Nothing answers there: a sign in starts, but nobody can finish it.
-    os.environ.update(BFF_CONTEXT_URL="https://context.example.test", BFF_CONTEXT_TOKEN="synthetic-context", COMPOSE_PROFILES="bff")
+    os.environ.update(KRONIAM_ORGANIZATION="00000000-0000-4000-8000-000000000001", COMPOSE_PROFILES="bff")
     code = "smoke-code-that-must-not-be-logged"
     try:
         gateway.docker("up", "-d", "--wait", "--no-deps", "bff", "gateway")
@@ -230,8 +228,9 @@ def check_bff(gateway, check_sign_in):
         assert response.status == 401, response.status
         # The whole life of a session, with the permissions that its Redis user really has.
         gateway.docker("exec", "-T", "bff", "python", "-c", """
+import time
 from redis import Redis
-from app.main import Settings
+from app.main import Bff, Settings
 from app.store import Store
 settings = Settings()
 redis = Redis.from_url(settings.redis_url.get_secret_value(), decode_responses=True)
@@ -245,6 +244,9 @@ assert store.save_tokens(session, "agent", owner, {"t": 3}) and store.save_tenan
 store.unlock(session, "agent", owner)
 session = store.reload(session)
 assert session["agent"] == {"t": 3} and session["tenant"] == 7 and len(store.close(session, everywhere=True)) == 1
+assert store.count("smoke", "a") == 1 and store.count("smoke", "b") == 1
+# Operational answers with the credential of this pair: a person without a company, and nothing else.
+assert Bff(settings, redis).context({"sub": "smoke", "since": time.time()}) == {"actor_id": None, "tenants": []}
 """)
         assert code not in gateway.docker("logs", "gateway", "bff")
     finally:

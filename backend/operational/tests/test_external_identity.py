@@ -2,8 +2,10 @@
 
 import json
 import os
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,6 +32,7 @@ from test_admin_snapshot import sample
 ISSUER = "https://id.example.test"
 SUBJECT = "00000000-0000-4000-8000-000000000009"
 RESOURCE = "https://operational.example.test"
+ORGANIZATION = "00000000-0000-4000-8000-0000000000aa"
 OPAQUE = "synthetic-opaque-access-token"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 PUBLIC = KEY.public_key().public_bytes(
@@ -47,6 +50,7 @@ def configuration(**changes):
         external_identity_issuer=ISSUER,
         external_identity_introspection_url=ISSUER + "/oauth/introspect",
         external_identity_resource=RESOURCE,
+        external_identity_organization=ORGANIZATION,
         external_identity_client_id="operational-example",
         external_identity_client_secret="client-example",
         external_identity_context_url="http://localhost:18091",
@@ -55,8 +59,9 @@ def configuration(**changes):
     return Settings(**{**values, **changes})
 
 
-def request(*tenants):
+def request(*tenants, channel=("kroniam",)):
     headers = [(b"x-tenant-id", value.encode()) for value in tenants]
+    headers += [(b"x-kronflow-identity", value.encode()) for value in channel]
     return Request({"type": "http", "method": "GET", "path": "/api/v1/leads", "headers": headers})
 
 
@@ -82,8 +87,8 @@ class IdentityCase(unittest.TestCase):
         self.claims = {
             "active": True, "iss": ISSUER, "sub": SUBJECT, "aud": [RESOURCE],
             "client_id": "browser-example", "exp": int(time.time()) + 600,
-            # The provider's own organization and roles must never grant access here.
-            "organization": "another", "roles": ["TENANT_OWNER", "admin"],
+            # The provider's own roles must never grant access here.
+            "organization": ORGANIZATION, "roles": ["TENANT_OWNER", "admin"],
         }
         self.provider = (200, self.claims)
         self.calls = []
@@ -125,7 +130,7 @@ class IdentityCase(unittest.TestCase):
             "iss": "kronflow-auth", "aud": "kronflow", "token_type": "access", "permissions": ["crm.manage"],
         }
         token = jwt.encode({**claims, **changes}, key, algorithm="RS256")
-        return get_current_principal(request(), f"Bearer {token}", self.settings)
+        return get_current_principal(request(channel=()), f"Bearer {token}", self.settings)
 
     def denied(self, code, operation, *args, **kwargs):
         with self.assertRaises(HTTPException) as error:
@@ -147,8 +152,9 @@ class ExternalProfileTests(IdentityCase):
         self.cut()
         now = int(time.time())
         for change in (
-            {"active": False}, {"active": "true"}, {"iss": "https://other.example.test"},
+            {"active": False}, {"iss": "https://other.example.test"},
             {"aud": ["https://agent.example.test"]}, {"aud": []}, {"aud": None}, {"aud": RESOURCE + "/"},
+            {"organization": "another"}, {"organization": None}, {"organization": [ORGANIZATION]},
             {"sub": ""}, {"sub": 9}, {"exp": now - 1}, {"exp": None}, {"exp": True}, {"exp": now + 3600},
         ):
             with self.subTest(change=change):
@@ -157,15 +163,30 @@ class ExternalProfileTests(IdentityCase):
                 self.denied(401, self.external)
                 self.assertEqual(self.calls, [ISSUER + "/oauth/introspect"])
 
-    def test_provider_outage_and_malformed_answers_are_401(self):
+    def test_provider_outage_and_malformed_answers_are_503(self):
         self.cut()
-        for answer in (TimeoutError(), ConnectionRefusedError(), ValueError(), (503, None), (401, None), (302, None), (200, [])):
+        for answer in (
+            TimeoutError(), ConnectionRefusedError(), ValueError(), (503, None), (429, None), (401, None), (302, None),
+            (200, []), (200, None), (200, {}), (200, {**self.claims, "active": "true"}), (200, {**self.claims, "active": 1}),
+        ):
             with self.subTest(answer=answer):
                 self.provider = answer
-                self.denied(401, self.external)
+                self.calls.clear()
+                self.denied(503, self.external)
+                self.assertEqual(self.calls, [ISSUER + "/oauth/introspect"])
+
+    def test_the_channel_chooses_the_issuer_and_the_shape_of_the_token_does_not(self):
+        self.cut()
+        # Three parts, like a JWT: KronIAM may change the shape of its tokens.
+        self.assertEqual(self.external(token="synthetic.token.with-three-parts").user_id, "9")
+        self.calls.clear()
+        for channel in ((), ("auth",), ("kroniam", "kroniam"), ("",)):
+            with self.subTest(channel=channel):
+                self.denied(401, get_current_principal, request("1", channel=channel), f"Bearer {OPAQUE}", self.settings)
+        self.assertEqual(self.calls, [])
 
     def test_malformed_token_never_reaches_the_provider(self):
-        for token in ("short", "a" * 513, "bad token with spaces", "token&client_id=other"):
+        for token in ("short", "a" * 4097, "bad token with spaces", "token&client_id=other"):
             self.denied(401, self.external, token=token)
         self.assertEqual(self.calls, [])
 
@@ -194,16 +215,16 @@ class ExternalProfileTests(IdentityCase):
                     conn.execute(table.update().where(table.c.id == key).values(**before))
                 self.external()
 
-    def test_unlinked_and_unavailable_context_are_403(self):
+    def test_unlinked_is_403_and_an_unavailable_context_is_503(self):
         self.denied(403, self.external)
         identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
         self.denied(403, self.external)
         identity.transition(self.db, 9, "external", 1, now=time.time() - 60)
         self.context_down = True
-        self.denied(403, self.external)
+        self.denied(503, self.external)
         self.context_down = False
         dispatch(self.db, "freeze", 2)
-        self.denied(403, self.external)
+        self.denied(503, self.external)
 
     def test_disabled_profile_rejects_opaque_tokens_without_requests(self):
         self.cut()
@@ -234,7 +255,7 @@ class SingleAuthorityTests(IdentityCase):
 
     def test_authority_outage_denies_auth_tokens(self):
         self.context_down = True
-        self.denied(401, self.auth)
+        self.denied(503, self.auth)
 
     def test_cut_and_rollback_never_revive_tokens(self):
         now = time.time()
@@ -284,6 +305,58 @@ class SingleAuthorityTests(IdentityCase):
             self.assertEqual(client.post(url, json={**body, "state": "external"}, headers=headers).status_code, 422)
 
 
+class TransportTests(unittest.TestCase):
+    """The real client against a provider that answers badly."""
+
+    ANSWERS = {
+        "/good": b'{"active": false}', "/truncated": b'{"active": tr', "/html": b"<html>", "/empty": b"",
+        "/long": b" " * (profile.MAX_RESPONSE_BYTES + 1),
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = cls.ANSWERS.get(self.path, b"{}")
+                self.send_response(302 if self.path == "/redirect" else 200)
+                self.send_header("Location", "/good")
+                self.send_header("Content-Length", str(len(body) + (self.path == "/truncated") * 50))
+                self.end_headers()
+                try:
+                    if self.path == "/slow":
+                        # A byte at a time, so that no single read reaches the timeout.
+                        for _ in range(60):
+                            self.wfile.write(b" ")
+                            time.sleep(0.1)
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+
+            def log_message(self, *_):
+                pass
+
+        cls.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.server.server_close)
+        cls.addClassCleanup(cls.server.shutdown)
+
+    def ask(self, path):
+        return profile._post(f"http://127.0.0.1:{self.server.server_port}{path}", b"token=a", {})
+
+    def test_only_a_complete_answer_on_time_counts(self):
+        self.assertEqual(self.ask("/good"), (200, {"active": False}))
+        self.assertEqual(self.ask("/redirect"), (302, None))
+        for path in ("/truncated", "/html", "/empty", "/long"):
+            with self.subTest(path=path), self.assertRaises(profile._TRANSPORT_ERRORS):
+                self.ask(path)
+
+    def test_a_slow_answer_does_not_hold_the_request(self):
+        started = time.monotonic()
+        with self.assertRaises(profile._TRANSPORT_ERRORS):
+            self.ask("/slow")
+        self.assertLess(time.monotonic() - started, 5)
+
+
 class ConfigurationTests(unittest.TestCase):
     def test_partial_or_ambiguous_trust_does_not_start(self):
         configuration()
@@ -295,6 +368,7 @@ class ConfigurationTests(unittest.TestCase):
             {"external_identity_issuer": "http://kroniam:8000", "external_identity_private_hosts": "kroniam"},
             {"external_identity_introspection_url": "http://kroniam:8000/oauth/introspect", "external_identity_private_hosts": "operational"},
             {"external_identity_resource": ""},
+            {"external_identity_organization": ""},
             {"external_identity_client_secret": ""},
             {"external_identity_client_secret": "context-example"},
             {"external_identity_context_token": "internal-example"},

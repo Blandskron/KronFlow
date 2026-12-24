@@ -12,7 +12,8 @@ import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component'
 const IDENTITY_MESSAGES: Readonly<Record<string, string>> = {
   expired: 'Tu sesión terminó o el ingreso caducó. Vuelve a ingresar.',
   cancelled: 'Cancelaste el ingreso con KronIAM.',
-  denied: 'Tu cuenta de KronIAM aún no tiene acceso a KronFlow. Ingresa con tu contraseña o contacta a tu administrador.',
+  denied: 'Tu cuenta no tiene acceso a KronFlow en este momento. Contacta a tu administrador.',
+  limited: 'Demasiados intentos de ingreso. Espera un minuto y vuelve a intentar.',
   unavailable: 'KronIAM no está disponible en este momento. Intenta nuevamente en unos minutos.',
   failed: 'No pudimos validar el ingreso con KronIAM. Intenta nuevamente.'
 };

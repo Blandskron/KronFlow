@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 MAX_RESPONSE_BYTES = 262_144
 TRANSPORT_ERRORS = (OSError, ValueError, http.client.HTTPException)
+# Any bearer token (RFC 6750). Its shape is not part of the contract of KronIAM.
+BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{16,4096}=*")
 _PRIVATE_HOST = re.compile(r"[a-z][a-z0-9-]*")
 
 
@@ -29,8 +31,3 @@ def is_trusted_address(value: str, private_hosts: str = "") -> bool:
     # Never an IP address nor a name with a domain: those could leave the private network.
     listed = _PRIVATE_HOST.fullmatch(url.hostname) and url.hostname in private_hosts.split(",")
     return url.scheme == "https" or url.scheme == "http" and (url.hostname in {"localhost", "127.0.0.1"} or bool(listed))
-
-
-def is_opaque(token: str) -> bool:
-    """Auth issues three-part JWTs and KronIAM issues opaque access tokens."""
-    return "." not in token

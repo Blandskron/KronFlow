@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.ingest.whatsapp import router as whatsapp_ingest_router
 from app.api.internal.context import router as internal_context_router, shared_router as shared_context_router
 from app.api.internal.email_events import router as internal_email_events_router
+from app.api.internal.identity import router as internal_identity_router
 from app.api.internal.metrics import router as internal_metrics_router
 from app.api.internal.migrations import router as internal_migrations_router
 from app.api.internal.product_privacy import router as privacy_router
@@ -88,6 +89,7 @@ app.include_router(shared_tenants_router)
 app.include_router(internal_migrations_router)
 app.include_router(internal_metrics_router)
 app.include_router(internal_email_events_router)
+app.include_router(internal_identity_router)
 app.include_router(internal_context_router)
 app.include_router(shared_context_router)
 app.include_router(whatsapp_ingest_router)

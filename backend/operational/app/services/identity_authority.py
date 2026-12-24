@@ -95,7 +95,11 @@ def check_auth(engine, actor_id, issued_at=None):
 
 
 def external_session(engine, issuer, subject, issued_at, tenant_id=None):
-    """Resolve (issuer, subject) to the actor and its live product context per active tenant."""
+    """Resolve (issuer, subject) to the actor and its live product context per active tenant.
+
+    Without a tenant to enter, and only if nobody suspended one, the list is empty: that person may
+    create a company or accept an invitation, and nothing else. The actor is None until then.
+    """
     for attempt in range(PENDING_ATTEMPTS):
         try:
             return read_session(engine, issuer, subject, issued_at, tenant_id)
@@ -110,11 +114,13 @@ def read_session(engine, issuer, subject, issued_at, tenant_id):
     with s.bind(engine).connect() as conn:
         if conn.dialect.name == "postgresql":
             conn = conn.execution_options(isolation_level="REPEATABLE READ")
-        if conn.scalar(select(s.writer.c.mode)) != "product":
-            raise s.SnapshotError("product administration is not authoritative")
         link = conn.execute(
             select(links).where(links.c.issuer == issuer, links.c.subject == subject)
         ).mappings().one_or_none()
+        if link is None and tenant_id is None:
+            return {"actor_id": None, "tenants": []}
+        if conn.scalar(select(s.writer.c.mode)) != "product":
+            raise s.SnapshotError("product administration is not authoritative")
         if link is None or link["state"] != "external" or issued_at <= link["cut_at"]:
             raise Denied
 
@@ -137,6 +143,8 @@ def read_session(engine, issuer, subject, issued_at, tenant_id):
         )
         if waiting:
             raise Pending(waiting)
+        held = [s.memberships.c.user_id == actor_id, s.memberships.c.status.in_(["active", "suspended"])]
+        free = tenant_id is None and conn.scalar(select(s.memberships.c.id).where(*held).limit(1)) is None
         rows = {
             s.actors: load(s.actors, s.actors.c.id == actor_id),
             s.permissions: load(s.permissions),
@@ -148,7 +156,7 @@ def read_session(engine, issuer, subject, issued_at, tenant_id):
             },
         }
     actor = rows[s.actors].get(actor_id)
-    if not actor or not actor["is_active"] or not tenants:
+    if not actor or not actor["is_active"] or not (tenants or free):
         raise Denied
     # Only this actor's memberships were loaded, so other people's assignments are left out.
     rows[s.membership_roles] = {

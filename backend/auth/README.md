@@ -2,7 +2,7 @@
 
 Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Gestiona usuarios humanos, registro y verificación por correo, Google Identity Services, tenants y membresías, RBAC, sesiones, JWT RS256, MFA TOTP y auditoría. También coordina el aprovisionamiento del runtime de cada tenant con `operational`.
 
-> **Retirada planificada.** Este servicio se sustituirá por KronIAM 1.0.0 y por módulos propios de Operational. Hasta completar la fase 9 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas) sigue siendo la única autoridad de identidad. El destino de cada ruta está en el [inventario](../../ARCHITECTURE.md#inventario-y-destino).
+> **Retirada planificada.** Este servicio se sustituirá por KronIAM 1.0.0 y por módulos propios de Operational. Hasta completar la fase 9 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas) sigue atendiendo a sus propias cuentas y empresas, separadas de las de [KronIAM](../operational/README.md#personas-empresas-y-equipo-de-kroniam). El destino de cada ruta está en el [inventario](../../ARCHITECTURE.md#inventario-y-destino).
 
 ## Piloto administrativo de la tarea 12
 

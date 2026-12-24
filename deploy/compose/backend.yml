@@ -120,13 +120,17 @@ services:
       JWT_PUBLIC_KEY: ${OPERATIONAL_JWT_PUBLIC_KEY:-}
       # Webchat replies come from the agent (internal route, X-Internal-Token); unset falls back to a fixed reply.
       AGENT_CORE_URL: ${AGENT_CORE_URL:-http://agent:8002}
-      # Where KronIAM is and what its tokens for this service are for. init writes the client and its
-      # secret. The profile stays disabled: Auth is the only authority.
+      # People of KronIAM, next to those of Auth. init writes the client, its secret and the organization.
+      EXTERNAL_IDENTITY_ENABLED: ${EXTERNAL_IDENTITY_ENABLED:-true}
+      JWT_REVOCATION_REQUIRED: "true"
       EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       EXTERNAL_IDENTITY_INTROSPECTION_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}/oauth/introspect
       EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
       EXTERNAL_IDENTITY_RESOURCE: https://operational.kronflow.internal
-      EXTERNAL_IDENTITY_ORGANIZATION: ${KRONIAM_ORGANIZATION:-}
+      # Whoever proves this email in KronIAM administers the installation: plans of the companies. Only once.
+      INITIAL_ADMIN_EMAIL: ${KRONIAM_OWNER_EMAIL:-admin@example.com}
+      # Links of the invitations.
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       CORS_ALLOWED_ORIGINS: ${OPERATIONAL_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${LANDING_PORT:-8080},http://127.0.0.1:${LANDING_PORT:-8080},http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081},http://localhost:8000,http://127.0.0.1:8000}
     depends_on:
       postgres:
@@ -135,6 +139,8 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      kroniam-clients:
+        condition: service_completed_successfully
     volumes:
       - ${KRONFLOW_JWT_PUBLIC_MOUNT:-kronflow-jwt-public}:/keys:ro
       - kronflow-operational-config:/run/kronflow:ro
@@ -230,13 +236,13 @@ services:
       CHAT_COMPLETION_MAX_TOKENS: ${CHAT_COMPLETION_MAX_TOKENS:-2000}
       CHAT_COMPLETION_TEMPERATURE: ${CHAT_COMPLETION_TEMPERATURE:-0.3}
       CHAT_COMPLETION_TIMEOUT_SECONDS: ${CHAT_COMPLETION_TIMEOUT_SECONDS:-60}
-      # Where KronIAM is and what its tokens for this service are for. init writes the client and its
-      # secret. The profile stays disabled: Auth is the only authority.
+      # People of KronIAM, next to those of Auth. init writes the client, its secret and the organization.
+      EXTERNAL_IDENTITY_ENABLED: ${EXTERNAL_IDENTITY_ENABLED:-true}
+      JWT_REVOCATION_REQUIRED: "true"
       EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       EXTERNAL_IDENTITY_INTROSPECTION_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}/oauth/introspect
       EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
       EXTERNAL_IDENTITY_RESOURCE: https://agent.kronflow.internal
-      EXTERNAL_IDENTITY_ORGANIZATION: ${KRONIAM_ORGANIZATION:-}
     depends_on:
       auth:
         condition: service_healthy

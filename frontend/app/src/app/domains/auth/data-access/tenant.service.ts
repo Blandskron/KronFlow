@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
-import { API_BASE_URL } from '@core/config/api.config';
+import { API_BASE_URL, OPERATIONAL_API_BASE_URL } from '@core/config/api.config';
 import { ApiResponse } from '@shared/types/api.types';
 import {
   InviteMemberResponse,
@@ -11,20 +11,46 @@ import {
   TenantMembership,
   TenantUpdateRequest
 } from '../domain/auth.model';
+import { AuthService } from './auth-api.service';
 
 @Injectable({ providedIn: 'root' })
 export class TenantService {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
+
+  /** Companies of KronIAM accounts live in Operational, which takes the company from the session. */
+  private url(tenantId: number, authPath: string, path: string): string {
+    return this.auth.externalSession() ? `${OPERATIONAL_API_BASE_URL}/company${path}` : `${API_BASE_URL}/tenants/${tenantId}/${authPath}`;
+  }
+
+  /** Every field of the company. The KronIAM session only carries what the frame of the CRM shows. */
+  getCompany(): Observable<Partial<Tenant>> {
+    return this.http.get<ApiResponse<Partial<Tenant>>>(`${OPERATIONAL_API_BASE_URL}/company`).pipe(map((response) => response.data));
+  }
+
+  approveInvitation(invitationId: number): Observable<TenantInvitation> {
+    return this.closeInvitation(invitationId, 'approve');
+  }
+
+  revokeInvitation(invitationId: number): Observable<TenantInvitation> {
+    return this.closeInvitation(invitationId, 'revoke');
+  }
+
+  private closeInvitation(invitationId: number, action: 'approve' | 'revoke'): Observable<TenantInvitation> {
+    return this.http
+      .post<ApiResponse<TenantInvitation>>(`${OPERATIONAL_API_BASE_URL}/company/invitations/${invitationId}/${action}`, {})
+      .pipe(map((response) => response.data));
+  }
 
   listMembers(tenantId: number): Observable<TenantMembership[]> {
     return this.http
-      .get<ApiResponse<TenantMembership[]>>(`${API_BASE_URL}/tenants/${tenantId}/members/`)
+      .get<ApiResponse<TenantMembership[]>>(this.url(tenantId, 'members/', '/members'))
       .pipe(map((response) => response.data));
   }
 
   updateTenant(tenantId: number, request: TenantUpdateRequest): Observable<Tenant> {
     return this.http
-      .patch<ApiResponse<Tenant> | Tenant>(`${API_BASE_URL}/tenants/${tenantId}/`, request)
+      .patch<ApiResponse<Tenant> | Tenant>(this.url(tenantId, '', ''), request)
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -41,13 +67,13 @@ export class TenantService {
     request: { email: string; role_code: string; expires_in_days?: number }
   ): Observable<InviteMemberResponse> {
     return this.http
-      .post<ApiResponse<InviteMemberResponse>>(`${API_BASE_URL}/tenants/${tenantId}/invite/`, request)
+      .post<ApiResponse<InviteMemberResponse>>(this.url(tenantId, 'invite/', '/invitations'), request)
       .pipe(map((response) => response.data));
   }
 
   listInvitations(tenantId: number): Observable<TenantInvitation[]> {
     return this.http
-      .get<ApiResponse<TenantInvitation[]>>(`${API_BASE_URL}/tenants/${tenantId}/invitations/`)
+      .get<ApiResponse<TenantInvitation[]>>(this.url(tenantId, 'invitations/', '/invitations'))
       .pipe(map((response) => response.data));
   }
 
@@ -57,13 +83,13 @@ export class TenantService {
     request: { role_codes?: string[]; status?: string }
   ): Observable<TenantMembership> {
     return this.http
-      .patch<ApiResponse<TenantMembership>>(`${API_BASE_URL}/tenants/${tenantId}/members/${membershipId}/`, request)
+      .patch<ApiResponse<TenantMembership>>(this.url(tenantId, `members/${membershipId}/`, `/members/${membershipId}`), request)
       .pipe(map((response) => response.data));
   }
 
   removeMember(tenantId: number, membershipId: number): Observable<TenantMembership> {
     return this.http
-      .delete<ApiResponse<TenantMembership>>(`${API_BASE_URL}/tenants/${tenantId}/members/${membershipId}/`)
+      .delete<ApiResponse<TenantMembership>>(this.url(tenantId, `members/${membershipId}/`, `/members/${membershipId}`))
       .pipe(map((response) => response.data));
   }
 

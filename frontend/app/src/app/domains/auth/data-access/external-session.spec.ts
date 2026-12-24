@@ -13,6 +13,7 @@ import {
 } from '@core/config/api.config';
 import { authInterceptor } from '@core/interceptors/auth.interceptor';
 import { AuthService } from './auth-api.service';
+import { TenantService } from './tenant.service';
 
 const TENANT = { id: 3, slug: 'uno', name: 'Uno', status: 'active', plan: 'pro', subscription_status: 'active' };
 const SESSION = {
@@ -230,6 +231,64 @@ describe('KronIAM session', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/second-factor'], { queryParams: { return_to: '/app/leads' } });
     auth.startExternalLogin('/app/leads', true);
     expect(location.assign).toHaveBeenLastCalledWith('/bff/login?return_to=%2Fapp%2Fleads&again=true');
+  });
+
+  it('creates a company and opens it with a full navigation', () => {
+    setup('/bff');
+    start();
+    const request = { name: 'Café', country: 'CL' };
+    let failure: { code: string; message: string } | undefined;
+    auth.completeTenantOnboarding(request).subscribe({ error: (error) => (failure = error) });
+    mock.expectOne('/bff/companies').flush({ code: 'COMPANY_LIMIT', message: 'Máximo.' }, { status: 409, statusText: '' });
+    expect([failure?.code, auth.isLoading()]).toEqual(['COMPANY_LIMIT', false]);
+    auth.completeTenantOnboarding(request).subscribe();
+    const { request: sent } = mock.expectOne('/bff/companies');
+    expect(sent.body).toEqual(request);
+    expect(sent.headers.get('X-KronFlow-CSRF')).toBe('csrf-1');
+    expect(location.assign).not.toHaveBeenCalled();
+  });
+
+  it('opens the company of an invitation only when it was accepted', () => {
+    setup('/bff');
+    start();
+    const waiting = vi.fn();
+    auth.acceptInvitation('token').subscribe(waiting);
+    const first = mock.expectOne('/bff/invitations/accept');
+    expect(first.request.body).toEqual({ token: 'token' });
+    first.flush({ data: { invitation: { standing: 'waiting' }, session: null } });
+    expect(waiting).toHaveBeenCalledTimes(1);
+    expect(location.assign).not.toHaveBeenCalled();
+    auth.acceptInvitation('token').subscribe(waiting);
+    mock.expectOne('/bff/invitations/accept').flush({ data: { invitation: { standing: 'accepted' }, session: SESSION } });
+    expect(waiting).toHaveBeenCalledTimes(1);
+    expect(location.assign).toHaveBeenCalledWith('/app/home');
+  });
+
+  it('manages the team where the company lives', () => {
+    setup('/bff');
+    const tenants = TestBed.inject(TenantService);
+    const calls: [() => { subscribe(): unknown }, string, string, string | null][] = [
+      [() => tenants.updateTenant(3, { name: 'A' }), 'PATCH', '', ''],
+      [() => tenants.listMembers(3), 'GET', '/members', 'members/'],
+      [() => tenants.updateMember(3, 8, { role_codes: ['VIEWER'] }), 'PATCH', '/members/8', 'members/8/'],
+      [() => tenants.removeMember(3, 8), 'DELETE', '/members/8', 'members/8/'],
+      [() => tenants.listInvitations(3), 'GET', '/invitations', 'invitations/'],
+      [() => tenants.inviteMember(3, { email: 'a@example.test', role_code: 'VIEWER' }), 'POST', '/invitations', 'invite/'],
+      [() => tenants.getCompany(), 'GET', '', null],
+      [() => tenants.approveInvitation(5), 'POST', '/invitations/5/approve', null],
+      [() => tenants.revokeInvitation(5), 'POST', '/invitations/5/revoke', null]
+    ];
+    for (const [call, method, , authPath] of calls) {
+      if (authPath !== null) {
+        call().subscribe();
+        mock.expectOne({ method, url: `${API_BASE_URL}/tenants/3/${authPath}` }).flush({ success: true, data: {} });
+      }
+    }
+    start();
+    for (const [call, method, path] of calls) {
+      call().subscribe();
+      mock.expectOne({ method, url: `/bff/api/operational/company${path}` }).flush({ success: true, data: {} });
+    }
   });
 
   it('starts sign-in and changes tenant with a full navigation', () => {

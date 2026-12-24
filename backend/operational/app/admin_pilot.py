@@ -6,10 +6,9 @@ from functools import lru_cache
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.schemas.identity import ExternalSubject
+from app.schemas.identity import AuthAuthority
 from app.services import identity_authority as identity
 from app.services.admin_migrations import product_engine, require_current
 from app.services.admin_writer import Pending, change, dispatch, lookup, settle
@@ -59,34 +58,14 @@ async def command(
         raise HTTPException(503, "Administrative store unavailable") from None
 
 
-class AuthAuthority(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    actor_id: int = Field(gt=0, lt=2**63)
-    issued_at: float | None = None
-
-
-def decide(operation, *args):
+@app.post("/internal/identity/v1/auth")
+def auth_authority(body: AuthAuthority, x_internal_token: str = Header(default="")):
+    """Auth asks here before it issues. The APIs ask Operational, which serves the same decision."""
+    authenticate(x_internal_token)
     try:
-        return operation(staging_engine(), *args)
+        identity.check_auth(staging_engine(), body.actor_id, body.issued_at)
     except identity.Denied:
         raise HTTPException(403, "Identity not authorized") from None
     except (KeyError, ValueError, SQLAlchemyError):
         raise HTTPException(503, "Identity context unavailable") from None
-
-
-@app.post("/internal/identity/v1/auth")
-def auth_authority(body: AuthAuthority, x_internal_token: str = Header(default="")):
-    authenticate(x_internal_token)
-    decide(identity.check_auth, body.actor_id, body.issued_at)
     return {"authority": "auth"}
-
-
-@app.post("/internal/identity/v1/context")
-def external_context(body: ExternalSubject, x_internal_token: str = Header(default="")):
-    authenticate(x_internal_token)
-    context = decide(
-        identity.external_context, body.issuer, body.subject, body.tenant_id, body.issued_at
-    )
-    # Without the credential of the BFF nobody has a second factor.
-    credentials = os.environ.get("ADMIN_PILOT_BFF_TOKEN", "")
-    return {**context, "second_factor_at": identity.second_factor_at(body.sign_in, body.token_digest, credentials)}

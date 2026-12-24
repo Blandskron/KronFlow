@@ -55,7 +55,7 @@ En el monorepo se levanta con `docker compose up --build --wait` desde la raíz 
 | `OPERATOR_TOKEN` | — | Credencial del operador para `/internal/metrics` |
 | `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | — | Clave pública RS256 de `auth` |
 | `JWT_AUDIENCE` / `JWT_ISSUER` | `kronflow` / `kronflow-auth` | Más `JWT_LEGACY_*` aceptados durante la transición |
-| `EXTERNAL_IDENTITY_*` | desactivado | Acepta tokens de KronIAM con audiencia y organización propias, solo con la cabecera `X-KronFlow-Identity` que añade el BFF. Operational resuelve el contexto. [Laboratorio](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22) |
+| `EXTERNAL_IDENTITY_*` | desactivado, activo en Compose | Acepta tokens de KronIAM con audiencia y organización propias, solo con la cabecera `X-KronFlow-Identity` que añade el BFF. Operational resuelve el contexto en `OPERATIONAL_SERVICE_URL`, con `INTERNAL_TOKEN`. [Laboratorio](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22) |
 | `REDIS_URL` | — | Marcas de revocación de `auth` (la misma base donde las escribe). En Compose, con un [usuario de solo lectura](../../deploy/README.md#usuarios-de-redis) |
 | `CORS_ALLOWED_ORIGINS` | `localhost:4200,8080` | Lista JSON o separada por comas |
 | `MAX_UPLOAD_BYTES`, `ALLOWED_UPLOAD_EXTENSIONS`, `LOW_CONFIDENCE_THRESHOLD` | 5 MiB, ver arriba, `0.35` | Contexto y umbral de derivación |

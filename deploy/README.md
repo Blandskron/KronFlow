@@ -1,10 +1,10 @@
 # KronFlow Deployment (`deploy/`)
 
-El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys`, `kroniam` y `gateway`. El CRM está en `https://crm.kronflow.localhost:8443`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
+El [Compose raíz](../compose.yaml) (`kronflow-stack`) incluye este directorio. Ejecuta `docker compose up --build --wait` desde la raíz del repositorio para levantar `auth`, `operational`, `agent`, `app`, `landing`, `postgres`, `redis`, `mail`, `baileys`, `kroniam`, `bff` y `gateway`. El CRM está en `https://crm.kronflow.localhost:8443`. Para el entorno demo con el superusuario inicial de BLANDSKRON y contexto de ejemplo, usa `docker compose -f compose.demo.yaml up --build --wait`. Consulta [la guía raíz](../README.md) y [el historial de migración](../CHANGELOG.md).
 
 ## KronIAM
 
-[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo, en su perfil de producción: PostgreSQL propio, secretos en archivos y el gateway como única puerta. No requiere pasos previos. **Auth sigue siendo la única autoridad:** la cuenta de KronIAM no sirve para entrar al CRM y KronFlow arranca y atiende aunque esté apagado. El cambio sigue el [roadmap](../ARCHITECTURE.md#fases-y-tareas).
+[kroniam.yml](compose/kroniam.yml) forma parte del stack normal y de la demo, en su perfil de producción: PostgreSQL propio, secretos en archivos y el gateway como única puerta. No requiere pasos previos. **Se puede entrar al CRM con una cuenta de KronIAM o con una de Auth**, que son personas distintas aunque compartan correo. Auth se retira al final del [roadmap](../ARCHITECTURE.md#solo-kroniam-sin-convivencia). Con KronIAM apagado, las sesiones de Auth siguen funcionando.
 
 El primer arranque crea al propietario `admin@example.com`, o el de `KRONIAM_OWNER_EMAIL`, sin contraseña conocida. Para elegirla, pedir un enlace de un solo uso, válido 15 minutos, y abrirlo. En la demo, añadir `-f compose.demo.yaml` después de `docker compose`.
 
@@ -16,11 +16,12 @@ docker compose exec kroniam kroniam recover owner --email admin@example.com
 | --- | --- |
 | `kroniam-postgres` | Base propia, en una red que solo comparte con KronIAM. Este entra con un rol sin privilegios de administración |
 | `kroniam-init` | Migra, crea al propietario y [registra los clientes](#clientes-de-kronflow). Repetirlo no cambia nada |
-| `kroniam-clients` | Entrega al BFF y a las API los identificadores de sus clientes |
+| `kroniam-clients` | Entrega al BFF y a las API los identificadores de sus clientes y de la organización predeterminada, la única que puede entrar. Los tres esperan a que termine |
 | `kroniam` | Consola y OpenID Connect. Solo cree la dirección del cliente que le da el gateway |
 | `kroniam-maintenance` | Borra una vez al día sesiones, tokens y auditoría caducados |
 
 - **Dirección:** `https://id.kronflow.localhost:8443`, provisional hasta elegir el dominio definitivo. Sale de `GATEWAY_IDENTITY_HOST` y `GATEWAY_PORT` y es también el issuer: **cambiarla después obliga a crear otra instancia.** Elegirla antes del primer arranque.
+- **Primer administrador de KronFlow:** quien entra al CRM con ese mismo correo, **verificado** en KronIAM. El propietario se crea sin verificar: hace falta configurar antes el correo de KronIAM y abrir el enlace de confirmación en su página de cuenta. Sin él, todo funciona salvo cambiar planes.
 - **Dirección interna:** Operational, Agent y el BFF usan `http://kroniam:8000`, dentro de la red `identity`, y ven el mismo issuer público. Solo admiten HTTP hacia los nombres que Compose les indica.
 - **Datos:** volúmenes `kroniam-postgres-18-cluster` y `kroniam-instance`. Las claves están en `kronflow-kroniam-config`: **sin su `master_key`, una copia de la base no sirve.** Copiar los tres y guardar esa clave aparte. La restauración se ensaya en la tarea F2-04.
 - **Versión:** `latest` sigue la rama principal de KronIAM y puede fallar por un cambio suyo. `KRONIAM_IMAGE=blandskron/kroniam:1.0.1` la fija. **Fijarla es obligatorio antes de la primera persona real.** Para actualizar, copiar antes los volúmenes y ejecutar `docker compose pull` y `docker compose up --wait`: migra la base y no hay vuelta atrás sin la copia.
@@ -51,9 +52,13 @@ Para usar otra instancia, con HTTPS y un certificado de confianza:
 
 1. En `.env`, `KRONIAM_ISSUER=https://id.example.org`, sin barra final, y `KRONIAM_REPLICAS=0`. Ejecutar `docker compose run --rm init`.
 2. Llevar por un canal cifrado la carpeta `clients` del volumen `kronflow-kroniam-config`, que contiene secretos, y registrar allí cada manifiesto: `kroniam register-application operational.toml` y lo mismo con `agent.toml`. Borrarla del servidor al terminar.
-3. Con los cuatro `client_id` que responde, `KRONIAM_CLIENT_IDS=operational-web=…,operational-api=…,agent-web=…,agent-api=…` y `docker compose up --wait`.
+3. Con los cuatro `client_id` que responde, `KRONIAM_CLIENT_IDS=operational-web=…,operational-api=…,agent-web=…,agent-api=…`, `KRONIAM_ORGANIZATION=<uuid>` y `docker compose up --wait`. El UUID aparece en la dirección de su consola, `/console/organizations/<uuid>/`.
 
-Una instancia de KronIAM sirve a un solo KronFlow: los códigos y las audiencias son únicos. Para usar el BFF, `KRONIAM_ORGANIZATION` lleva el [identificador de la organización](../backend/bff/README.md#compose) en esa instancia.
+Una instancia de KronIAM sirve a un solo KronFlow: los códigos y las audiencias son únicos.
+
+### Desactivar la entrada con KronIAM
+
+`EXTERNAL_IDENTITY_ENABLED=false` en `.env`, `docker compose up --wait` y `docker compose stop bff`. Las API rechazan esas cuentas al momento y Auth no cambia. Las empresas creadas con KronIAM se conservan y vuelven al quitar la variable. El CRM sigue mostrando el botón, que avisa de que no está disponible.
 
 ### Actualizar desde el KronIAM de `localhost:8090`
 
@@ -153,7 +158,7 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 - `compose/email.yml`: ejecuta `mail`, sin acceso a PostgreSQL, con su usuario de Redis y la base 1.
 - `compose/whatsapp.yml`: ejecuta [baileys](../backend/baileys/README.md) en la red interna; las sesiones vinculadas persisten en `baileys-lab-sessions`.
 - `compose/networks.yml`: las [redes](#redes) de todos los módulos.
-- `compose/bff.yml`: ejecuta [bff](../backend/bff/README.md), apagado salvo con `COMPOSE_PROFILES=bff`.
+- `compose/bff.yml`: ejecuta [bff](../backend/bff/README.md), la sesión de KronIAM.
 - `compose/diagnostics.yml`: opcional, [abre los puertos directos](#diagnóstico-y-vuelta-atrás) en este equipo.
 - `compose/gateway.yml`: ejecuta [gateway](#gateway) y `gateway-cert`, que crea el certificado local.
 - `.env.example`: overrides opcionales equivalentes a los de la raíz.
@@ -209,7 +214,7 @@ Para un laboratorio vacío, Compose propaga `TENANT_LIFECYCLE_ENABLED` a Auth, O
 | Baileys | Operational | Ingesta de WhatsApp |
 | Baileys | Agent | Turnos de WhatsApp |
 | Mail | Operational | [Rebotes y quejas](../backend/mail/README.md#rebotes-y-quejas) de correo |
-| BFF | Operational | Quién es la persona que entra con KronIAM |
+| BFF | Operational | Quién es la persona que entra con KronIAM, alta de su empresa e invitaciones |
 | Operador | Operational, Agent y Baileys | Métricas, migraciones y sesión de laboratorio. Una credencial por servicio, en su archivo `operator_token` |
 
 - **Actualizar:** `docker compose up --build --wait --remove-orphans`. No hay que configurar nada.
@@ -258,7 +263,7 @@ En una exportación limpia y el entorno aislado del ensayo administrativo, ejecu
 3. En Auth ejecutar `python manage.py privacy_cutover product`. Verificar conteo, huellas y paridad. Ante errores mantener la pausa y conciliar. Solo tras verificar, reiniciar en product. Probar exportación propia, permisos de equipo, avatar y auditoría cruzada. La copia local se mantiene para compatibilidad durante la transición.
 4. Para restaurar, aislar primero el destino. Recuperar las bajas de Auth y el diario product_erasures desde una fuente posterior a la copia. Conservar identificadores y volver a aplicar las revocaciones de Auth antes de reabrir. Para revertir las lecturas ejecutar en paused `python manage.py privacy_cutover auth`, comprobar los archivos reconstruidos y las bajas, y solo entonces volver a auth. Si se perdió el diario o aparecen usuarios activos con bajas no levantar el servicio.
 
-KronIAM es independiente de PRODUCT_PRIVACY_MODE. No configurar su issuer en las APIs del CRM.
+KronIAM es independiente de PRODUCT_PRIVACY_MODE. No configurar su issuer en ese ensayo.
 
 ## Laboratorio OIDC de la tarea 21
 
@@ -292,24 +297,24 @@ docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_apis.py
 ```
 
-El ensayo cubre ambos emisores: cada API rechaza un token de Auth por el canal de KronIAM y al revés, responde `401` a un token no válido y `503` si el proveedor o el contexto no responden.
+El ensayo cubre ambos emisores: cada API rechaza un token de Auth por el canal de KronIAM y al revés, responde `401` a un token no válido y `503` si el proveedor o el contexto no responden. Operational sirve el contexto y Agent se lo pregunta.
 
 La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo que excluye `.env` y claves locales. PostgreSQL, Redis, cuentas, claves y secretos se crean en tmpfs dentro de una red interna sin puertos publicados. La salida muestra solo etiquetas y códigos HTTP. Con las imágenes construidas tarda cerca de un minuto.
 
 | Variable del perfil en Operational y Agent | Uso |
 | --- | --- |
-| `EXTERNAL_IDENTITY_ENABLED` | `false` por defecto. Con `true` el servicio no arranca si falta un valor o si `JWT_REVOCATION_REQUIRED` no está activo. |
-| `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL`, `EXTERNAL_IDENTITY_CONTEXT_URL` | HTTPS o loopback. Las dos últimas, también HTTP hacia un nombre de `EXTERNAL_IDENTITY_PRIVATE_HOSTS`. |
+| `EXTERNAL_IDENTITY_ENABLED` | `false` por defecto, `true` en Compose. Con `true` el servicio no arranca si falta un valor o si `JWT_REVOCATION_REQUIRED` no está activo. |
+| `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL` | HTTPS o loopback. La segunda, también HTTP hacia un nombre de `EXTERNAL_IDENTITY_PRIVATE_HOSTS`. |
 | `EXTERNAL_IDENTITY_PRIVATE_HOSTS` | Nombres de una red privada, separados por comas y sin espacios. Nunca direcciones IP ni nombres con dominio. |
 | `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |
 | `EXTERNAL_IDENTITY_ORGANIZATION` | Identificador (UUID) de la única organización de KronIAM admitida. No decide la empresa ni los permisos. |
-| `EXTERNAL_IDENTITY_CONTEXT_TOKEN` | Mismo valor que `ADMIN_PILOT_INTERNAL_TOKEN`, distinto de `INTERNAL_TOKEN`. |
-| `ADMIN_PILOT_BFF_TOKEN` | Solo en el proceso del contexto. Mismo valor que `BFF_CONTEXT_TOKEN`: verifica cómo entró la persona. Sin él, nadie tiene segundo factor. |
+| `BFF_CALLER_TOKEN` | Solo en Operational. Mismo valor que `BFF_CONTEXT_TOKEN`: verifica cómo entró la persona. Sin él, nadie tiene segundo factor. |
+| `INITIAL_ADMIN_EMAIL`, `APP_PUBLIC_URL` | Solo en Operational. [Primer administrador e invitaciones](../backend/operational/README.md#personas-empresas-y-equipo-de-kroniam). |
 | `EXTERNAL_IDENTITY_MAX_TOKEN_SECONDS` | Vida del access token del proveedor, 600 en KronIAM 1.0.0. Una vida mayor se rechaza. |
 
 El emisor lo decide la cabecera `X-KronFlow-Identity: kroniam`, que añade el BFF y borra el gateway. Sin ella solo vale Auth.
 
-En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Activar primero el control en Auth y después el perfil en ambas API. Compose ya indica dónde está KronIAM, la audiencia y el cliente de cada API, pero no ofrece el interruptor: Auth sigue siendo la única autoridad hasta F9-02.
+En Auth, `IDENTITY_AUTHORITY_ENFORCED=true` exige además el [piloto administrativo](../backend/auth/README.md#piloto-administrativo-de-la-tarea-12). Solo hace falta para pasar a KronIAM una cuenta que ya existe en Auth, y Compose no lo usa: activar primero el control en Auth y después el perfil en ambas API.
 
 Para revertir antes de un piloto, desactivar el perfil en ambas API y después el control en Auth. Si ya hubo personas con autoridad externa, aplicar antes la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia): bloquear, comprobar bajas y MFA, volver a `legacy` y exigir una entrada nueva. Ante una interrupción, retirar solo los recursos con prefijo kf22.
 
@@ -320,13 +325,14 @@ Para revertir antes de un piloto, desactivar el perfil en ambas API y después e
 ```sh
 docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_bff.py
+python deploy/bootstrap/oidc-lab/run_bff.py companies
 python deploy/bootstrap/oidc-lab/run_bff.py withdrawal
 ```
 
-El segundo mide cuánto sobrevive un acceso retirado: ocho formas de perderlo, cada una con dos pestañas y una respuesta en curso, y una novena persona que lo conserva. Falla si el peor valor llega a 60 segundos.
+`companies` parte de una instalación sin empresas de KronIAM: alta, primer administrador, invitaciones con y sin correo verificado, cambio de rol, retirada y plan. `withdrawal` mide cuánto sobrevive un acceso retirado: ocho formas de perderlo, cada una con dos pestañas y una respuesta en curso, y una novena persona que lo conserva. Falla si el peor valor llega a 60 segundos.
 
 El CRM usa `https://127.0.0.1:8802`, con un certificado efímero y cookies `__Host-`, y el proveedor `localhost`. Son sitios distintos para el navegador, por lo que las cookies `SameSite` se prueban en condiciones reales. Participan dos personas, una de ellas sin empresa al principio. No se publica ningún puerto.
 
 El laboratorio arranca el servicio [bff](../backend/bff/README.md), donde están sus variables, y lo publica con [bff.nginx.conf](bootstrap/oidc-lab/bff.nginx.conf). En Compose lo publica el [gateway](#gateway).
 
-Para revertir, publicar Angular sin `BFF_PUBLIC_PATH` y [desactivar el servicio](../backend/bff/README.md#compose). Eliminar después las claves `kronflow:bff:*` de su base de Redis y revocar las sesiones en KronIAM. Aplicar la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia) a cada persona con autoridad externa. Las sesiones de Auth no cambian. Ante una interrupción, retirar solo los recursos con prefijo kf23.
+Para revertir, publicar Angular sin `BFF_PUBLIC_PATH` y [desactivar la entrada](#desactivar-la-entrada-con-kroniam). Eliminar después las claves `kronflow:bff:*` de su base de Redis y revocar las sesiones en KronIAM. Aplicar la [regla R](../ARCHITECTURE.md#contrato-objetivo-y-coexistencia) a cada persona con autoridad externa. Las sesiones de Auth no cambian. Ante una interrupción, retirar solo los recursos con prefijo kf23.

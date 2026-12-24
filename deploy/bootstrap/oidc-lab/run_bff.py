@@ -2,6 +2,7 @@
 
     python run_bff.py              sign-in, renewal, second factor and sign-out
     python run_bff.py withdrawal   how long a withdrawn access survives in open tabs and answers
+    python run_bff.py companies    a new company, its first administrator, its invitations and its roles
 """
 
 import json
@@ -28,6 +29,15 @@ from capabilities import services
 from capabilities.catalog import CATALOG, PASSKEYS
 services.add(CATALOG[PASSKEYS], CLI)
 services.activate(CATALOG[PASSKEYS], CLI)
+"""
+# What a person does with the link that KronIAM sends to their email. This lab sends none.
+VERIFY = """
+import os, sys, django
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+django.setup()
+from accounts.models import User
+from django.utils import timezone
+assert User.objects.filter(email=sys.argv[1]).update(email_verified_at=timezone.now()) == 1
 """
 PIPE = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8")
 
@@ -101,6 +111,9 @@ def main(script):
                     continue
                 if action == "@PROVIDER_DOWN":
                     docker("exec", name, "python", "-c", SERVE_DOWN)
+                    answer = "null"
+                elif action.startswith("@VERIFY "):
+                    docker("exec", name, "python", "-c", VERIFY, action.split(" ")[1])
                     answer = "null"
                 else:
                     answer = ask(api, action[1:])

@@ -139,7 +139,7 @@ def redis(work):
 
 
 def prepare(config, work, cleanup, both_tenants=False, cases=()):
-    """Auth, Operational, Agent and the administrative pilot with synthetic accounts."""
+    """Auth, Operational and Agent with synthetic accounts. Only Auth asks the administrative pilot."""
     data = work / "pg"
     quiet = dict(check=True, stdout=subprocess.DEVNULL)
     subprocess.run([BINARIES / "initdb", "-D", data, "-A", "trust", "-U", "pilot", "--no-locale", "-E", "UTF8"], **quiet)
@@ -160,13 +160,13 @@ def prepare(config, work, cleanup, both_tenants=False, cases=()):
     runpy.run_path(str(AUTH / "scripts/generate_jwt_keys.py"))
     # The same database, as in Compose: the administrative tables have their own schema.
     stage = "postgresql+psycopg://pilot@127.0.0.1:55431/runtime"
-    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token, ADMIN_PILOT_BFF_TOKEN=bff_token))
+    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
     common = dict(
         JWT_PUBLIC_KEY_PATH=str(work / "public.pem"), JWT_REVOCATION_REQUIRED="true",
         REDIS_URL="redis://127.0.0.1:16379/0", EXTERNAL_IDENTITY_ENABLED="true",
-        EXTERNAL_IDENTITY_ISSUER=config["issuer"], EXTERNAL_IDENTITY_CONTEXT_URL="http://127.0.0.1:18091",
+        EXTERNAL_IDENTITY_ISSUER=config["issuer"],
         EXTERNAL_IDENTITY_INTROSPECTION_URL=config["issuer"] + "/oauth/introspect",
-        EXTERNAL_IDENTITY_CONTEXT_TOKEN=pilot_token, EXTERNAL_IDENTITY_ORGANIZATION=config["organization"],
+        EXTERNAL_IDENTITY_ORGANIZATION=config["organization"],
     )
 
     def client(name):
@@ -179,6 +179,7 @@ def prepare(config, work, cleanup, both_tenants=False, cases=()):
     start(cleanup, "app.main:app", PORTS["operational"], OP, {
         **common, **client("operational"), "INTERNAL_TOKEN": internal, "AGENT_CALLER_TOKEN": agent_token,
         "BFF_CALLER_TOKEN": bff_token, "TENANT_LIFECYCLE_ENABLED": "true",
+        "APP_PUBLIC_URL": "https://127.0.0.1:8802", "INITIAL_ADMIN_EMAIL": "owner@example.com",
         "DATABASE_URL": stage,
     })
     start(cleanup, "app.main:app", PORTS["agent"], AGENT, {

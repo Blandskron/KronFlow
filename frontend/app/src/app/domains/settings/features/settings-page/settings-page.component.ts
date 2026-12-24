@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { finalize } from 'rxjs';
 import { LucideCopy, LucideRefreshCw, LucideSave, LucideSend, LucideTrash2, LucideUpload } from '@lucide/angular';
-import { InviteMemberResponse, TenantInvitation, TenantMembership } from '@domains/auth/domain/auth.model';
+import { InviteMemberResponse, Tenant, TenantInvitation, TenantMembership } from '@domains/auth/domain/auth.model';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { TenantService } from '@domains/auth/data-access/tenant.service';
 import { WorkspaceStateService } from '@core/services/workspace-state.service';
+import { extractHttpErrorMessage } from '@core/utils/http-error';
 import { PageHeaderComponent } from '@shared/ui';
 
 type SettingsTab = 'company' | 'profile' | 'team';
@@ -43,6 +45,7 @@ export class SettingsPageComponent implements OnInit {
   readonly uploadingLogo = signal(false);
   readonly uploadingAvatar = signal(false);
   readonly inviting = signal(false);
+  readonly answering = signal(false);
   readonly pendingRoles = signal<Record<number, string>>({});
   readonly mfaBusy = signal(false);
   readonly mfaAlert = signal<AlertState | null>(null);
@@ -60,7 +63,11 @@ export class SettingsPageComponent implements OnInit {
     { id: 'team', label: 'Equipo' }
   ];
 
+  readonly isOwner = computed(() => this.auth.hasRole('TENANT_OWNER'));
+
+  /** Only an owner can give or change the first one. */
   readonly roleOptions = [
+    { code: 'TENANT_OWNER', label: 'Propietario' },
     { code: 'VENDEDOR', label: 'Vendedor' },
     { code: 'TENANT_ADMIN', label: 'Administrador' },
     { code: 'MANAGER', label: 'Manager' },
@@ -113,8 +120,33 @@ export class SettingsPageComponent implements OnInit {
 
     this.patchCompanyForm();
     this.patchProfileForm();
+    if (this.auth.externalSession()) {
+      this.loadCompany();
+    }
     if (this.canManageMembers()) {
       this.loadTeam();
+    }
+  }
+
+  /** The form stays closed until it has every field: saving a half one would erase the rest. */
+  loadCompany(): void {
+    this.companyForm.disable();
+    this.companyAlert.set(null);
+    this.tenants.getCompany().subscribe({
+      next: (company) => {
+        this.updateCurrentTenant(company);
+        this.companyForm.enable();
+      },
+      error: (error) =>
+        this.companyAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos cargar los datos de la empresa.') })
+    });
+  }
+
+  private updateCurrentTenant(company: Partial<Tenant>): void {
+    const current = this.auth.currentTenant();
+    if (current) {
+      this.auth.setCurrentTenant({ ...current, ...company });
+      this.patchCompanyForm();
     }
   }
 
@@ -138,15 +170,15 @@ export class SettingsPageComponent implements OnInit {
 
     this.savingCompany.set(true);
     this.companyAlert.set(null);
-    this.tenants.updateTenant(tenant.id, this.companyForm.getRawValue()).subscribe({
+    const { logo_url, ...fields } = this.companyForm.getRawValue();
+    this.tenants.updateTenant(tenant.id, this.auth.externalSession() ? fields : { ...fields, logo_url }).subscribe({
       next: (updated) => {
-        this.auth.setCurrentTenant(updated);
-        this.patchCompanyForm();
+        this.updateCurrentTenant(updated);
         this.companyAlert.set({ kind: 'success', text: 'Empresa actualizada.' });
         this.savingCompany.set(false);
       },
       error: () => {
-        this.companyAlert.set({ kind: 'error', text: 'No pudimos actualizar la empresa.' });
+        this.companyAlert.set({ kind: 'error', text: 'No pudimos actualizar la empresa. Revisa los datos.' });
         this.savingCompany.set(false);
       }
     });
@@ -257,8 +289,8 @@ export class SettingsPageComponent implements OnInit {
       })
       .subscribe({
         next: (result) => this.handleInviteResult(result, tenantId),
-        error: () => {
-          this.teamAlert.set({ kind: 'error', text: 'No pudimos crear la invitación.' });
+        error: (error) => {
+          this.teamAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos crear la invitación.') });
           this.inviting.set(false);
         }
       });
@@ -281,7 +313,7 @@ export class SettingsPageComponent implements OnInit {
         this.members.update((members) => members.map((item) => (item.id === updated.id ? updated : item)));
         this.teamAlert.set({ kind: 'success', text: 'Rol actualizado.' });
       },
-      error: () => this.teamAlert.set({ kind: 'error', text: 'No pudimos actualizar el rol.' })
+      error: (error) => this.teamAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos actualizar el rol.') })
     });
   }
 
@@ -296,8 +328,31 @@ export class SettingsPageComponent implements OnInit {
         this.members.update((members) => members.map((item) => (item.id === updated.id ? updated : item)));
         this.teamAlert.set({ kind: 'success', text: 'Miembro revocado.' });
       },
-      error: () => this.teamAlert.set({ kind: 'error', text: 'No pudimos revocar al miembro.' })
+      error: (error) => this.teamAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos revocar al miembro.') })
     });
+  }
+
+  /** Lets in someone who could not prove their email, or closes an invitation. */
+  answerInvitation(invitation: TenantInvitation, action: 'approve' | 'revoke'): void {
+    if (this.answering()) {
+      return;
+    }
+    this.answering.set(true);
+    this.teamAlert.set(null);
+    const answer = action === 'approve' ? this.tenants.approveInvitation(invitation.id) : this.tenants.revokeInvitation(invitation.id);
+    answer.pipe(finalize(() => this.answering.set(false))).subscribe({
+      next: () => {
+        this.lastInviteUrl.set('');
+        this.loadTeam();
+        this.teamAlert.set({ kind: 'success', text: action === 'approve' ? 'Ya está en el equipo.' : 'Invitación anulada.' });
+      },
+      error: (error) => this.teamAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos cambiar la invitación.') })
+    });
+  }
+
+  /** Whoever is not an owner cannot change one. */
+  isLocked(member: TenantMembership): boolean {
+    return this.isCurrentUser(member) || member.status === 'revoked' || (!this.isOwner() && this.primaryRole(member) === 'TENANT_OWNER');
   }
 
   copyInviteUrl(): void {
@@ -343,7 +398,7 @@ export class SettingsPageComponent implements OnInit {
     this.invitations.update((invitations) => [result.invitation, ...invitations.filter((item) => item.id !== result.invitation.id)]);
     if (result.invite_url) {
       this.lastInviteUrl.set(result.invite_url);
-      this.teamAlert.set({ kind: 'info', text: 'Invitación creada. Usa el enlace local si el correo no salió por SMTP.' });
+      this.teamAlert.set({ kind: 'info', text: 'Invitación creada. Si el correo no llega, comparte este enlace: solo se muestra una vez.' });
     } else {
       this.teamAlert.set({ kind: 'success', text: result.email_sent ? 'Invitación enviada.' : 'Invitación creada.' });
     }

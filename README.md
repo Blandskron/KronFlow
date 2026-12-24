@@ -83,7 +83,7 @@ Un checkout limpio arranca sin `.env`: el servicio `init` genera credenciales pe
 | Landing pública y contacto | https://kronflow.localhost:8443 |
 | KronFlow CRM | https://crm.kronflow.localhost:8443 |
 | Webhooks, formularios, webchat y MCP | https://api.kronflow.localhost:8443 |
-| Consola de KronIAM (aún no gestiona el acceso al CRM) | https://id.kronflow.localhost:8443 |
+| Consola de KronIAM, las cuentas con las que se entra al CRM | https://id.kronflow.localhost:8443 |
 
 Todo entra por un [gateway HTTPS](deploy/README.md#gateway) con un certificado propio de tu equipo: el navegador avisará la primera vez en cada dirección. Los demás servicios no publican puertos. Para depurar, [ábrelos en tu equipo](deploy/README.md#diagnóstico-y-vuelta-atrás) con un archivo opcional. Si ya usabas `localhost:8081`, lee [cómo actualizar](deploy/README.md#actualizar-desde-los-puertos-directos).
 

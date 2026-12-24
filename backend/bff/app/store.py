@@ -46,10 +46,10 @@ class Store:
             return None
         return content if found == slot else None
 
-    def count(self, name, value):
-        """How many times it was seen in this minute."""
-        key = f"{PREFIX}count:{name}:{fingerprint(value)}:{int(time.time() // 60)}"
-        return int(self.redis.eval(COUNT, 1, key, 120))
+    def count(self, name, value, seconds=60):
+        """How many times it was seen in this minute, or in this period."""
+        key = f"{PREFIX}count:{name}:{fingerprint(value)}:{int(time.time() // seconds)}"
+        return int(self.redis.eval(COUNT, 1, key, 2 * seconds))
 
     def put_login(self, state, value, seconds):
         key = PREFIX + "login:" + fingerprint(state)

@@ -20,10 +20,12 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
 from app import admin_pilot
+from app.api.internal import identity as route
 from app.core import external_identity as profile
 from app.core.config import Settings
 from app.core.security import RECENT_SECOND_FACTOR_SECONDS, get_current_principal, require_critical_permission
@@ -57,8 +59,7 @@ def configuration(**changes):
         external_identity_organization=ORGANIZATION,
         external_identity_client_id="operational-example",
         external_identity_client_secret="client-example",
-        external_identity_context_url="http://localhost:18091",
-        external_identity_context_token="context-example",
+        bff_caller_token="bff-example bff-previous",
     )
     return Settings(**{**values, **changes})
 
@@ -104,25 +105,25 @@ class IdentityCase(unittest.TestCase):
         }
         self.provider = (200, self.claims)
         self.calls = []
-        client = TestClient(admin_pilot.app)
 
         def transport(url, data, headers):
             self.calls.append(url)
-            if url.startswith(ISSUER):
-                if isinstance(self.provider, Exception):
-                    raise self.provider
-                return self.provider
-            if self.context_down:
-                raise ConnectionRefusedError
-            response = client.post(url.removeprefix("http://localhost:18091"), content=data, headers=headers)
-            return response.status_code, response.json()
+            if isinstance(self.provider, Exception):
+                raise self.provider
+            return self.provider
 
-        self.context_down = False
+        def store():
+            if self.store_down:
+                raise OperationalError("a", {}, Exception())
+            return self.db
+
+        self.store_down = False
         redis = type("Redis", (), {"mget": lambda _, keys: [None] * len(keys)})()
         for target in (
             patch.object(profile, "_post", transport),
-            patch.object(admin_pilot, "staging_engine", lambda: self.db),
-            patch.dict(os.environ, ADMIN_PILOT_INTERNAL_TOKEN="context-example", ADMIN_PILOT_BFF_TOKEN="bff-example bff-previous"),
+            # As `main` leaves it: Operational answers by itself, without a request.
+            patch.object(profile, "authority", route.answer),
+            patch.object(route, "store", store),
             patch("app.core.security._get_revocation_redis", lambda url: redis),
         ):
             target.start()
@@ -167,7 +168,6 @@ class ExternalProfileTests(IdentityCase):
         for change in (
             {"active": False}, {"iss": "https://other.example.test"},
             {"aud": ["https://agent.example.test"]}, {"aud": []}, {"aud": None}, {"aud": RESOURCE + "/"},
-            {"organization": "another"}, {"organization": None}, {"organization": [ORGANIZATION]},
             {"sub": ""}, {"sub": 9}, {"exp": now - 1}, {"exp": None}, {"exp": True}, {"exp": now + 3600},
         ):
             with self.subTest(change=change):
@@ -175,6 +175,17 @@ class ExternalProfileTests(IdentityCase):
                 self.calls.clear()
                 self.denied(401, self.external)
                 self.assertEqual(self.calls, [ISSUER + "/oauth/introspect"])
+
+    def test_another_organization_is_403_before_context(self):
+        self.cut()
+        for organization in ("00000000-0000-4000-8000-0000000000bb", "", None, [ORGANIZATION], ORGANIZATION.upper()):
+            with self.subTest(organization=organization), patch.object(route, "context") as context:
+                self.provider = (200, {**self.claims, "organization": organization})
+                self.denied(403, self.external)
+                context.assert_not_called()
+        # KronIAM makes the tokens of a suspended organization inactive.
+        self.provider = (200, {**self.claims, "active": False})
+        self.denied(401, self.external)
 
     def test_provider_outage_and_malformed_answers_are_503(self):
         self.cut()
@@ -233,9 +244,9 @@ class ExternalProfileTests(IdentityCase):
         identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
         self.denied(403, self.external)
         identity.transition(self.db, 9, "external", 1, now=time.time() - 60)
-        self.context_down = True
+        self.store_down = True
         self.denied(503, self.external)
-        self.context_down = False
+        self.store_down = False
         dispatch(self.db, "freeze", 2)
         self.denied(503, self.external)
 
@@ -279,14 +290,13 @@ class SecondFactorTests(IdentityCase):
     def test_without_the_credential_of_the_bff_nobody_has_it(self):
         self.cut()
         self.privileged("tenants.manage")
-        with patch.dict(os.environ):
-            del os.environ["ADMIN_PILOT_BFF_TOKEN"]
-            self.denied(403, self.external)
-            self.denied(403, self.external, proofs=(signed(key=""),))
+        self.settings = configuration(bff_caller_token="")
+        self.denied(403, self.external)
+        self.denied(403, self.external, proofs=(signed(key=""),))
 
     def test_an_authority_that_does_not_answer_it_denies(self):
         self.cut()
-        with patch.object(admin_pilot.identity, "external_context", lambda *_: {"tenant_id": 1}):
+        with patch.object(identity, "external_context", lambda *_: {"tenant_id": 1}):
             self.denied(403, self.external, proofs=())
 
     def test_a_critical_action_also_needs_it_recent_whatever_the_role(self):
@@ -309,7 +319,7 @@ class SecondFactorTests(IdentityCase):
         import app.api.v1 as public
 
         def critical(dependant):
-            return any("require_critical_permission" in getattr(d.call, "__qualname__", "") for d in dependant.dependencies)
+            return any("require_critical_permission" in getattr(d.call, "__qualname__", "") or critical(d) for d in dependant.dependencies)
 
         modules = [importlib.import_module(f"{public.__name__}.{module.name}") for module in pkgutil.iter_modules(public.__path__)]
         routes = [route for module in modules if hasattr(module, "router") for route in module.router.routes]
@@ -317,6 +327,9 @@ class SecondFactorTests(IdentityCase):
         self.assertEqual(found, {
             ("POST", "/operational/privacy-cases/{case_id}/export"), ("POST", "/operational/privacy-cases/{case_id}/erase"),
             ("POST", "/operational/retention/sweep"), ("PUT", "/operational/retention-policy"),
+            ("PATCH", "/company/members/{membership_id}"), ("DELETE", "/company/members/{membership_id}"),
+            ("POST", "/company/invitations"), ("POST", "/company/invitations/{invitation_id}/approve"),
+            ("POST", "/company/invitations/{invitation_id}/revoke"),
         })
 
 
@@ -340,7 +353,7 @@ class SingleAuthorityTests(IdentityCase):
             self.denied(401, self.auth)
 
     def test_authority_outage_denies_auth_tokens(self):
-        self.context_down = True
+        self.store_down = True
         self.denied(503, self.auth)
 
     def test_cut_and_rollback_never_revive_tokens(self):
@@ -380,15 +393,13 @@ class SingleAuthorityTests(IdentityCase):
         self.assertEqual(identity.transition(self.db, 10, "linking", 0, ISSUER, SUBJECT), 1)
 
     def test_private_transport_requires_its_own_credential(self):
-        client = TestClient(admin_pilot.app)
-        for path, body in (
-            ("auth", {"actor_id": 9}),
-            ("context", {"issuer": ISSUER, "subject": SUBJECT, "tenant_id": 1, "issued_at": 1.0}),
-        ):
-            url = f"/internal/identity/v1/{path}"
-            self.assertEqual(client.post(url, json=body).status_code, 401)
-            headers = {"X-Internal-Token": "context-example"}
-            self.assertEqual(client.post(url, json={**body, "state": "external"}, headers=headers).status_code, 422)
+        client, url, headers = TestClient(admin_pilot.app), "/internal/identity/v1/auth", {"X-Internal-Token": "pilot-example"}
+        with patch.dict(os.environ, ADMIN_PILOT_INTERNAL_TOKEN="pilot-example"), patch.object(admin_pilot, "staging_engine", lambda: self.db):
+            self.assertEqual(client.post(url, json={"actor_id": 9}).status_code, 401)
+            self.assertEqual(client.post(url, json={"actor_id": 9, "state": "external"}, headers=headers).status_code, 422)
+            self.assertEqual(client.post(url, json={"actor_id": 9}, headers=headers).json(), {"authority": "auth"})
+            self.cut()
+            self.assertEqual(client.post(url, json={"actor_id": 9}, headers=headers).status_code, 403)
 
 
 class TransportTests(unittest.TestCase):
@@ -449,15 +460,14 @@ class ConfigurationTests(unittest.TestCase):
         for change in (
             {"external_identity_issuer": "http://id.example.test"},
             {"external_identity_introspection_url": ""},
-            {"external_identity_context_url": "http://operational:8001"},
             # The name is listed, but the issuer is what the browser opens.
             {"external_identity_issuer": "http://kroniam:8000", "external_identity_private_hosts": "kroniam"},
             {"external_identity_introspection_url": "http://kroniam:8000/oauth/introspect", "external_identity_private_hosts": "operational"},
             {"external_identity_resource": ""},
             {"external_identity_organization": ""},
             {"external_identity_client_secret": ""},
-            {"external_identity_client_secret": "context-example"},
-            {"external_identity_context_token": "internal-example"},
+            {"external_identity_client_secret": "internal-example"},
+            {"internal_token": ""},
             {"jwt_revocation_required": False},
             {"jwt_legacy_issuers": [ISSUER]},
         ):
@@ -468,7 +478,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_http_is_only_for_the_listed_names_of_a_private_network(self):
         settings = configuration(
             external_identity_introspection_url="http://kroniam:8000/oauth/introspect",
-            external_identity_context_url="http://operational:8001", external_identity_private_hosts="kroniam,operational",
+            external_identity_private_hosts="kroniam,operational",
         )
         self.assertEqual(settings.external_identity_issuer, ISSUER)
         for value, listed, trusted in (
@@ -481,18 +491,22 @@ class ConfigurationTests(unittest.TestCase):
         ):
             self.assertIs(profile.is_trusted_address(value, listed), trusted, (value, listed))
 
-    def test_both_apis_share_one_profile_and_compose_does_not_enable_it(self):
+    def test_both_apis_share_one_profile(self):
         root = Path(__file__).resolve().parents[3]
         copies = {
             (root / f"backend/{name}/app/core/external_identity.py").read_text(encoding="utf-8")
             for name in ("operational", "agent")
         }
         self.assertEqual(len(copies), 1)
+        # The switch and what it demands go together in both.
+        backend = (root / "deploy/compose/backend.yml").read_text(encoding="utf-8")
+        for line in ("EXTERNAL_IDENTITY_ENABLED: ${EXTERNAL_IDENTITY_ENABLED:-true}", 'JWT_REVOCATION_REQUIRED: "true"'):
+            self.assertEqual(backend.count(line), 2)
+        # An empty variable would hide the file that init writes.
+        self.assertNotIn("EXTERNAL_IDENTITY_ORGANIZATION", backend)
         for path in (*root.glob("compose*.yaml"), *(root / "deploy/compose").glob("*.yml")):
-            text = path.read_text(encoding="utf-8")
-            # Compose says where KronIAM is, but not the switch nor the context that the switch needs.
-            self.assertNotRegex(text, r"EXTERNAL_IDENTITY_(ENABLED|CONTEXT)")
-            self.assertNotIn("IDENTITY_AUTHORITY_ENFORCED", text)
+            # Auth and KronIAM keep separate companies: nothing moves people between them.
+            self.assertNotIn("IDENTITY_AUTHORITY_ENFORCED", path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

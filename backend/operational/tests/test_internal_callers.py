@@ -19,6 +19,8 @@ def allowed_for(method, path):
         return {"operator"}
     if path == "/internal/email-events":
         return {"mail"}
+    if path in ("/internal/identity/v1/context", "/internal/identity/v1/auth"):
+        return {"agent"}
     if path.startswith("/internal/identity/"):
         return {"bff"}
     if path == "/internal/tenants/{tenant_id}/runtime" or path == "/internal/tenants/{tenant_id}/context/documents":

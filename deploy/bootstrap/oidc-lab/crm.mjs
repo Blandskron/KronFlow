@@ -28,7 +28,7 @@ export async function open() {
 
 /** Addresses may carry codes and pages personal data: only the step, the kind of error and the titles are shown. */
 export async function failed(browser, step, error) {
-  console.log('FAILED', step, error.name, error.code ?? '', ...[...String(error.stack).matchAll(/(?:bff|crm|withdrawal)\.mjs:\d+/g)].map(m => m[0]));
+  console.log('FAILED', step, error.name, error.code ?? '', ...[...String(error.stack).matchAll(/(?:bff|companies|crm|withdrawal)\.mjs:\d+/g)].map(m => m[0]));
   for (const page of browser.contexts().flatMap(c => c.pages())) {
     const title = await page.locator('h1').first().innerText({ timeout: 2000 }).catch(() => 'no title');
     console.log('   ', new URL(page.url()).pathname.replace(/[0-9a-f-]{36}|[\w-]{20,}/g, '…'), '·', title.replace(/\S+@\S+/g, '…'));

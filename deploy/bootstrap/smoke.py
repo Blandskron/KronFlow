@@ -98,8 +98,7 @@ def check_service_pairs(project, standard):
         "operational>baileys": secret("operational", "baileys_service_token"),
         "baileys>operational": secret("baileys", "internal_token"),
         "mail>operational": secret("mail", "operational_internal_token"),
-        # The BFF is off here: this is what Operational accepts from it.
-        "bff>operational": secret("operational", "bff_caller_token"),
+        "bff>operational": secret("bff", "bff_context_token"),
         "baileys>agent": secret("baileys", "agent_service_token"),
         **{f"operator>{service}": secret(service, "operator_token") for service in ("operational", "agent", "baileys")},
     }
@@ -115,6 +114,8 @@ def check_service_pairs(project, standard):
         (f"{operational}/internal/tenants/{missing}/context/status", "X-Internal-Token", None, ["agent>operational"]),
         (f"{operational}/internal/email-events", "X-Internal-Token", event, ["mail>operational"]),
         (f"{operational}/internal/identity/v1/session", "X-Internal-Token", person, ["bff>operational"]),
+        (f"{operational}/internal/identity/v1/companies", "X-Internal-Token", {}, ["bff>operational"]),
+        (f"{operational}/internal/identity/v1/auth", "X-Internal-Token", {"actor_id": missing}, ["agent>operational"]),
         (f"{operational}/internal/metrics", "X-Internal-Token", None, ["operator>operational"]),
         (f"{operational}/api/v1/ingest/whatsapp/runtime-ready", "X-Baileys-Token", None, ["baileys>operational"]),
         (f"{agent}/api/v1/agent/internal/tenants/{missing}/messages", "X-Internal-Token", {**turn, "channel": "webchat"}, ["operational>agent"]),
@@ -184,8 +185,8 @@ def main(project, standard=False):
         check_gateway(gateway, headers)
         check_identity(gateway, headers)
         check_bff(gateway, check_sign_in)
-        check_networks(project)  # With the optional service too.
-        print("Verified clean standard stack, networks, no superuser, account verification, first workspace, its Operational data, the gateway, KronIAM and the optional session backend.")
+        check_networks(project)
+        print("Verified clean standard stack, networks, no superuser, account verification, first workspace, its Operational data, the gateway, KronIAM, its session and a company created with it.")
         return
 
     password = subprocess.check_output(compose + ["exec", "-T", "auth", "cat", "/run/kronflow/bootstrap_admin_password"], text=True).strip()
@@ -236,6 +237,7 @@ def main(project, standard=False):
 
     check_gateway(gateway, headers)
     check_identity(gateway, headers)
+    check_bff(gateway, check_sign_in)
 
     assert fetch(tenant + "/suspend/", "POST", {}, headers)["status"] == "suspended"
     # Suspension revokes every token already issued for the workspace, in all services.

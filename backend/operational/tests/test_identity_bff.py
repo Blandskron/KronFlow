@@ -60,12 +60,12 @@ class SharedContractTests(unittest.TestCase):
 
 
 class DeploymentTests(unittest.TestCase):
-    def test_the_bff_is_disabled_by_default(self):
+    def test_the_bff_is_always_there_and_has_no_database(self):
         root = BACKEND.parent
         service = (root / "deploy/compose/bff.yml").read_text(encoding="utf8")
-        self.assertIn('profiles: ["bff"]', service)
-        self.assertNotRegex(service, r"postgres|DATABASE")
-        self.assertRegex((root / ".env.example").read_text(encoding="utf8"), r"(?m)^COMPOSE_PROFILES=$")
+        self.assertNotRegex(service, r"profiles|postgres|DATABASE")
+        self.assertIn("BFF_PUBLIC_PATH: /bff\n", (root / "deploy/compose/frontend.yml").read_text(encoding="utf8"))
+        # Outside Compose the CRM does not assume it.
         self.assertIn("bffUrl: ''", (root / "frontend/app/src/environments/environment.ts").read_text(encoding="utf8"))
 
 
@@ -119,6 +119,10 @@ class RouteTests(IdentityCase):
                                    bff_caller_token="bff-example", operator_token="operator-example", baileys_internal_token="baileys-example")
         app.dependency_overrides[get_settings] = lambda: settings
         self.addCleanup(app.dependency_overrides.clear)
+        # The real one, over the engine that each test gives.
+        real = patch.object(route, "store", store)
+        real.start()
+        self.addCleanup(real.stop)
         store.cache_clear()
         self.addCleanup(store.cache_clear)
         self.client = TestClient(app, raise_server_exceptions=False)
@@ -133,6 +137,22 @@ class RouteTests(IdentityCase):
                 self.assertIn(self.ask(token).status_code, (401, 403, 422))
             self.assertEqual(self.ask().json()["data"], {"actor_id": None, "tenants": []})
             self.assertEqual(self.ask(tenant_id=1).status_code, 422)
+
+    def test_the_context_is_only_for_the_other_api(self):
+        body = {"issuer": ISSUER, "subject": SUBJECT, "issued_at": time.time(), "tenant_id": 1}
+        with patch.object(route, "engine", self.db):
+            for path, sent in (("context", body), ("auth", {"actor_id": 9})):
+                for token, status in (("", 401), ("bff-example", 403), ("auth-example", 403), ("operator-example", 403)):
+                    answer = self.client.post(f"/internal/identity/v1/{path}", json=sent, headers={"X-Internal-Token": token})
+                    self.assertEqual(answer.status_code, status, (path, token))
+            headers = {"X-Internal-Token": "agent-example"}
+            self.assertEqual(self.client.post("/internal/identity/v1/context", json=body, headers=headers).status_code, 403)
+            self.assertEqual(self.client.post("/internal/identity/v1/auth", json={"actor_id": 9}, headers=headers).json()["data"], {"authority": "auth"})
+            identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
+            identity.transition(self.db, 9, "external", 1, now=time.time() - 60)
+            found = self.client.post("/internal/identity/v1/context", json=body, headers=headers).json()["data"]
+            self.assertEqual((found["actor_id"], found["tenant_id"], found["second_factor_at"]), (9, 1, None))
+            self.assertEqual(self.client.post("/internal/identity/v1/auth", json={"actor_id": 9}, headers=headers).status_code, 403)
 
     def test_denied_and_unavailable_are_different(self):
         with patch.object(route, "engine", self.db):

@@ -18,8 +18,8 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` (interno) | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
-| Sesión de KronIAM | `backend/bff` | FastAPI / Redis; apagado salvo con `COMPOSE_PROFILES=bff` | `8003` (interno) | [backend/bff/README.md](backend/bff/README.md) |
-| KronIAM (en transición) | `deploy/compose/kroniam.yml` | Imagen externa `blandskron/kroniam`, con PostgreSQL propio y detrás del gateway; Auth sigue siendo la única autoridad | `8000` (interno) | [deploy/README.md](deploy/README.md#kroniam) |
+| Sesión de KronIAM | `backend/bff` | FastAPI / Redis; sin base de datos | `8003` (interno) | [backend/bff/README.md](backend/bff/README.md) |
+| KronIAM (en transición) | `deploy/compose/kroniam.yml` | Imagen externa `blandskron/kroniam`, con PostgreSQL propio y detrás del gateway. Sus personas y empresas las guarda `operational`; Auth conserva las suyas hasta retirarse | `8000` (interno) | [deploy/README.md](deploy/README.md#kroniam) |
 | Gateway | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas. Única entrada: el resto no publica puertos | `8443` | [deploy/README.md](deploy/README.md#gateway) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |

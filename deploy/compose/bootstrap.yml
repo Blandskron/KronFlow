@@ -19,6 +19,7 @@ services:
       # Return address of the clients of KronIAM, and their identifiers when it is remote.
       BFF_PUBLIC_ORIGIN: ${BFF_PUBLIC_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       KRONIAM_CLIENT_IDS: ${KRONIAM_CLIENT_IDS:-}
+      KRONIAM_ORGANIZATION: ${KRONIAM_ORGANIZATION:-}
     volumes:
       - ../bootstrap/initialize.py:/initialize.py:ro
       - kronflow-postgres-config:/bootstrap/postgres

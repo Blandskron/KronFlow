@@ -31,7 +31,7 @@
               <h2>Empresa</h2>
               <p class="muted">Datos visibles para el workspace y la marca interna.</p>
             </div>
-            <button class="btn btn-primary" type="button" [disabled]="savingCompany() || !canManageTenant()" (click)="saveCompany()">
+            <button class="btn btn-primary" type="button" [disabled]="savingCompany() || !canManageTenant() || companyForm.disabled" (click)="saveCompany()">
               <svg lucideSave size="18"></svg>
               {{ savingCompany() ? 'Guardando...' : 'Guardar' }}
             </button>
@@ -50,14 +50,16 @@
                   <span>{{ tenantInitial() }}</span>
                 }
               </div>
-              <div class="upload-block">
-                <label class="upload-button">
-                  <input type="file" accept="image/png,image/jpeg,image/webp" (change)="uploadCompanyLogo($event)">
-                  <svg lucideUpload size="18"></svg>
-                  {{ uploadingLogo() ? 'Subiendo...' : 'Subir logo' }}
-                </label>
-                <small class="muted">JPG, PNG o WebP hasta 3 MB.</small>
-              </div>
+              @if (!auth.externalSession()) {
+                <div class="upload-block">
+                  <label class="upload-button">
+                    <input type="file" accept="image/png,image/jpeg,image/webp" (change)="uploadCompanyLogo($event)">
+                    <svg lucideUpload size="18"></svg>
+                    {{ uploadingLogo() ? 'Subiendo...' : 'Subir logo' }}
+                  </label>
+                  <small class="muted">JPG, PNG o WebP hasta 3 MB.</small>
+                </div>
+              }
               <div class="field-grid">
                 <label>
                   Nombre comercial
@@ -117,17 +119,29 @@
               <h2>Mi perfil</h2>
               <p class="muted">Tu identidad dentro del workspace.</p>
             </div>
-            <button class="btn btn-primary" type="button" [disabled]="savingProfile()" (click)="saveProfile()">
-              <svg lucideSave size="18"></svg>
-              {{ savingProfile() ? 'Guardando...' : 'Guardar' }}
-            </button>
+            @if (!auth.externalSession()) {
+              <button class="btn btn-primary" type="button" [disabled]="savingProfile()" (click)="saveProfile()">
+                <svg lucideSave size="18"></svg>
+                {{ savingProfile() ? 'Guardando...' : 'Guardar' }}
+              </button>
+            }
           </div>
 
           @if (profileAlert(); as alert) {
             <p class="notice" [class.error]="alert.kind === 'error'">{{ alert.text }}</p>
           }
 
-          @if (auth.currentUser(); as user) {
+          @if (auth.externalSession(); as external) {
+            <dl class="meta">
+              <dt>Nombre</dt><dd>{{ external.user.profile.display_name || 'Sin nombre' }}</dd>
+              <dt>Correo</dt><dd>{{ external.user.email }}</dd>
+              <dt>Segundo factor en esta sesión</dt><dd>{{ external.user.profile.mfa_enabled ? 'Sí' : 'No' }}</dd>
+            </dl>
+            <p class="muted">Tu cuenta se administra en KronIAM. Los cambios se ven aquí la próxima vez que ingreses.</p>
+            <a class="btn btn-secondary" [href]="external.second_factor_url" target="_blank" rel="noopener">
+              Administrar el segundo factor (se abre en otra pestaña)
+            </a>
+          } @else if (auth.currentUser(); as user) {
             <form class="settings-grid" [formGroup]="profileForm">
               <div class="logo-preview avatar">
                 @if (profileForm.controls.avatar_url.value) {
@@ -254,7 +268,7 @@
               <input class="field" type="email" formControlName="email" aria-label="Correo de la persona invitada" autocomplete="off" placeholder="correo@example.com">
               <select class="field" formControlName="roleCode" aria-label="Rol de la persona invitada">
                 @for (role of roleOptions; track role.code) {
-                  <option [value]="role.code">{{ role.label }}</option>
+                  <option [value]="role.code" [disabled]="role.code === 'TENANT_OWNER' && !isOwner()">{{ role.label }}</option>
                 }
               </select>
               <button class="btn btn-primary" type="submit" [disabled]="inviting()">
@@ -285,20 +299,20 @@
                     </div>
                     <div class="member-main">
                       <strong>{{ member.display_name || member.user_email }}</strong>
-                      <small class="muted">{{ member.user_email }}</small>
+                      <small class="muted">{{ member.user_email }}{{ member.email_verified === false ? ' · correo sin verificar' : '' }}</small>
                     </div>
                     <em class="badge" [class.badge-success]="member.status === 'active'" [class.badge-warning]="member.status !== 'active'">
                       {{ member.status }}
                     </em>
-                    <select class="field role-select" [value]="primaryRole(member)" [disabled]="isCurrentUser(member)" aria-label="Rol del miembro" (change)="setPendingRole(member.id, $event)">
+                    <select class="field role-select" [disabled]="isLocked(member)" aria-label="Rol del miembro" (change)="setPendingRole(member.id, $event)">
                       @for (role of roleOptions; track role.code) {
-                        <option [value]="role.code">{{ role.label }}</option>
+                        <option [value]="role.code" [selected]="role.code === primaryRole(member)" [disabled]="role.code === 'TENANT_OWNER' && !isOwner()">{{ role.label }}</option>
                       }
                     </select>
-                    <button class="icon-btn" type="button" aria-label="Guardar rol" [disabled]="isCurrentUser(member)" (click)="saveMemberRole(member)">
+                    <button class="icon-btn" type="button" aria-label="Guardar rol" [disabled]="isLocked(member)" (click)="saveMemberRole(member)">
                       <svg lucideSave size="18"></svg>
                     </button>
-                    <button class="icon-btn danger" type="button" aria-label="Revocar miembro" [disabled]="isCurrentUser(member)" (click)="removeMember(member)">
+                    <button class="icon-btn danger" type="button" aria-label="Revocar miembro" [disabled]="isLocked(member)" (click)="removeMember(member)">
                       <svg lucideTrash2 size="18"></svg>
                     </button>
                   </div>
@@ -318,6 +332,18 @@
                       {{ invite.status }}
                     </em>
                     <small class="muted">{{ roleLabel(invite.role_code) }}</small>
+                    @if (auth.externalSession() && invite.status === 'pending') {
+                      <div class="invitation-actions">
+                        @if (invite.request; as request) {
+                          <p>
+                            {{ request.display_name || 'Alguien' }} pide entrar con la cuenta {{ request.email }}, sin el correo verificado.
+                            Apruébalo solo si sabes quién es.
+                          </p>
+                          <button class="btn btn-primary btn-sm" type="button" [disabled]="answering()" (click)="answerInvitation(invite, 'approve')">Aprobar</button>
+                        }
+                        <button class="btn btn-secondary btn-sm" type="button" [disabled]="answering()" (click)="answerInvitation(invite, 'revoke')">Anular invitación</button>
+                      </div>
+                    }
                   </div>
                 }
               </div>

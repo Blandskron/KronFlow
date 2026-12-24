@@ -18,8 +18,8 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | Agent | [backend/agent](backend/agent/README.md) | FastAPI: channel-agnostic conversational runtime, business context extraction/RAG, simulation and optional Groq LLM calls |
 | Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis: Bearer authentication, scoped sender keys, idempotency using Redis, delivery through Resend, and bounces and complaints handed to Operational |
 | WhatsApp lab | [backend/baileys](backend/baileys/README.md) | Node/TypeScript: optional private QR pairing per tenant, consent-gated text ingestion with durable turn handoff, and idempotent human replies for the outbox worker |
-| Identity provider (in transition) | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack behind the gateway, with its own PostgreSQL and networks. Not yet used for sign-in: `backend/auth` remains the only authority until the [migration](#roadmap-de-migración-a-kroniam) is approved |
-| Browser session for KronIAM (off by default) | [backend/bff](backend/bff/README.md) | FastAPI + Redis: opaque cookie, encrypted tokens and a proxy to Operational and Agent. No database. Started only with `COMPOSE_PROFILES=bff` |
+| Identity provider | [KronIAM](deploy/compose/kroniam.yml) | External image `blandskron/kroniam:latest`, started with the stack behind the gateway, with its own PostgreSQL and networks. People sign in with it or, until its [removal](#solo-kroniam-sin-convivencia), with `backend/auth`. Operational owns their companies, roles, invitations and plans |
+| Browser session for KronIAM | [backend/bff](backend/bff/README.md) | FastAPI + Redis: opaque cookie, encrypted tokens and a proxy to Operational and Agent. No database |
 | Gateway | [deploy/gateway](deploy/README.md#gateway) | Unprivileged NGINX, the single entry: TLS, one host per surface and a closed list of routes. No other KronFlow service publishes a port |
 | Deployment | [deploy](deploy/README.md) | Modular Docker Compose stacks (`networks`, `infrastructure`, `bootstrap`, `backend`, `frontend`, `email`, `whatsapp`, `kroniam`, `bff`, `gateway`), credential init and smoke verification |
 
@@ -203,7 +203,7 @@ Auth no aparece porque desaparece en la [fase 9](#fase-9-cambio-de-autoridad-y-r
 | Host | Ruta | Destino | Protección propia del destino |
 | --- | --- | --- | --- |
 | CRM | `/` | CRM Angular | Ninguna: archivos |
-| CRM | `/bff/*`, solo con el perfil `bff` | BFF | Cookie, CSRF y origen |
+| CRM | `/bff/*` | BFF | Cookie, CSRF y origen |
 | CRM, en la transición | `GET /media/*` | Imágenes de Auth | Ninguna: nombres no adivinables, como antes |
 | CRM, en la transición | `/auth/*`, `/operational/*`, `/agent/*`, sin el prefijo al reenviar | API actuales | Bearer. Los tres servicios usan `/api/v1`, de ahí el prefijo |
 | API | `/api/v1/public/*`, `/api/v1/forms/{token}/submissions`, `/api/v1/integrations/leads`, `/api/v1/mcp` | Operations | Firma, credencial con alcance o token de formulario |
@@ -424,8 +424,8 @@ El 24 de diciembre de 2026 el propietario pidió hacer lo mismo que en KronDocs:
 
 | Bloque | Tareas | Resultado |
 | --- | --- | --- |
-| 1. Sesión | F3-04, F3-05 | Un acceso retirado se corta en menos de 60 segundos y quien administra usa segundo factor |
-| 2. Empresa y equipo | F4-03, F5-01, F5-02 | Operational crea empresas, invita y reparte roles. Sirve él mismo el contexto de identidad, con el perfil de KronIAM activo en Compose |
+| 1. Sesión (hecho) | F3-04, F3-05 | Un acceso retirado se corta en menos de 60 segundos y quien administra usa segundo factor |
+| 2. Empresa y equipo (hecho) | F4-03, F5-01, F5-02 | Operational crea empresas, invita y reparte roles. Sirve él mismo el contexto de identidad, con el perfil de KronIAM activo en Compose |
 | 3. Resto del producto | F5-03, F5-04, F5-05 | WhatsApp, contacto, privacidad, auditoría y administración de plataforma sin Django |
 | 4. Interfaces | F6-01 a F6-04, A-13 | CRM y landing sin rutas de Auth. Un solo botón de entrada |
 | 5. Retirada | F9-02, F9-03, F9-04 | `backend/auth` no existe. Instalación limpia, CI y smoke solo con KronIAM. Versión mayor |
@@ -482,8 +482,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 4. Operations dueño del dominio
 
 - **Objetivo y alcance:** Que ningún proceso comercial necesite Django.
-- **Tareas:** F4-03 M · F5-01 A · F5-02 M · F5-03 A · F5-04 A · F5-05 A · F6-04 M · F7-01 (hecha)
-- **Orden:** F4-03, F5-01, F5-03 y F5-04 pueden empezar ya. El resto, tras F5-01. F6-04 tras F5-02.
+- **Tareas:** F4-03 (hecha) · F5-01 (hecha) · F5-02 (hecha) · F5-03 A · F5-04 A · F5-05 A · F6-04 M · F7-01 (hecha)
+- **Orden:** Las cuatro que quedan pueden empezar ya.
 - **Dependencias:** F4-04, hecha. Etapa 3 para F4-03, F5-01, F5-02 y F5-05.
 - **Prioridad:** P0. F6-04 es P1
 - **Riesgos:** Dos escritores, efectos duplicados al cambiar de coordinador o una reorganización demasiado grande.
@@ -727,14 +727,14 @@ Complejidad: **B** baja, **M** media, **A** alta.
 - **Dependencias:** A-04, A-05, F7-02.
 - **Componentes:** [backend/bff](backend/bff/README.md), [bff.yml](deploy/compose/bff.yml), el gateway y la CI.
 - **Diseño:**
-  - `COMPOSE_PROFILES=bff` arranca el servicio y abre `/bff/` en el gateway. Sin ella, la ruta responde 404.
+  - Nació apagado, tras un perfil de Compose. Desde F4-03 arranca con el resto.
   - Usuario de Redis propio, limitado a `kronflow:bff:*`, y clave de cifrado generada por `init`. Sin red hacia PostgreSQL.
   - Un lector de cuerpos, un cliente HTTP y unos registros propios sustituyen lo que importaba de Operational.
   - **Corregido de paso, en ambas copias:** elegir empresa fallaba con el usuario limitado de Redis, porque el comando nombraba una clave fuera de su prefijo.
 - **Riesgos y mitigación:** Las dos copias podían divergir: una prueba exigió que coincidieran hasta que F3-03 retiró la anterior.
 - **Aceptación:** Cumplida. La imagen no contiene el dominio ni la contraseña de PostgreSQL, y `run_bff.py` da el mismo resultado que antes.
 - **Pruebas:** 29 unitarias, con rotación de claves. El laboratorio completo en Chromium con KronIAM 1.0.0 y dos procesos. El smoke estándar lo arranca, comprueba su usuario de Redis y sus redes, y lo vuelve a apagar.
-- **Reversión:** Vaciar `COMPOSE_PROFILES`.
+- **Reversión:** Volver a la versión anterior. Desde F4-03 arranca siempre y no tiene perfil.
 - **Límites:** Los que tenía los resolvió [F3-03](#f3-03--bff-listo-para-producción).
 
 ##### A-09 · Límites internos de Operations
@@ -873,7 +873,7 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | --- | --- | --- |
 | K1 | Las API distinguen el emisor por [la forma del token](backend/operational/app/core/external_identity.py) (`is_opaque`), que KronIAM excluye de su contrato. **Resuelta:** lo decide el canal | F3-02 |
 | K2 | Operational no sabía cómo había entrado la persona ni comprobaba MFA. **Resuelta:** el BFF lo firma y Operational lo verifica | F3-05 |
-| K3 | Una persona sin tenant activo no obtenía sesión en el BFF. **Resuelta en parte:** recibe una limitada. Crear la empresa desde ella es de F5-01 | F3-03, F5-01 |
+| K3 | Una persona sin tenant activo no obtenía sesión en el BFF. **Resuelta:** recibe una limitada, desde la que crea su empresa o responde a una invitación | F3-03, F5-01 |
 | K4 | La configuración del BFF y de las API solo admite HTTPS o loopback. Rechazaría la [dirección interna](https://github.com/Blandskron/KronIAM/blob/v1.0.0/docs/06-decisiones.md#adr-16) `http://kroniam:8000`. **Resuelta:** HTTP solo hacia los nombres configurados | F2-02 |
 | K5 | Si KronIAM no respondía, las API contestaban 401, igual que con un token inválido. **Resuelta:** 503 | F3-02 |
 | K6 | Una sesión anterior al corte podía seguir abierta hasta 10 minutos, y una respuesta en curso hasta 120 segundos. **Resuelta:** se comprueban cada 20 segundos | F3-04 |
@@ -963,7 +963,7 @@ Operational resuelve el vínculo único `(iss, sub) → actor_id` estable, la au
 
 **Prioridad.** P0 protege datos, acceso o contratos. P1 habilita la adopción. P2 retira infraestructura.
 **Estado.** `Hecha`, `En curso`, `Lista` (puede empezar), `Pendiente` (espera sus dependencias), `Decisión` (espera al propietario), `Bloqueada` o `No necesaria`.
-**Reglas comunes.** Un cambio por tarea, desactivado por defecto hasta F9. Solo datos sintéticos hasta F9-02. Una única autoridad por persona en todo momento. Cada tarea ejecuta la [validación proporcional](AGENTS.md#5-validación-proporcional-paridad-con-ci) y registra aquí su evidencia y el ensayo de su reversión. «R» es la [regla de reversión](#contrato-objetivo-y-coexistencia).
+**Reglas comunes.** Un cambio por tarea, desactivado por defecto hasta F9, salvo la entrada con KronIAM, [activa desde el bloque 2](#solo-kroniam-sin-convivencia). Solo datos sintéticos hasta F9-02. Una única autoridad por persona en todo momento. Cada tarea ejecuta la [validación proporcional](AGENTS.md#5-validación-proporcional-paridad-con-ci) y registra aquí su evidencia y el ensayo de su reversión. «R» es la [regla de reversión](#contrato-objetivo-y-coexistencia).
 
 ```mermaid
 flowchart LR
@@ -1160,11 +1160,11 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
   - Operational responde quién es la persona en una ruta interna propia, con una credencial solo del BFF. No hace falta el piloto administrativo.
   - Quien no tiene empresa recibe una sesión limitada: el BFF no reenvía con ella ninguna llamada a las API.
   - 30 entradas por minuto y dirección, contadas en Redis para todas las réplicas.
-  - Solo entra una organización de KronIAM, `KRONIAM_ORGANIZATION`. Su identificador se copia a mano de la consola, porque su CLI no lo muestra.
+  - Solo entra una organización de KronIAM, `KRONIAM_ORGANIZATION`. Desde F4-03 su identificador lo escribe Compose.
 - **Riesgos y mitigación:** La sesión sin tenant podría dar más de lo debido: hoy solo permite salir. Perder Redis cierra sesiones, sin alternativa insegura.
 - **Aceptación:** Cumplida. Entrada, renovación única, cambio de tenant y salida por HTTPS. Sin tokens en el navegador, en Redis en claro ni en los registros.
 - **Pruebas:** 35 unitarias. `run_bff.py` en Chromium con KronIAM, TLS, cookies `__Host-`, dos procesos y dos personas a la vez: CSRF, código repetido, retorno a otro sitio, límite agotado, cuatro pestañas y caída del proveedor, 99 segundos. El smoke estándar comprueba la credencial, el límite y el contexto con las imágenes finales.
-- **Límites:** Crear empresa y aceptar una invitación con KronIAM llegan con F5-01 y F5-02, así que en Compose se entra solo hasta la sesión limitada. `acr`, `amr` y `auth_time` se guardan y los usa F3-05. Las API de Compose siguen aceptando solo a Auth.
+- **Límites:** Los que tenía los resolvieron F3-05, F4-03, F5-01 y F5-02.
 - **Reversión:** Publicar Angular sin `BFF_PUBLIC_PATH` y cerrar las sesiones del BFF.
 
 ##### F3-04 · Retirada de acceso en 60 segundos
@@ -1217,14 +1217,16 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F4-03 · Organización y tenants
 
-- **Prioridad y estado:** P0 · `Lista`
-- **Objetivo y alcance:** Aplicar D4: una organización de KronIAM para KronFlow y correspondencia explícita en configuración. Documentar qué cambiaría para dar una organización propia a un cliente empresarial.
+- **Prioridad y estado:** P0 · `Hecha` el 24 de diciembre de 2026. Activa en Compose, junto a Auth
+- **Objetivo y alcance:** Aplicar D4: una organización de KronIAM para KronFlow y correspondencia explícita en configuración.
 - **Dependencias:** F1-03, F3-02, F4-04.
-- **Componentes:** Contexto de identidad, configuración de las API. Hoy el contexto lo sirve un proceso aparte que Compose no incluye: pasa a la propia API de Operational, que lo resuelve sin llamarse a sí misma y lo ofrece a Agent por su ruta interna.
-- **Riesgos y mitigación:** Confundir organización con tenant cruzaría datos de clientes. El tenant sale siempre de la membresía activa y nunca se guarda el UUID de la organización como `tenant_id`.
-- **Aceptación:** Con otra `organization`, 403. Con la esperada y sin membresía, 403. Cambiar de tenant no exige otro acceso. Suspender la organización corta a todos en 60 segundos.
-- **Pruebas:** Aislamiento A/B en ambas API, organización ajena, ausente y suspendida, y `X-Tenant-ID` manipulado.
-- **Reversión:** Desactivar el perfil externo.
+- **Componentes:** [identity.py](backend/operational/app/api/internal/identity.py) y el perfil externo de ambas API, [initialize.py](deploy/bootstrap/initialize.py), [register_clients.py](deploy/bootstrap/register_clients.py).
+- **Diseño:** Operational resuelve el contexto en su propia base y lo ofrece a Agent por una ruta interna. El proceso aparte ya solo sirve al piloto de la tarea 12. El registro de clientes entrega también el identificador de la organización predeterminada, así que no hay nada que copiar.
+- **Riesgos y mitigación:** Confundir organización con tenant cruzaría datos de clientes. El tenant sale siempre de la membresía activa y el UUID de la organización nunca se guarda como `tenant_id`.
+- **Aceptación:** Cumplida. Otra organización, ausente o alterada: `403` en ambas API, antes de mirar la membresía. Con la correcta y sin membresía, `403`. Un `X-Tenant-ID` ajeno, `403`. Cambiar de empresa no pide entrar otra vez. KronIAM da por inactivos los tokens de una organización suspendida, igual que los de una persona suspendida, y eso se corta en menos de 60 segundos (F3-04).
+- **Un cliente empresarial con organización propia** exigiría una lista de organizaciones en vez de una, guardar en su empresa cuál le corresponde y exigir que coincida en cada petición, además de invitar solo dentro de ella. Mientras no exista esa correspondencia, no admitir una segunda.
+- **Límites:** Las API y el BFF esperan al registro en KronIAM para arrancar: si falla, el CRM no arranca. Con KronIAM apagado después, Auth sigue atendiendo. KronIAM no deja suspender su organización predeterminada, que es la que usa Compose: para cortar a todos a la vez se desactiva el perfil. La suspensión de otra se probó con respuestas simuladas, no con KronIAM real.
+- **Reversión:** [Desactivar el perfil externo](deploy/README.md#desactivar-la-entrada-con-kroniam). **Pendiente:** ensayar esa desactivación y la vuelta a la versión anterior sobre volúmenes con datos, también para F5-01 y F5-02.
 
 ##### F4-04 · Membresías, roles y permisos en el producto
 
@@ -1247,25 +1249,27 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F5-01 · Alta comercial, planes y suscripciones
 
-- **Prioridad y estado:** P0 · `Lista`
-- **Objetivo y alcance:** Separar crear una cuenta (KronIAM) de crear una empresa (KronFlow). Llevar a Operational el onboarding, los planes, los límites y el cambio de plan.
+- **Prioridad y estado:** P0 · `Hecha` el 24 de diciembre de 2026
+- **Objetivo y alcance:** Separar crear una cuenta (KronIAM) de crear una empresa (KronFlow). Llevar a Operational el alta, los planes y el primer administrador.
 - **Dependencias:** F4-04, F3-03.
-- **Componentes:** `tenants/onboarding`, `entitlements.py`, Operational, Angular.
-- **Riesgos y mitigación:** El registro abierto da cuenta a cualquiera: sin empresa ni invitación no hay acceso a datos. Límite de altas por persona y por origen.
-- **Aceptación:** Una persona nueva crea empresa y queda como `TENANT_OWNER` con runtime activo. Repetir no duplica. Plan y estado iguales a los de Auth para los tenants existentes.
-- **Pruebas:** Alta completa, vínculo por `(iss, sub)` con un correo coincidente hostil, repetición, fallo a medias, plan suspendido y paridad de límites por plan.
-- **Primera instalación:** quien entra con el correo verificado que indica la configuración queda como administrador, una sola vez.
+- **Componentes:** [companies.py](backend/operational/app/services/companies.py), [company_store.py](backend/operational/app/services/company_store.py), rutas `/bff/companies` y pantalla de alta del CRM.
+- **Diseño:** Empresa, roles, propietario y schema se confirman en una sola transacción de PostgreSQL. La identidad es `(iss, sub)`: un correo igual al de una cuenta de Auth no hereda nada.
+- **Aceptación:** Cumplida. Quien crea la empresa queda como `TENANT_OWNER` con runtime activo, y repetir devuelve la misma. Permisos y derechos por plan iguales a los de Auth. Tres empresas como máximo por persona y diez altas por hora y dirección.
+- **Primera instalación:** quien entra con el correo verificado de `KRONIAM_OWNER_EMAIL` administra la instalación, una sola vez.
+- **Pruebas:** [test_companies.py](backend/operational/tests/test_companies.py) sobre PostgreSQL: correo coincidente hostil, repetición, dos altas a la vez, fallo a medias y paridad de permisos. [companies.mjs](deploy/bootstrap/oidc-lab/companies.mjs), en CI, recorre el alta y el plan en Chromium con KronIAM real. El smoke estándar y el de la demo crean una empresa con los permisos reales de cada servicio.
+- **Límites:** El propietario local de KronIAM nace sin correo verificado: necesita configurar allí el correo antes de poder ser administrador. Cambiar un plan se hace por la API hasta F5-05. Auth nunca limitó por plan el número de personas ni de registros, y aquí tampoco se hace. Las empresas de Auth no se trasladan.
 - **Reversión:** Volver a la versión anterior con su copia.
 
 ##### F5-02 · Invitaciones y equipo
 
-- **Prioridad y estado:** P0 · `Pendiente`
-- **Objetivo y alcance:** Mantener las invitaciones de KronFlow, que dan membresía y rol. La persona crea o usa su cuenta de KronIAM y acepta dentro del CRM. No usar las invitaciones de KronIAM, que solo dan entrada a una organización.
+- **Prioridad y estado:** P0 · `Hecha` el 24 de diciembre de 2026
+- **Objetivo y alcance:** Mantener las invitaciones de KronFlow, que dan membresía y rol. La persona crea o usa su cuenta de KronIAM y acepta dentro del CRM. No se usan las invitaciones de KronIAM, que solo dan entrada a una organización.
 - **Dependencias:** F4-04, F5-01.
-- **Componentes:** Invitaciones y miembros, `backend/mail`, Angular.
-- **Riesgos y mitigación:** Un enlace reenviado daría acceso a otra persona: exigir que el `email` verificado del ID Token coincida con el invitado, solo como condición de aceptación y no como vínculo. Si no está verificado, aprobación de quien invita.
-- **Aceptación:** Un uso, con caducidad. Otra persona no puede aceptarla. Un segundo intento falla. Aceptar no cambia otras membresías.
-- **Pruebas:** Con y sin cuenta previa, correo distinto o sin verificar, repetición, anulación y último propietario.
+- **Componentes:** [team.py](backend/operational/app/services/team.py), [company.py](backend/operational/app/api/v1/company.py), worker y `backend/mail`, rutas `/bff/invitations` y pantallas de invitación y de equipo.
+- **Diseño:** El correo verificado del ID Token solo es condición para aceptar, nunca un vínculo. Si falta, la persona pide entrar y alguien del equipo lo aprueba. El enlace lleva su código detrás de `#`, que el navegador no envía a ningún servidor. De la invitación se guarda solo la huella.
+- **Aceptación:** Cumplida. Un uso, con caducidad de 7 días por defecto. Otra persona no puede aceptarla, un segundo intento falla y aceptar no cambia otras membresías. Nadie reparte un rol con más permisos que el suyo y siempre queda una persona propietaria. Cambiar el equipo exige segundo factor reciente.
+- **Pruebas:** Unitarias de cada negativa y del correo, sobre PostgreSQL. En Chromium con KronIAM real: aceptar con el correo verificado, repetir, usar el enlace de otra persona, pedir entrar y aprobar, cambiar un rol y retirar a alguien con su pestaña abierta.
+- **Límites:** No se pueden crear roles a medida, y el CRM no tiene botón para suspender, que la API sí admite. A quien espera aprobación no se le envía correo: su pestaña entra sola. Mientras se envía, el enlace está en la cola del worker, cifrado solo si se define `APP_ENCRYPTION_KEYS`, y después se borra. Las tablas de `product_admin` guardan correos y faltan en el inventario de datos hasta F5-04.
 - **Reversión:** Volver a la versión anterior con su copia.
 
 ##### F5-03 · Ciclo de vida y WhatsApp

@@ -29,6 +29,8 @@ services:
         API_PUBLIC_URL: ${API_PUBLIC_URL:-/auth/api/v1}
         OPERATIONAL_API_PUBLIC_URL: ${OPERATIONAL_API_PUBLIC_URL:-/operational/api/v1}
         AGENT_CORE_API_PUBLIC_URL: ${AGENT_CORE_API_PUBLIC_URL:-/agent/api/v1}
+        # Session of KronIAM.
+        BFF_PUBLIC_PATH: /bff
         LANDING_PUBLIC_URL: ${LANDING_PUBLIC_URL:-https://${GATEWAY_LANDING_HOST:-kronflow.localhost}:${GATEWAY_PORT:-8443}}
         # Shown in the CRM to connect a site or a provider.
         PUBLIC_API_URL: ${PUBLIC_API_BASE_URL:-https://${GATEWAY_API_HOST:-api.kronflow.localhost}:${GATEWAY_PORT:-8443}}

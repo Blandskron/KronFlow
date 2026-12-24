@@ -1,7 +1,7 @@
 """One authority per actor and one product context for both APIs.
 
 Lives in the administrative schema. Auth authorizes every actor without a row
-here, and nothing in this module is reachable from a browser.
+here, and only the session backend and the APIs reach this module, never a browser.
 """
 
 import hashlib

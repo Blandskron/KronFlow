@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
+from typing import Literal
 from urllib.parse import unquote, urlsplit
 
 from fastapi import FastAPI, Request
@@ -46,7 +47,12 @@ CHANNEL = {"X-KronFlow-Identity": "kroniam"}
 REQUEST_HEADERS = ("accept", "accept-language", "content-type", "idempotency-key", "if-match", "if-none-match", "x-correlation-id")
 RESPONSE_HEADERS = ("content-type", "content-disposition", "content-language", "etag", "retry-after", "x-correlation-id")
 # Only paths of the CRM. No query, encoding, backslash or second slash that could change the origin.
-RETURN_PATH = re.compile(r"/app(?:/[A-Za-z0-9_-]+)*")
+# The page of an invitation keeps its token in the browser: it never travels in an address.
+RETURN_PATH = re.compile(r"/app(?:/[A-Za-z0-9_-]+)*|/invitation")
+# What Operational says to the person, with the envelope of its errors.
+REFUSAL = re.compile(r"(?:OPERATIONAL_\d{3}_)?([A-Z_]{3,60})")
+# Creating a company also creates its schema.
+COMPANY_SECONDS = 60
 API_PATH = re.compile(r"[A-Za-z0-9._~!$&'()*+,;=:@%/-]*")
 
 
@@ -79,6 +85,10 @@ class Settings(BaseSettings):
     session_seconds: int = Field(default=28800, ge=300, le=86400)
     # Sign-ins that one address may start each minute. An office shares one address.
     login_rate_per_minute: int = Field(default=30, ge=1)
+    # Companies that one address may create each hour. Operational also limits each person.
+    company_rate_per_hour: int = Field(default=10, ge=1)
+    # Questions about invitations that one address may make each minute.
+    invitation_rate_per_minute: int = Field(default=30, ge=1)
     # Proxies in front of this service that set X-Forwarded-For. 0 ignores the header.
     trusted_proxy_count: int = Field(default=0, ge=0)
 
@@ -159,25 +169,55 @@ class Bff:
 
     # Authority
 
-    def context(self, meta):
+    def ask(self, action, meta, body, seconds=5):
+        """One question to the authority about the person of this session, never about who the browser says."""
+        try:
+            return self.send(
+                f"{self.settings.context_url}/internal/identity/v1/{action}",
+                json.dumps({"issuer": self.settings.issuer, "subject": meta["sub"], "issued_at": meta["since"], **body}).encode(),
+                {
+                    "Content-Type": "application/json",
+                    # The first one, during a rotation.
+                    "X-Internal-Token": self.settings.context_token.get_secret_value().split()[0],
+                },
+                seconds,
+            )
+        except Unavailable:
+            raise unavailable() from None
+
+    @staticmethod
+    def person(meta):
+        """What KronIAM said of them when they signed in."""
+        return {"email": meta["email"], "email_verified": meta.get("email_verified") is True, "name": meta["name"]}
+
+    def act(self, session, action, body, seconds=5):
+        """Something they may do before having a company. Operational decides and explains a refusal."""
+        meta = session["meta"]
+        self.check(session)
+        status, answer = self.ask(action, meta, {**self.person(meta), **body}, seconds)
+        answer = answer if isinstance(answer, dict) else {}
+        if status == 200 and isinstance(answer.get("data"), dict):
+            return answer["data"]
+        code = REFUSAL.fullmatch(str(answer.get("error_code")))
+        if status not in (403, 404, 409, 422) or not code:
+            raise unavailable()
+        raise Failure(status, code.group(1), str(answer.get("detail"))[:300])
+
+    def entered(self, session, tenant_id):
+        """They have a new company: the session shows it."""
+        found = self.describe({**session, "tenant": tenant_id})
+        if not self.store.save_tenant(session, tenant_id):
+            raise ended()
+        return found
+
+    def context(self, meta, signing_in=False):
         """Live actor and tenants. `since` makes every session older than a cut useless.
 
         Without tenants the person has no company yet: they only see who they are and sign out.
         """
-        try:
-            status, data = self.send(
-                self.settings.context_url + "/internal/identity/v1/session",
-                json.dumps({"issuer": self.settings.issuer, "subject": meta["sub"], "issued_at": meta["since"]}).encode(),
-                {
-                    "Content-Type": "application/json",
-                    "X-Internal-Token": self.settings.context_token.get_secret_value(),
-                },
-            )
-        except Unavailable:
-            raise unavailable() from None
+        status, data = self.ask("sign-in" if signing_in else "session", meta, self.person(meta) if signing_in else {})
         if status == 403:
             raise ended()
-        # The envelope of Operational.
         data = data.get("data") if status == 200 and isinstance(data, dict) else None
         if not isinstance(data, dict) or not isinstance(data.get("tenants"), list):
             raise unavailable()
@@ -373,6 +413,8 @@ class Bff:
                 "sub": claims["sub"],
                 "email": str(claims.get("email") or "")[:254],
                 "name": str(claims.get("name") or "")[:150],
+                # KronIAM only says it when it is true.
+                "email_verified": claims.get("email_verified") is True,
                 # How and when they proved who they are. For the actions that will ask for more.
                 **{name: claims.get(name) for name in ("acr", "amr", "auth_time")},
             }
@@ -383,7 +425,7 @@ class Bff:
                 return fail("failed")
             meta = {**person, "since": login["since"]}
             # Someone suspended or blocked gets nothing, not even while the second API is pending.
-            found = self.context(meta)
+            found = self.context(meta, signing_in=set(held) == set(APIS))
             # Without a company there is nobody to fix yet: `proxy` asks again.
             meta["actor"] = found["actor_id"] if found["tenants"] else None
             if set(held) != set(APIS):
@@ -473,6 +515,26 @@ class Bff:
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     tenant_id: int = Field(gt=0, lt=2**63)
+
+
+class NewCompany(BaseModel):
+    """Operational checks each field. Here only that nothing else goes."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=180)
+    legal_name: str = Field(default="", max_length=220)
+    tax_id: str = Field(default="", max_length=64)
+    country: str = Field(default="CL", min_length=2, max_length=2)
+
+
+class Invitation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: str = Field(min_length=20, max_length=128)
+
+
+class Plan(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    plan: str = Field(min_length=1, max_length=24)
 
 
 def shown_tenant(request: Request):
@@ -645,6 +707,34 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
         if not bff.store.save_tenant(current, body.tenant_id):
             raise ended()
         return {"success": True, "data": found}
+
+    def limit(request, name, most, seconds):
+        if bff.store.count(name, client_address(request, settings.trusted_proxy_count), seconds) > most:
+            raise Failure(429, "TOO_MANY_REQUESTS", "Demasiados intentos desde tu red. Prueba más tarde.")
+
+    @app.post("/bff/companies")
+    def create_company(request: Request, body: NewCompany):
+        current = bff.session(request)
+        limit(request, "company", settings.company_rate_per_hour, 3600)
+        made = bff.act(current, "companies", {"company": body.model_dump()}, COMPANY_SECONDS)
+        return {"success": True, "data": bff.entered(current, made["tenant_id"])}
+
+    @app.post("/bff/companies/{tenant_id}/plan")
+    def change_plan(request: Request, tenant_id: int, body: Plan):
+        """For the administrator of the installation, who may belong to no company."""
+        current = bff.session(request)
+        meta = current["meta"]
+        given = meta.get("auth_time") if meta.get("acr") == "2" else None
+        return {"success": True, "data": bff.act(current, f"companies/{tenant_id}/plan", {**body.model_dump(), "second_factor_at": given})}
+
+    @app.post("/bff/invitations/{action}")
+    def invitation(request: Request, action: Literal["preview", "accept", "reject"], body: Invitation):
+        current = bff.session(request)
+        limit(request, "invitation", settings.invitation_rate_per_minute, 60)
+        done = bff.act(current, f"invitations/{action}", body.model_dump())
+        if done.get("standing") != "accepted":
+            return {"success": True, "data": {"invitation": done, "session": None}}
+        return {"success": True, "data": {"invitation": done, "session": bff.entered(current, done["tenant_id"])}}
 
     @app.post("/bff/logout")
     def logout(request: Request, body: SignOut):

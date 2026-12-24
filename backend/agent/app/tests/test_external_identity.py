@@ -42,7 +42,7 @@ def pilot(monkeypatch):
             external_identity_introspection_url=ISSUER + "/oauth/introspect", external_identity_resource=RESOURCE,
             external_identity_organization=ORGANIZATION,
             external_identity_client_id="agent-example", external_identity_client_secret="client-example",
-            external_identity_context_url="http://localhost:18091", external_identity_context_token="context-example",
+            operational_service_url="http://localhost:18091",
         ),
     )
 
@@ -52,7 +52,10 @@ def pilot(monkeypatch):
             if state.provider != 200:
                 raise TimeoutError
             return 200, state.claims
-        return state.context if url.endswith("/context") else state.auth
+        status, answer = state.context if url.endswith("/context") else state.auth
+        # In the envelope of Operational, and with the credential of this pair.
+        assert url.startswith("http://localhost:18091/internal/identity/v1/") and headers["X-Internal-Token"] == "internal-example"
+        return status, {"success": True, "data": answer}
 
     redis = SimpleNamespace(mget=lambda keys: [None] * len(keys))
     monkeypatch.setattr(profile, "_post", transport)
@@ -121,9 +124,12 @@ def test_the_second_factor_is_decided_by_operational(pilot):
 
 def test_invalid_tokens_are_401_and_an_outage_is_503(pilot):
     original = dict(pilot.claims)
-    for change in ({"aud": ["https://operational.example.test"]}, {"active": False}, {"iss": "https://other.example.test"}, {"organization": "another"}):
+    for change in ({"aud": ["https://operational.example.test"]}, {"active": False}, {"iss": "https://other.example.test"}):
         pilot.claims = {**original, **change}
         denied(401, pilot)
+    for organization in ("another", None):
+        pilot.claims = {**original, "organization": organization}
+        denied(403, pilot)
     pilot.claims, pilot.provider = original, 503
     denied(503, pilot)
     assert all("/internal/" not in url for url, *_ in pilot.sent)

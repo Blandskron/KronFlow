@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.ingest.whatsapp import router as whatsapp_ingest_router
 from app.api.internal.context import router as internal_context_router, shared_router as shared_context_router
 from app.api.internal.email_events import router as internal_email_events_router
-from app.api.internal.identity import router as internal_identity_router
+from app.api.internal.identity import answer as identity_answer, router as internal_identity_router
 from app.api.internal.metrics import router as internal_metrics_router
 from app.api.internal.migrations import router as internal_migrations_router
 from app.api.internal.product_privacy import router as privacy_router
@@ -22,6 +22,7 @@ from app.api.v1.analytics import router as analytics_router
 from app.api.v1.campaigns import router as campaigns_router
 from app.api.v1.capture import router as capture_router
 from app.api.v1.commerce import router as commerce_router
+from app.api.v1.company import router as company_router
 from app.api.v1.connectors import router as connectors_router
 from app.api.v1.contacts import router as contacts_router
 from app.api.v1.conversations import router as conversations_router
@@ -37,6 +38,7 @@ from app.api.v1.tools import router as tools_router
 from app.api.v1.voice import router as voice_router
 from app.api.v1.webchat import router as webchat_router
 from app.api.v1.workflows import router as workflows_router
+from app.core import external_identity
 from app.core.config import get_settings
 from app.core.admission import IngestAdmissionMiddleware, PublicBodyLimitMiddleware
 from app.core.contracts import (
@@ -61,6 +63,7 @@ async def lifespan(app: FastAPI):
 
 install_redaction()
 configure_json_logs("operational", sanitize_log_line)
+external_identity.authority = identity_answer
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 
@@ -109,6 +112,7 @@ app.include_router(integrations_router)
 app.include_router(mcp_router)
 app.include_router(mcp_clients_router)
 app.include_router(commerce_router)
+app.include_router(company_router)
 app.include_router(connectors_router)
 app.include_router(voice_router)
 app.include_router(tools_router)

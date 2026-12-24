@@ -184,14 +184,24 @@ class KronIamTests(InitCase):
         self.run_init()
         for client in self.script.CLIENTS:
             (self.root / "kroniam-clients" / client).write_text(f"local-{client}", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            self.script.connect_clients(self.root)
+        local, remote = (f"00000000-0000-4000-8000-00000000000{n}" for n in (1, 2))
+        (self.root / "kroniam-clients/organization").write_text(local, encoding="utf-8")
         self.script.connect_clients(self.root)
         self.assertEqual(self.read("bff/bff_agent_client_id"), "local-agent-web")
         self.assertEqual(self.read("operational/external_identity_client_id"), "local-operational-api")
-        self.run_init(KRONIAM_CLIENT_IDS=", ".join(f"{client}=remote-{client}" for client in self.script.CLIENTS))
+        self.assertEqual({self.read(path) for path in self.script.ORGANIZATION}, {local})
+        clients = ", ".join(f"{client}=remote-{client}" for client in self.script.CLIENTS)
+        self.run_init(KRONIAM_CLIENT_IDS=clients, KRONIAM_ORGANIZATION=remote)
         self.assertEqual(self.read("bff/bff_agent_client_id"), "remote-agent-web")
+        self.assertEqual({self.read(path) for path in self.script.ORGANIZATION}, {remote})
         for wrong in ("agent-web=one", "agent-web", ",".join(f"{client}=" for client in self.script.CLIENTS)):
             with self.assertRaises(SystemExit):
-                self.run_init(KRONIAM_CLIENT_IDS=wrong)
+                self.run_init(KRONIAM_CLIENT_IDS=wrong, KRONIAM_ORGANIZATION=remote)
+        for wrong in ("", "principal"):
+            with self.assertRaises(SystemExit):
+                self.run_init(KRONIAM_CLIENT_IDS=clients, KRONIAM_ORGANIZATION=wrong)
 
     def test_a_rotation_changes_one_client_only(self):
         self.run_init()

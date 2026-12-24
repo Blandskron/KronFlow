@@ -1,6 +1,6 @@
-# KronIAM, the identity provider KronFlow is migrating to, in its production profile: its own
-# PostgreSQL, secrets in files and the gateway as the only way in. Auth remains the only authority:
-# no service needs this one to start. For a remote KronIAM, see deploy/README.md.
+# KronIAM, the identity provider of KronFlow, in its production profile: its own PostgreSQL, secrets in
+# files and the gateway as the only way in. The services wait for its registration (kroniam-clients), not
+# for the server: they start and answer to Auth sessions while it is off. For a remote one, see deploy/README.md.
 x-kroniam: &kroniam
   image: ${KRONIAM_IMAGE:-blandskron/kroniam:latest}
   # 0 when KronIAM is remote. It does not support more than one.
@@ -71,7 +71,7 @@ services:
       disable: true
     networks: [identity-data]
 
-  # Gives the BFF and the APIs the identifiers that KronIAM assigned to their clients.
+  # Gives the BFF and the APIs the identifiers of their clients and of the organization.
   kroniam-clients:
     extends:
       file: bootstrap.yml

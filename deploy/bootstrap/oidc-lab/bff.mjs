@@ -62,12 +62,12 @@ try {
   step = 'without a company';
   await page.goto(CRM + '/login');
   await enter(page, '/onboarding/company', true);
-  await page.getByText('Tu cuenta aún no tiene una empresa').waitFor();
+  await page.getByRole('heading', { name: 'Crea tu empresa' }).waitFor();
   await page.goto(CRM + '/app/leads');
   await at(page, '/onboarding/company');
   assert.deepEqual(await denied(page), NOTHING);
   assert.equal(await operator('COUNT'), 1);
-  console.log('OK a KronIAM account without a company only sees that and how to sign out');
+  console.log('OK a KronIAM account without a company can only create one or sign out');
 
   // What an API answers in the first tenant of the session. An empty body never runs the action.
   const ask = (p, url, method = 'GET') => p.evaluate(async ([u, m]) => {

@@ -25,6 +25,7 @@ import {
   AuthOptions,
   ExternalSession,
   GoogleLoginRequest,
+  InvitationPreview,
   LoginRequest,
   LoginResponse,
   MeResponse,
@@ -191,10 +192,34 @@ export class AuthService {
   selectTenant(tenantId: number): Observable<never> {
     return this.http.post(`${this.bffUrl}/tenant`, { tenant_id: tenantId }).pipe(
       catchError((error) => throwError(() => this.toAuthError(error))),
-      switchMap(() => {
-        this.document.location.assign('/app/home');
-        return NEVER;
-      })
+      switchMap(() => this.openWorkspace())
+    );
+  }
+
+  private openWorkspace(): Observable<never> {
+    this.document.location.assign('/app/home');
+    return NEVER;
+  }
+
+  previewInvitation(token: string): Observable<InvitationPreview> {
+    return this.answerInvitation<InvitationPreview>('preview', token);
+  }
+
+  /** Opens the company when it was accepted. Emits only when someone of the team still has to approve it. */
+  acceptInvitation(token: string): Observable<void> {
+    return this.answerInvitation<{ standing: string }>('accept', token).pipe(
+      switchMap(({ standing }) => (standing === 'accepted' ? this.openWorkspace() : of(void 0)))
+    );
+  }
+
+  rejectInvitation(token: string): Observable<void> {
+    return this.answerInvitation('reject', token).pipe(map(() => void 0));
+  }
+
+  private answerInvitation<T>(action: 'preview' | 'accept' | 'reject', token: string): Observable<T> {
+    return this.http.post<ApiResponse<{ invitation: T }>>(`${this.bffUrl}/invitations/${action}`, { token }).pipe(
+      map((response) => response.data.invitation),
+      catchError((error) => throwError(() => this.toAuthError(error)))
     );
   }
 
@@ -391,6 +416,13 @@ export class AuthService {
 
   completeTenantOnboarding(request: TenantOnboardingRequest): Observable<MeResponse> {
     this.isLoading.set(true);
+    if (this.externalSession()) {
+      return this.http.post(`${this.bffUrl}/companies`, request).pipe(
+        switchMap(() => this.openWorkspace()),
+        finalize(() => this.isLoading.set(false)),
+        catchError((error) => throwError(() => this.toAuthError(error)))
+      );
+    }
     return this.http.post<ApiResponse<TenantOnboardingResponse>>(`${API_BASE_URL}/tenants/onboarding/`, request).pipe(
       tap((response) => this.applyOnboardingResponse(response.data)),
       switchMap(() => this.fetchCurrentUser()),

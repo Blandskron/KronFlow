@@ -11,17 +11,13 @@ from gateway_smoke import API, CRM, IDENTITY
 BROWSER = ("authorization_endpoint", "end_session_endpoint")
 SERVER = ("token_endpoint", "jwks_uri", "revocation_endpoint", "introspection_endpoint")
 FORGED = "203.0.113.9"
-# In each API: the profile is complete, disabled, and its own client is the one KronIAM knows.
+# In each API: the profile is on, with the organization of KronIAM, and its own client is the one KronIAM knows.
 PROFILE = """
 import base64, json, urllib.request
 from app.core import external_identity as profile
 from app.core.config import Settings
-assert Settings().external_identity_enabled is False
-settings = Settings(
-    external_identity_enabled=True, jwt_revocation_required=True,
-    external_identity_context_url="http://operational:8001", external_identity_context_token="synthetic",
-    external_identity_organization="00000000-0000-4000-8000-000000000001",
-)
+settings = Settings()
+assert settings.external_identity_enabled and settings.jwt_revocation_required
 def ask(secret):
     pair = base64.b64encode(f"{settings.external_identity_client_id}:{secret}".encode()).decode()
     headers = {"Authorization": "Basic " + pair, "Content-Type": "application/x-www-form-urlencoded"}
@@ -29,7 +25,7 @@ def ask(secret):
 assert ask(settings.external_identity_client_secret.get_secret_value()) == (200, {"active": False})
 assert ask("another-secret-of-the-same-length-or-so")[0] == 401
 with urllib.request.urlopen("http://kroniam:8000/.well-known/openid-configuration", timeout=10) as response:
-    print(json.dumps([settings.external_identity_issuer, settings.external_identity_resource, json.load(response)]))
+    print(json.dumps([settings.external_identity_issuer, settings.external_identity_resource, json.load(response), settings.external_identity_organization]))
 """
 
 
@@ -46,7 +42,9 @@ def check_addresses(gateway):
             lambda api: gateway.docker("exec", "-T", api, "python", "-c", PROFILE), ("operational", "agent")
         )]
     assert found[0][1] != found[1][1], "Both APIs have the same audience"
-    for configured, _, private in found:
+    own = gateway.docker("exec", "-T", "bff", "cat", "/run/kronflow/bff_organization")
+    assert {organization for *_, organization in found} == {own} and len(own) == 36, "Not the same organization"
+    for configured, _, private, _ in found:
         assert configured == private["issuer"] == issuer, private["issuer"]
         assert all(private[name].startswith(issuer + "/") for name in BROWSER), private
         assert all(private[name].startswith("http://kroniam:8000/") for name in SERVER), private
@@ -115,6 +113,7 @@ def check_without_kroniam(gateway, headers):
     try:
         assert gateway.request(IDENTITY, "/health/live")[0].status in (502, 504)
         assert gateway.request(CRM, "/login")[0].status == 200
+        assert gateway.request(CRM, "/bff/session")[0].status == 204
         for path in ("/auth/api/v1/auth/me/", "/operational/api/v1/leads", "/agent/api/v1/context/documents"):
             gateway.json(CRM, path, headers=headers)
         # An invented credential of a channel is refused by Operational, not by the gateway.

@@ -51,6 +51,13 @@ export const routes: Routes = [
       )
   },
   {
+    // Without a guard: the page keeps the token while the person signs in or creates an account.
+    path: 'invitation',
+    title: 'Invitación · KronFlow',
+    loadComponent: () =>
+      import('@domains/onboarding/features/invitation-page/invitation-page.component').then((m) => m.InvitationPageComponent)
+  },
+  {
     path: 'second-factor',
     title: 'Segundo factor · KronFlow',
     canActivate: [authGuard],

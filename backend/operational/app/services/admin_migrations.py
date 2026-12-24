@@ -1,7 +1,7 @@
 """Versions of the administrative schema, independent from tenant migrations v3-v22.
 
-Nothing runs at startup. The operator migrates, and the private process refuses
-to serve any other version. The API creates its own copy when the BFF first asks.
+Nothing runs at startup. The API migrates its own store with the first question about a person
+of KronIAM. For the private process the operator migrates, and it refuses any other version.
 """
 
 import os
@@ -11,7 +11,7 @@ from sqlalchemy import Column, Float, Integer, Table, create_engine, inspect, se
 from sqlalchemy.engine import make_url
 
 from app.services import admin_snapshot as s
-from app.services import admin_writer, identity_authority  # noqa: F401  (registers their tables)
+from app.services import admin_writer, company_store, identity_authority  # noqa: F401  (registers their tables)
 
 schema_version = Table(
     "schema_version",
@@ -26,8 +26,13 @@ def create_store(conn):
     conn.execute(s.writer.insert().values(id=1, mode="auth", revision=0))
 
 
+def create_companies(conn):
+    """People, invitations and the administrator of the installation. A new store already has them."""
+    s.metadata.create_all(conn)
+
+
 # Append only: a released step is never edited.
-MIGRATIONS = {1: create_store}
+MIGRATIONS = {1: create_store, 2: create_companies}
 VERSION = max(MIGRATIONS)
 
 

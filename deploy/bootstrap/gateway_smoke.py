@@ -107,7 +107,7 @@ def check_closed(gateway):
     paths = {
         LANDING: (*everywhere, "/product/api/v1/contact/messages/dsar/", "/product/api/v1/tenants/"),
         CRM: (
-            *everywhere, "/bff/session", "/auth/admin/login/", "/auth/api/schema/", "/auth/readyz/", "/operational/readyz",
+            *everywhere, "/auth/admin/login/", "/auth/api/schema/", "/auth/readyz/", "/operational/readyz",
             "/operational/internal/metrics", "/operational/openapi.json", "/agent/internal/metrics",
             "/operational/api/v1/ingest/whatsapp/inventory", "/operational/api/v1/public/webhooks/meta/whatsapp",
             "/operational/api/v1/../../internal/metrics", "/operational/api/v1/%2e%2e/%2e%2e/internal/metrics",
@@ -212,22 +212,18 @@ for profile in UserProfile.objects.exclude(avatar_url=""):
 
 
 def check_bff(gateway, check_sign_in):
-    """Off by default. One variable starts it and opens its route, and removing it closes both."""
-    assert answered_by_gateway(gateway.request(CRM, "/bff/health")[1])
-    os.environ.update(KRONIAM_ORGANIZATION="00000000-0000-4000-8000-000000000001", COMPOSE_PROFILES="bff")
+    """The session of KronIAM through the gateway, and a company created by someone who has none."""
     code = "smoke-code-that-must-not-be-logged"
-    try:
-        gateway.docker("up", "-d", "--wait", "--no-deps", "bff", "gateway")
-        assert json.loads(gateway.wait(CRM, "/bff/health")) == {"status": "ok"}
-        assert gateway.request(CRM, "/bff/session")[0].status == 204
-        response, _ = gateway.request(CRM, "/bff/login")
-        check_sign_in(gateway, response.headers["Location"])
-        response, _ = gateway.request(CRM, f"/bff/callback?code={code}&state={code}")
-        assert response.status == 303 and response.headers["Location"].startswith("/login?identity="), response.status
-        response, _ = gateway.request(CRM, "/bff/api/operational/leads", headers={"Cookie": "__Host-kronflow_session=unknown"})
-        assert response.status == 401, response.status
-        # The whole life of a session, with the permissions that its Redis user really has.
-        gateway.docker("exec", "-T", "bff", "python", "-c", """
+    assert json.loads(gateway.wait(CRM, "/bff/health")) == {"status": "ok"}
+    assert gateway.request(CRM, "/bff/session")[0].status == 204
+    response, _ = gateway.request(CRM, "/bff/login")
+    check_sign_in(gateway, response.headers["Location"])
+    response, _ = gateway.request(CRM, f"/bff/callback?code={code}&state={code}")
+    assert response.status == 303 and response.headers["Location"].startswith("/login?identity="), response.status
+    response, _ = gateway.request(CRM, "/bff/api/operational/leads", headers={"Cookie": "__Host-kronflow_session=unknown"})
+    assert response.status == 401, response.status
+    # The whole life of a session, with the permissions that its Redis user really has.
+    gateway.docker("exec", "-T", "bff", "python", "-c", """
 import time
 from redis import Redis
 from app.main import Bff, Settings
@@ -245,15 +241,16 @@ store.unlock(session, "agent", owner)
 session = store.reload(session)
 assert session["agent"] == {"t": 3} and session["tenant"] == 7 and len(store.close(session, everywhere=True)) == 1
 assert store.count("smoke", "a") == 1 and store.count("smoke", "b") == 1
-# Operational answers with the credential of this pair: a person without a company, and nothing else.
-assert Bff(settings, redis).context({"sub": "smoke", "since": time.time()}) == {"actor_id": None, "tenants": []}
+# Operational answers with the credential of this pair, and its database role can create a company.
+bff = Bff(settings, redis)
+person = {"sub": "smoke-" + str(time.time()), "since": time.time(), "email": "smoke@example.com", "email_verified": True, "name": "Smoke"}
+assert bff.context(person, signing_in=True) == {"actor_id": None, "tenants": []}
+made = [bff.ask("companies", person, {**bff.person(person), "company": {"name": "Synthetic KronIAM Workspace"}}, 60) for _ in range(2)]
+assert [(status, body["data"]["created"]) for status, body in made] == [(200, True), (200, False)], made
+(tenant,) = bff.context(person)["tenants"]
+assert tenant["tenant_id"] == made[1][1]["data"]["tenant_id"] and tenant["roles"] == ["TENANT_OWNER"]
 """)
-        assert code not in gateway.docker("logs", "gateway", "bff")
-    finally:
-        # Left running: the caller checks its networks. The next `up` without the variable closes the route.
-        os.environ["COMPOSE_PROFILES"] = ""
-    gateway.docker("up", "-d", "--wait", "--no-deps", "gateway")
-    assert answered_by_gateway(gateway.request(CRM, "/bff/health")[1])
+    assert code not in gateway.docker("logs", "gateway", "bff")
 
 
 def check_recovery(gateway):

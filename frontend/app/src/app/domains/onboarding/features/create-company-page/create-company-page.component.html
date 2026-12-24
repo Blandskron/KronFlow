@@ -1,41 +1,36 @@
 <kronflow-auth-layout>
-  @if (auth.externalSession()) {
-    <section class="no-company">
-      <h1>Tu cuenta aún no tiene una empresa</h1>
-      <p class="muted">Ingresaste con KronIAM como {{ auth.currentUser()?.email }}. Pide a tu administrador que te dé acceso a su empresa en KronFlow y vuelve a ingresar.</p>
-      @if (errorMessage()) {
-        <p class="form-error" role="alert">{{ errorMessage() }}</p>
-      }
-      <button class="btn btn-secondary" type="button" [disabled]="loggingOut()" (click)="logout()">Cerrar sesión</button>
-    </section>
-  } @else {
-    <form [formGroup]="form" (ngSubmit)="createCompany()">
-      <div class="status">Primer acceso</div>
-      <h1>Crea tu empresa</h1>
-      <p class="muted">Este espacio sera el tenant principal. Tu usuario quedara como owner.</p>
+  <form [formGroup]="form" (ngSubmit)="createCompany()">
+    <div class="status">Primer acceso</div>
+    <h1>Crea tu empresa</h1>
+    <p class="muted">Será tu espacio de trabajo y quedarás como propietario.</p>
+    @if (auth.externalSession()) {
+      <p class="muted">
+        Ingresaste con KronIAM como {{ auth.currentUser()?.email }}. ¿Vas a trabajar en una empresa que ya usa KronFlow? No crees otra: pide una
+        invitación a quien la administra.
+      </p>
+    }
 
-      <label for="company-name">Nombre de empresa</label>
-      <input id="company-name" class="field" formControlName="name" placeholder="Acme SpA">
+    <label for="company-name">Nombre de empresa</label>
+    <input id="company-name" class="field" formControlName="name" placeholder="Acme SpA">
 
-      <label for="company-legal-name">Razon social</label>
-      <input id="company-legal-name" class="field" formControlName="legal_name" placeholder="Acme Servicios SpA">
+    <label for="company-legal-name">Razón social</label>
+    <input id="company-legal-name" class="field" formControlName="legal_name" placeholder="Acme Servicios SpA">
 
-      <label for="company-tax-id">Identificador fiscal</label>
-      <input id="company-tax-id" class="field" formControlName="tax_id" placeholder="76.123.456-7">
+    <label for="company-tax-id">Identificador fiscal</label>
+    <input id="company-tax-id" class="field" formControlName="tax_id" placeholder="76.123.456-7">
 
-      <label for="company-country">Pais</label>
-      <input id="company-country" class="field country" formControlName="country" maxlength="2" placeholder="CL">
+    <label for="company-country">País</label>
+    <input id="company-country" class="field country" formControlName="country" maxlength="2" placeholder="CL">
 
-      @if (errorMessage()) {
-        <p class="form-error">{{ errorMessage() }}</p>
-      }
+    @if (errorMessage()) {
+      <p class="form-error" role="alert">{{ errorMessage() }}</p>
+    }
 
-      <button class="btn btn-primary" type="submit" [disabled]="auth.isLoading() || loggingOut()">
-        {{ auth.isLoading() ? 'Creando empresa...' : 'Crear empresa y continuar' }}
-      </button>
-      <button class="btn btn-secondary" type="button" [disabled]="auth.isLoading() || loggingOut()" (click)="logout()">
-        Cerrar sesión
-      </button>
-    </form>
-  }
+    <button class="btn btn-primary" type="submit" [disabled]="auth.isLoading() || loggingOut()">
+      {{ auth.isLoading() ? 'Creando empresa…' : 'Crear empresa y continuar' }}
+    </button>
+    <button class="btn btn-secondary" type="button" [disabled]="auth.isLoading() || loggingOut()" (click)="logout()">
+      Cerrar sesión
+    </button>
+  </form>
 </kronflow-auth-layout>

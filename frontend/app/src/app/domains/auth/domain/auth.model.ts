@@ -112,6 +112,8 @@ export interface TenantMembership {
   tenant: number;
   user: number;
   user_email: string;
+  /** Only for KronIAM accounts: they proved in KronIAM that the email is theirs. */
+  email_verified?: boolean;
   display_name?: string;
   avatar_url?: string;
   role_codes?: string[];
@@ -132,6 +134,18 @@ export interface TenantInvitation {
   accepted_at: string | null;
   rejected_at: string | null;
   created_at: string;
+  /** Someone without a verified email who opened the link and waits for the team. */
+  request?: { email: string; display_name: string } | null;
+}
+
+/** What the invited person sees, and what they may do with their account. */
+export interface InvitationPreview {
+  company: string;
+  role_code: string;
+  /** Masked. */
+  email: string;
+  expires_at: string;
+  standing: 'accept' | 'request' | 'waiting' | 'taken' | 'mismatch';
 }
 
 export interface InviteMemberResponse {

@@ -123,7 +123,6 @@ jobs:
       - run: docker compose --env-file .env.example config --quiet
       - run: docker compose -f compose.demo.yaml --env-file .env.example config --quiet
       - run: docker compose -f compose.yaml -f deploy/compose/diagnostics.yml --env-file .env.example config --quiet
-      - run: COMPOSE_PROFILES=bff docker compose config --quiet
       - name: Check the gateway configuration
         run: docker compose run --rm gateway nginx -t -c /etc/nginx/conf.d/nginx.conf
 
@@ -152,8 +151,10 @@ jobs:
           python run.py
           wait "$apis"
           wait "$bff"
-      - name: Measure how long a withdrawn access survives
-        run: python run_bff.py withdrawal
+      - name: Create a company, invite people and measure how long a withdrawn access survives
+        run: |
+          python run_bff.py companies
+          python run_bff.py withdrawal
 
   compose-startup:
     runs-on: ubuntu-latest

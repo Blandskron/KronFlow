@@ -4,7 +4,7 @@ Trust comes only from configuration: the issuer, introspection URL and audience 
 never read from the token. There is no cache, so a revocation applies to the next
 request, and no failure ever falls back to the other issuer.
 
-401 means that the token is not valid, 403 that the person may not use the tenant, and
+401 means that the token is not valid, 403 that the organization or the person may not use the tenant, and
 503 that nobody could tell: the session is still good and the request can be repeated.
 """
 
@@ -31,6 +31,9 @@ SIGN_IN_HEADER = "x-kronflow-sign-in"
 # Any bearer token (RFC 6750). Its shape is not part of the contract of KronIAM.
 _BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{16,4096}=*")
 _PRIVATE_HOST = re.compile(r"[a-z][a-z0-9-]*")
+# Who decides what a person may do: `(settings, action, body) -> (status, answer)`. Operational keeps the
+# companies and sets this to answer by itself. In any other API it stays empty and Operational is asked.
+authority = None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -55,21 +58,25 @@ def validate_settings(settings) -> None:
     """Refuse to start with a partial or ambiguous trust configuration."""
     if not settings.external_identity_enabled:
         return
-    for name in ("issuer", "introspection_url", "context_url"):
+    hosts = settings.external_identity_private_hosts
+    addresses = {
         # The issuer is the public address, and what the browser opens.
-        private = "" if name == "issuer" else settings.external_identity_private_hosts
-        if not is_trusted_address(getattr(settings, f"external_identity_{name}"), private):
-            raise ValueError(f"external_identity_{name} must be HTTPS, loopback or a listed private host")
-    secrets = [
-        settings.external_identity_client_secret.get_secret_value(),
-        settings.external_identity_context_token.get_secret_value(),
-    ]
+        "external_identity_issuer": (settings.external_identity_issuer, ""),
+        "external_identity_introspection_url": (settings.external_identity_introspection_url, hosts),
+    }
+    if hasattr(settings, "operational_service_url"):
+        addresses["operational_service_url"] = (settings.operational_service_url, hosts)
+    for name, (address, private) in addresses.items():
+        if not is_trusted_address(address, private):
+            raise ValueError(f"{name} must be HTTPS, loopback or a listed private host")
+    secret = settings.external_identity_client_secret.get_secret_value()
     required = (
-        settings.external_identity_resource, settings.external_identity_organization, settings.external_identity_client_id
+        settings.external_identity_resource, settings.external_identity_organization, settings.external_identity_client_id,
+        secret, settings.internal_token,
     )
-    if not all(required) or not all(secrets):
-        raise ValueError("external identity requires a resource, an organization, a client and two secrets")
-    if len({*secrets, settings.internal_token}) != 3:
+    if not all(required):
+        raise ValueError("external identity requires a resource, an organization, a client and its secret, and internal_token")
+    if secret in settings.internal_token.split():
         raise ValueError("external identity secrets must be independent")
     if settings.external_identity_issuer in {settings.jwt_issuer, *settings.jwt_legacy_issuers}:
         raise ValueError("external issuer must differ from Auth")
@@ -131,7 +138,6 @@ def _introspect(settings, token: str) -> dict[str, Any]:
     subject, expires, now = claims.get("sub"), claims.get("exp"), time.time()
     if (
         not claims["active"]
-        or claims.get("organization") != settings.external_identity_organization
         or claims.get("iss") != settings.external_identity_issuer
         or not isinstance(audience, list)
         or settings.external_identity_resource not in audience
@@ -142,21 +148,24 @@ def _introspect(settings, token: str) -> dict[str, Any]:
         or not now < expires <= now + settings.external_identity_max_token_seconds + 5
     ):
         raise denied
+    # The token is good, but it speaks for another organization or for none.
+    if claims.get("organization") != settings.external_identity_organization:
+        raise HTTPException(403, "Organization not accepted")
     return claims
 
 
-def _ask_context(settings, action: str, body: dict[str, Any]) -> tuple[int, Any]:
+def _ask_authority(settings, action: str, body: dict[str, Any]) -> tuple[int, Any]:
+    if authority:
+        return authority(settings, action, body)
     try:
-        return _post(
-            f"{settings.external_identity_context_url.rstrip('/')}/internal/identity/v1/{action}",
+        status, answer = _post(
+            f"{settings.operational_service_url.rstrip('/')}/internal/identity/v1/{action}",
             json.dumps(body).encode(),
-            {
-                "Content-Type": "application/json",
-                "X-Internal-Token": settings.external_identity_context_token.get_secret_value(),
-            },
+            {"Content-Type": "application/json", "X-Internal-Token": settings.internal_token},
         )
     except _TRANSPORT_ERRORS:
         return 503, None
+    return status, answer.get("data") if isinstance(answer, dict) else None
 
 
 def external_principal(settings, request: Request, token: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -168,7 +177,7 @@ def external_principal(settings, request: Request, token: str) -> tuple[dict[str
         raise HTTPException(403, "Tenant selection required")
     tenant_id = int(selected[0])
     signed = request.headers.getlist(SIGN_IN_HEADER)
-    status, context = _ask_context(
+    status, context = _ask_authority(
         settings,
         "context",
         {
@@ -194,13 +203,13 @@ def external_principal(settings, request: Request, token: str) -> tuple[dict[str
 
 
 def require_auth_authority(settings, claims: dict[str, Any]) -> None:
-    """While the pilot runs, a valid Auth token also needs Auth to own the actor."""
+    """While both issuers coexist, a valid Auth token also needs Auth to own the actor."""
     if not settings.external_identity_enabled:
         return
     actor = str(claims["user_id"])
     status = 403
     if re.fullmatch(r"[1-9][0-9]{0,17}", actor):
-        status, _ = _ask_context(settings, "auth", {"actor_id": int(actor), "issued_at": float(claims["iat"])})
+        status, _ = _ask_authority(settings, "auth", {"actor_id": int(actor), "issued_at": float(claims["iat"])})
     if status == 403:
         raise HTTPException(401, "Token authority cannot be confirmed")
     if status != 200:

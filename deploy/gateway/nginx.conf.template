@@ -64,12 +64,6 @@ http {
     websocket upgrade;
   }
 
-  # COMPOSE_PROFILES starts the session backend. Without it, its route does not exist.
-  map "${GATEWAY_PROFILES}" $kf_bff_off {
-    default           1;
-    "~(^|,)bff(,|$)" "";
-  }
-
   # Coarse limit per client, against floods. The fine ones are in each service, per tenant or credential.
   # An office shares one address, so it is generous. Providers send many events from few addresses:
   # their webhooks and the ingest have no limit here.
@@ -140,7 +134,6 @@ http {
     # Sessions of KronIAM. Its callback carries codes in the query, which no log here includes.
     location /bff/ {
       set $kf_route crm_bff;
-      if ($kf_bff_off) { return 404; }
       limit_req zone=client burst=200 nodelay;
       # What it forwards: attachments of 10 MB and answers of the model, with some margin.
       client_max_body_size 12m;

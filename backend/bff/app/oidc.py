@@ -40,12 +40,12 @@ def digest(value: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(value.encode()).digest()).rstrip(b"=").decode()
 
 
-def request(url, data=None, headers=None):
+def request(url, data=None, headers=None, seconds=5):
     """Return (status, JSON or None). Redirects and proxies are disabled in the opener."""
     call = urllib.request.Request(url, data=data, headers={"Accept": "application/json", **(headers or {})})
     try:
-        with opener.open(call, timeout=5) as response:
-            raw, deadline = b"", time.monotonic() + 5
+        with opener.open(call, timeout=seconds) as response:
+            raw, deadline = b"", time.monotonic() + seconds
             # The timeout above is for each read: this one is for all of them.
             while chunk := response.read1(65_536):
                 raw += chunk
@@ -53,8 +53,13 @@ def request(url, data=None, headers=None):
                     raise Unavailable
             return response.status, json.loads(raw) if raw.strip() else None
     except urllib.error.HTTPError as exc:
-        exc.close()
-        return exc.code, None
+        # Why Operational refused. Nobody reads the body of any other error.
+        try:
+            return exc.code, json.loads(exc.read(65_536))
+        except TRANSPORT_ERRORS:
+            return exc.code, None
+        finally:
+            exc.close()
     except TRANSPORT_ERRORS:
         raise Unavailable from None
 

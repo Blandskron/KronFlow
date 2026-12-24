@@ -147,6 +147,8 @@ class World:
             ],
         }
         self.cut_at = 0.0
+        # What Operational answers to anything else: (status, body). And what it received.
+        self.decision, self.asked = (200, {}), []
         self.claims, self.kid, self.answer = {}, "one", None
         self.metadata = {
             "issuer": ISSUER, "code_challenge_methods_supported": ["S256"],
@@ -166,13 +168,18 @@ class World:
         self.refreshes[refresh] = client
         return {"access_token": access, "refresh_token": refresh, "token_type": "Bearer", "expires_in": 600}
 
-    def send(self, url, data=None, headers=None):
+    def send(self, url, data=None, headers=None, seconds=5):
         self.calls.append(url)
-        if url.endswith("/internal/identity/v1/session"):
+        if "/internal/identity/v1/" in url:
             if not self.authority_up:
                 raise Unavailable
             assert headers["X-Internal-Token"] == "context-example"
             body = json.loads(data)
+            action = url.split("/internal/identity/v1/")[1]
+            self.asked.append((action, body, seconds))
+            if action not in ("session", "sign-in"):
+                status, answer = self.decision
+                return status, {"success": True, "data": answer} if status == 200 else answer
             if self.context is None or body["issued_at"] <= self.cut_at:
                 return 403, None
             return 200, {"success": True, "data": self.context}
@@ -508,7 +515,7 @@ class SessionTests(BffCase):
         self.expire_access(client)
         real, seen = self.world.send, []
 
-        def send(url, data=None, headers=None):
+        def send(url, data=None, headers=None, seconds=5):
             if url.endswith("/session"):
                 seen.append(url)
                 if len(seen) == 2:
@@ -807,6 +814,118 @@ class WithdrawalTests(BffCase):
         self.assert_closed(client)
 
 
+class CompanyTests(BffCase):
+    """What a person may do before having a company."""
+
+    TOKEN = "t" * 43
+
+    def newcomer(self):
+        context, self.world.context = self.world.context, {"actor_id": None, "tenants": []}
+        client, _ = self.sign_in()
+        data = client.get("/bff/session").json()["data"]
+        client.headers.update({"Origin": ORIGIN, "X-KronFlow-CSRF": data["csrf_token"]})
+        self.assertTrue(data["onboarding_required"])
+        return client, context
+
+    def test_signing_in_says_who_they_are_once(self):
+        for claim, wanted in ((True, True), (None, False), ("true", False), (1, False)):
+            with self.subTest(claim):
+                self.world.claims, self.world.asked = {"email_verified": claim}, []
+                self.ready()
+                (told,) = [body for action, body, _ in self.world.asked if action == "sign-in"]
+                self.assertEqual((told["email"], told["name"], told["email_verified"]), ("person@example.test", "Persona Ejemplo", wanted))
+                self.assertEqual((told["issuer"], told["subject"]), (ISSUER, SUBJECT))
+                for action, body, _ in self.world.asked:
+                    if action == "session":
+                        self.assertEqual(set(body), {"issuer", "subject", "issued_at"})
+
+    def test_a_new_company_opens_in_the_same_session(self):
+        client, context = self.newcomer()
+        self.world.decision, self.world.context = (200, {"tenant_id": 4, "created": True}), context
+        answer = client.post("/bff/companies", json={"name": "Café", "country": "CL"})
+        self.assertEqual((answer.status_code, answer.json()["data"]["tenant"]["id"]), (200, 4))
+        action, body, seconds = next(item for item in self.world.asked if item[0] == "companies")
+        self.assertEqual(body["company"], {"name": "Café", "legal_name": "", "tax_id": "", "country": "CL"})
+        self.assertEqual((body["subject"], seconds), (SUBJECT, bff.COMPANY_SECONDS))
+        self.assertEqual(client.get("/bff/session").json()["data"]["tenant"]["id"], 4)
+
+    def test_the_browser_does_not_say_who_it_is(self):
+        client, _ = self.newcomer()
+        self.world.asked = []
+        for path, body in (
+            ("companies", {"name": "A", "subject": "other"}), ("companies", {"name": "A", "plan": "pro"}), ("companies", {"name": ""}),
+            ("companies", {}), ("invitations/accept", {"token": self.TOKEN, "email": "x@example.test"}), ("invitations/accept", {"token": "short"}),
+            ("companies/4/plan", {"plan": "pro", "second_factor_at": 1}),
+        ):
+            with self.subTest(path, body=body):
+                self.assertEqual(client.post(f"/bff/{path}", json=body).status_code, 422)
+        for headers in ({"X-KronFlow-CSRF": "x"}, {"Origin": "https://evil.example"}):
+            for path, body in (("companies", {"name": "A"}), ("invitations/accept", {"token": self.TOKEN}), ("companies/4/plan", {"plan": "pro"})):
+                self.assertEqual(client.post(f"/bff/{path}", json=body, headers=headers).status_code, 403)
+        self.assertEqual(client.post("/bff/invitations/approve", json={"token": self.TOKEN}).status_code, 422)
+        self.assertEqual(self.browser().post("/bff/companies", json={"name": "A"}, headers={"Origin": ORIGIN}).status_code, 401)
+        self.assertEqual({action for action, _, _ in self.world.asked}, set())
+
+    def test_a_refusal_explains_itself_and_anything_else_does_not(self):
+        client, _ = self.newcomer()
+        refusal = {"error_code": "OPERATIONAL_409_COMPANY_LIMIT", "detail": "Llegaste al máximo."}
+        for decision, wanted in (
+            ((409, refusal), (409, "COMPANY_LIMIT", "Llegaste al máximo.")),
+            ((403, {"error_code": "IDENTITY_DENIED", "detail": "No."}), (403, "IDENTITY_DENIED", "No.")),
+            ((409, None), (503, "IDENTITY_UNAVAILABLE", None)), ((500, refusal), (503, "IDENTITY_UNAVAILABLE", None)),
+            ((401, refusal), (503, "IDENTITY_UNAVAILABLE", None)), ((409, {"error_code": "a<b>"}), (503, "IDENTITY_UNAVAILABLE", None)),
+            ((200, None), (503, "IDENTITY_UNAVAILABLE", None)),
+        ):
+            with self.subTest(decision):
+                self.world.decision = decision
+                answer = client.post("/bff/companies", json={"name": "A"})
+                body = answer.json()
+                self.assertEqual((answer.status_code, body["code"]), wanted[:2])
+                self.assertIn(wanted[2] or "No pudimos", body["message"])
+        # The session is still there.
+        self.assertEqual(client.get("/bff/session").status_code, 200)
+
+    def test_an_invitation_opens_its_company_only_when_accepted(self):
+        client, context = self.newcomer()
+        seen = {"company": "Café", "standing": "accept"}
+        self.world.decision = (200, seen)
+        self.assertEqual(client.post("/bff/invitations/preview", json={"token": self.TOKEN}).json()["data"], {"invitation": seen, "session": None})
+        self.world.decision = (200, {"tenant_id": None, "standing": "waiting"})
+        self.assertIsNone(client.post("/bff/invitations/accept", json={"token": self.TOKEN}).json()["data"]["session"])
+        self.world.decision, self.world.context = (200, {"tenant_id": 4, "standing": "accepted"}), context
+        done = client.post("/bff/invitations/accept", json={"token": self.TOKEN}).json()["data"]
+        self.assertEqual(done["session"]["tenant"]["id"], 4)
+        self.assertEqual([action for action, _, _ in self.world.asked if action.startswith("inv")],
+                         ["invitations/preview", "invitations/accept", "invitations/accept"])
+        # The page keeps the token: signing in comes back to it without one.
+        self.assertEqual(self.sign_in(return_to="/invitation")[1].headers["location"], "/invitation")
+        self.assertEqual(self.sign_in(return_to="/invitation#token=x")[1].headers["location"], "/app/home")
+
+    def test_a_plan_needs_the_second_factor_of_the_session(self):
+        for acr, given in (("2", True), ("1", False)):
+            self.world.claims = {"acr": acr}
+            client, _ = self.newcomer()
+            self.world.decision = (200, {"tenant_id": 9, "plan": "pro", "status": "active"})
+            self.assertEqual(client.post("/bff/companies/9/plan", json={"plan": "pro"}).json()["data"]["plan"], "pro")
+            action, body, _ = self.world.asked[-1]
+            self.assertEqual((action, body["plan"], body["second_factor_at"] is not None), ("companies/9/plan", "pro", given))
+            self.world.context = World().context
+
+    def test_companies_and_invitations_are_limited_by_address(self):
+        self.app = bff.create_app(configuration(company_rate_per_hour=2, invitation_rate_per_minute=3), self.redis, send=self.world.send, opener=self.world)
+        self.bff = self.app.state.bff
+        client, _ = self.newcomer()
+        now = time.time() // 3600 * 3600 + 5
+        with patch.object(bff_store.time, "time", lambda: now):
+            self.world.decision = (409, {"error_code": "COMPANY_LIMIT", "detail": "No."})
+            self.assertEqual([client.post("/bff/companies", json={"name": "A"}).status_code for _ in range(3)], [409, 409, 429])
+            call = lambda: client.post("/bff/invitations/preview", json={"token": self.TOKEN}).status_code
+            self.assertEqual([call() for _ in range(4)], [409, 409, 409, 429])
+        with patch.object(bff_store.time, "time", lambda: now + 60):
+            self.assertEqual(client.post("/bff/companies", json={"name": "A"}).status_code, 429)
+            self.assertEqual(call(), 409)
+
+
 class SecondFactorTests(BffCase):
     def test_who_manages_needs_it_before_entering(self):
         self.world.claims = {"acr": "1", "amr": ["pwd"]}
@@ -876,7 +995,7 @@ class ConfigurationTests(unittest.TestCase):
             {"issuer": "http://kroniam:8000", "private_hosts": "kroniam"},
             {"public_origin": "http://crm", "private_hosts": "crm"},
             {"agent_client_id": "client-operational"}, {"agent_client_secret": "operational-example"}, {"context_token": ""},
-            {"organization": ""}, {"login_rate_per_minute": 0},
+            {"organization": ""}, {"login_rate_per_minute": 0}, {"company_rate_per_hour": 0}, {"invitation_rate_per_minute": 0},
         ):
             with self.subTest(changes), self.assertRaises(ValidationError) as raised:
                 configuration(**changes)
@@ -937,6 +1056,7 @@ class ContractTests(BffCase):
         self.assertEqual(found, {
             ("/bff/health", "GET"), ("/bff/login", "GET"), ("/bff/callback", "GET"), ("/bff/session", "GET"), ("/bff/session/watch", "GET"),
             ("/bff/tenant", "POST"), ("/bff/logout", "POST"),
+            ("/bff/companies", "POST"), ("/bff/companies/{tenant_id}/plan", "POST"), ("/bff/invitations/{action}", "POST"),
             ("/bff/api/{api}/{path:path}", "DELETE", "GET", "PATCH", "POST", "PUT"),
         })
 

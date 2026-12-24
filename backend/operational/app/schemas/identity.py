@@ -13,3 +13,9 @@ class ExternalSubject(ExternalSession):
     # What the BFF signed about the sign-in, and the digest of the access token that it goes with.
     sign_in: str = Field(default="", max_length=200)
     token_digest: str = Field(default="", max_length=64)
+
+
+class AuthAuthority(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    actor_id: int = Field(gt=0, lt=2**63)
+    issued_at: float | None = None

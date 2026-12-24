@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote, urlsplit
+from uuid import UUID
 
 
 def write(path: Path, value: str) -> str:
@@ -154,6 +155,8 @@ CLIENTS = {
     "operational-api": "operational/external_identity_client",
     "agent-api": "agent/external_identity_client",
 }
+# Identifier of the only organization of KronIAM whose people enter KronFlow.
+ORGANIZATION = ("bff/bff_organization", "operational/external_identity_organization", "agent/external_identity_organization")
 
 
 def initialize_kroniam(root: Path):
@@ -184,16 +187,24 @@ def initialize_kroniam(root: Path):
         write_identifiers(root, dict(item.strip().partition("=")[::2] for item in remote.split(",")))
 
 
-def write_identifiers(root: Path, identifiers: dict[str, str]):
+def write_identifiers(root: Path, identifiers: dict[str, str], organization: str = ""):
     if set(identifiers) != set(CLIENTS) or not all(identifiers.values()):
         raise SystemExit(f"KronIAM must give one identifier to each client: {', '.join(CLIENTS)}")
+    organization = os.environ.get("KRONIAM_ORGANIZATION", "").strip() or organization
+    try:
+        organization = str(UUID(organization))
+    except ValueError:
+        raise SystemExit("KRONIAM_ORGANIZATION must be the identifier (UUID) of the organization of KronIAM") from None
     for client, path in CLIENTS.items():
         write(root / f"{path}_id", identifiers[client])
+    for path in ORGANIZATION:
+        write(root / path, organization)
 
 
 def connect_clients(root: Path = Path("/bootstrap")):
     """After the registration in the local KronIAM."""
-    write_identifiers(root, {path.name: path.read_text(encoding="utf-8") for path in (root / "kroniam-clients").iterdir()})
+    found = {path.name: path.read_text(encoding="utf-8") for path in (root / "kroniam-clients").iterdir()}
+    write_identifiers(root, organization=found.pop("organization", ""), identifiers=found)
 
 
 def rotate_client(client: str, root: Path = Path("/bootstrap")):

@@ -31,6 +31,16 @@ EVENTS = {
     "privacy.pii.accessed": EventProjection("privacy.pii.accessed", "case_id"),
     "security.incident.opened": EventProjection("security.incident.opened", "incident_id"),
     "security.incident.updated": EventProjection("security.incident.updated", "incident_id"),
+    "company.created": EventProjection("company.created", "company_id"),
+    "company.updated": EventProjection("company.updated", "company_id"),
+    "company.plan.changed": EventProjection("company.plan.changed", "company_id"),
+    "team.member.changed": EventProjection("team.member.changed", "membership_id"),
+    "team.member.removed": EventProjection("team.member.removed", "membership_id"),
+    "team.invitation.created": EventProjection("team.invitation.created", "invitation_id"),
+    "team.invitation.requested": EventProjection("team.invitation.requested", "invitation_id"),
+    "team.invitation.accepted": EventProjection("team.invitation.accepted", "invitation_id"),
+    "team.invitation.rejected": EventProjection("team.invitation.rejected", "invitation_id"),
+    "team.invitation.revoked": EventProjection("team.invitation.revoked", "invitation_id"),
 }
 
 TRANSITIONS = {

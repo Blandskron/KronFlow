@@ -30,7 +30,9 @@ export async function checkContract({page, web, api, issuer, callback, logout, c
   const person = await oidc.fetchUserInfo(web, first.access_token, claims.sub);
   assert.deepEqual([active.organization, person.organization], [claims.organization, claims.organization]);
   // B3: an API cannot know how the person signed in. If this fails, the gap may be closed.
-  for (const name of ['acr', 'amr', 'auth_time', 'iat']) assert(!(name in active), name);
+  for (const name of ['acr', 'amr', 'auth_time']) assert(!(name in active), name);
+  // Since 1.1.0 it does know when the token was issued.
+  assert(Math.abs(Date.now() / 1000 - active.iat) < 60);
   console.log('OK amr, acr, auth_time and organization; acr_values does not force a second factor');
 
   mark('recent sign-in');

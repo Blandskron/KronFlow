@@ -858,7 +858,7 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 | --- | --- |
 | Alta directa con `prompt=create` | «Crear cuenta» del CRM y de la landing, si KronIAM la anuncia |
 | `kroniam config apply` | [Correo y registro](deploy/README.md#correo-de-kroniam) con un archivo repetible |
-| La introspección devuelve `iat` | Todavía sin uso: el momento de emisión se deduce de `exp` (B3) |
+| La introspección devuelve `iat` | Comprobado en el laboratorio. Todavía sin uso: el momento de emisión se deduce de `exp` (B3) |
 | Cambiar el correo de la propia cuenta | Cierra B8. KronFlow lo actualiza en la entrada siguiente |
 | Servicios y agentes con identidad propia | Cierra B1. No hace falta para retirar Auth: se evalúa en F7-03 |
 | Cambiar un secreto sin parar | La rotación de clientes de KronFlow aún no lo usa |

@@ -157,7 +157,15 @@ def check_administration(person, tenant):
     assert person.session()["tenants"] == []
     for path in ("/bff/api/operational/leads", "/bff/api/agent/context/documents"):
         assert person.call(path, headers={"X-Tenant-ID": str(tenant)})[0].status == 403, path
-    assert order("status", tenant_id=tenant, status="active")["status"] == "active"
+    # Until the worker closes the connection of WhatsApp, the answer is to try again in a few seconds.
+    deadline = time.monotonic() + 60
+    while True:
+        response, body = person.call("/bff/platform/status", "POST", {"input": {"tenant_id": tenant, "status": "active"}})
+        if response.status != 409 or json.loads(body)["code"] != "COMPANY_BUSY":
+            break
+        assert time.monotonic() < deadline, "The suspension never finished"
+        time.sleep(1)
+    assert response.status == 200 and json.loads(body)["data"]["status"] == "active", (response.status, body[:300])
     deadline = time.monotonic() + 30
     while person.call("/bff/api/operational/leads", headers={"X-Tenant-ID": str(tenant)})[0].status != 200:
         assert time.monotonic() < deadline, "The company did not come back"

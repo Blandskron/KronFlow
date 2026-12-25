@@ -30,10 +30,11 @@ const ROLES: Readonly<Record<string, string>> = {
           <h1>{{ message.title }}</h1>
           <p class="muted" role="status">{{ message.text }}</p>
           <a class="btn btn-secondary" routerLink="/login">Ir a KronFlow</a>
-        } @else if (!auth.externalSession()) {
+        } @else if (!auth.session()) {
           <h1>Te invitaron a KronFlow</h1>
           <p class="muted">Ingresa con tu cuenta de KronIAM o crea una con el correo donde recibiste la invitación. Después volverás aquí.</p>
-          <button class="btn btn-primary" type="button" (click)="auth.startExternalLogin('/invitation')">Continuar con KronIAM</button>
+          <button class="btn btn-primary" type="button" (click)="auth.signIn('/invitation')">Continuar con KronIAM</button>
+          <button class="btn btn-secondary" type="button" (click)="auth.signIn('/invitation', 'create')">Crear cuenta</button>
         } @else if (invitation(); as found) {
           <h1>Te invitaron a {{ found.company }}</h1>
           <p class="muted">
@@ -94,9 +95,9 @@ export class InvitationPageComponent {
   readonly error = signal('');
 
   constructor() {
-    if (!this.auth.externalLoginEnabled || !this.token) {
+    if (!this.token) {
       this.finish('Este enlace no sirve', 'Ábrelo completo desde el correo o pide otra invitación a quien administra la empresa.');
-    } else if (this.auth.externalSession()) {
+    } else if (this.auth.session()) {
       this.load();
     }
   }

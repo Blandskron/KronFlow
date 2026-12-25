@@ -1,0 +1,147 @@
+<header class="top">
+  <a routerLink="/app/home" class="btn btn-secondary btn-sm">{{ auth.currentTenant() ? 'Volver al CRM' : 'Volver' }}</a>
+  <kronflow-theme-toggle />
+</header>
+<main class="page">
+  <kronflow-page-header
+    title="Administración de la instalación"
+    subtitle="Empresas, planes y mensajes del sitio público. Desde aquí no se ven los datos de ninguna empresa."
+  />
+  <kronflow-tabs [tabs]="tabs" [activeId]="tab()" ariaLabel="Secciones de administración" (selected)="open($event)" />
+
+  @if (notice()) {
+    <p class="notice" role="status">{{ notice() }}</p>
+  }
+  @if (error() && !purging()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+
+  @switch (tab()) {
+    @case ('companies') {
+      <form class="row" (submit)="$event.preventDefault(); searchCompanies(search.value)">
+        <input #search class="field" type="search" maxlength="100" aria-label="Buscar empresa por nombre o dirección" placeholder="Nombre o dirección">
+        <button class="btn btn-secondary" type="submit">Buscar</button>
+      </form>
+      <kronflow-state-view [state]="state()" title="{{ state() === 'empty' ? 'No hay empresas' : '' }}" (retry)="loadCompanies()" />
+      <ul class="list">
+        @for (company of companies(); track company.id) {
+          <li class="card item">
+            <div>
+              <h2>{{ company.name }}</h2>
+              <p class="muted">
+                {{ company.slug }} · {{ company.people === 1 ? '1 persona' : company.people + ' personas' }} · desde el {{ company.created_at | date: 'dd-MM-yyyy' }}
+              </p>
+              @if (company.purge_after) {
+                <p>Se podrá eliminar desde el {{ company.purge_after | date: 'dd-MM-yyyy HH:mm' }}.</p>
+              }
+            </div>
+            <span class="badge" [class.badge-success]="company.status === 'active'" [class.badge-warning]="company.status !== 'active'">
+              {{ statusLabels[company.status] }}
+            </span>
+            <div class="row">
+              <select
+                class="field"
+                [attr.aria-label]="'Plan de ' + company.name"
+                [disabled]="busy() || company.status !== 'active'"
+                (change)="changePlan(company, $event)"
+              >
+                @for (plan of plans; track plan) {
+                  <option [value]="plan" [selected]="plan === company.plan">{{ plan }}</option>
+                }
+              </select>
+              @switch (company.status) {
+                @case ('active') {
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="changeStatus(company, 'suspended')">
+                    Suspender<span class="sr-only"> {{ company.name }}</span>
+                  </button>
+                }
+                @case ('suspended') {
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="changeStatus(company, 'active')">
+                    Activar<span class="sr-only"> {{ company.name }}</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="changeStatus(company, 'pending_purge')">
+                    Programar eliminación<span class="sr-only"> de {{ company.name }}</span>
+                  </button>
+                }
+                @case ('pending_purge') {
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="changeStatus(company, 'suspended')">
+                    Cancelar eliminación<span class="sr-only"> de {{ company.name }}</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy() || !canPurge(company)" (click)="askPurge(company)">
+                    Eliminar<span class="sr-only"> {{ company.name }}</span>
+                  </button>
+                }
+              }
+            </div>
+          </li>
+        }
+      </ul>
+      @if (more()) {
+        <button class="btn btn-secondary btn-sm" type="button" (click)="loadCompanies(true)">Ver más</button>
+      }
+    }
+    @case ('messages') {
+      <div class="row">
+        <select class="field" aria-label="Estado de los mensajes" (change)="filterMessages($event)">
+          <option value="">Todos</option>
+          @for (option of messageStates; track option) {
+            <option [value]="option">{{ messageLabels[option] }}</option>
+          }
+        </select>
+      </div>
+      <kronflow-state-view [state]="state()" title="{{ state() === 'empty' ? 'No hay mensajes' : '' }}" (retry)="loadMessages()" />
+      <ul class="list">
+        @for (item of messages(); track item.id) {
+          <li class="card item">
+            <div>
+              <h2>{{ item.name }}</h2>
+              <p class="muted">
+                {{ item.email }}{{ item.phone ? ' · ' + item.phone : '' }}{{ item.company ? ' · ' + item.company : '' }} ·
+                {{ item.created_at | date: 'dd-MM-yyyy HH:mm' }}
+              </p>
+              <p class="message">{{ item.message }}</p>
+            </div>
+            <select class="field" [attr.aria-label]="'Estado del mensaje de ' + item.name" [disabled]="busy()" (change)="review(item, $event)">
+              @for (option of messageStates; track option) {
+                <option [value]="option" [selected]="option === item.status">{{ messageLabels[option] }}</option>
+              }
+            </select>
+          </li>
+        }
+      </ul>
+      @if (more()) {
+        <button class="btn btn-secondary btn-sm" type="button" (click)="loadMessages(true)">Ver más</button>
+      }
+    }
+    @case ('privacy') {
+      <section class="card privacy">
+        <h2>Solicitudes de quien escribió sin tener cuenta</h2>
+        <p class="muted">Confirma antes que la persona controla ese correo. Quien tiene cuenta descarga o elimina sus datos en su perfil.</p>
+        <form class="row" (submit)="$event.preventDefault()">
+          <input #email class="field" type="email" maxlength="254" aria-label="Correo de la persona" autocomplete="off" placeholder="persona@example.com">
+          <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="exportContact(email.value)">Descargar sus mensajes</button>
+          <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="eraseContact(email.value)">
+            {{ erasing() ? 'Confirmar: eliminar sus mensajes' : 'Eliminar sus mensajes' }}
+          </button>
+        </form>
+      </section>
+    }
+    @case ('record') {
+      <kronflow-record-list [load]="loadEvents" [showCompany]="true" />
+    }
+  }
+</main>
+
+<kronflow-dialog title="Eliminar los datos de una empresa" titleId="purge-title" (closed)="purging.set(null)">
+  @if (purging(); as company) {
+    <p>Se destruyen todos los datos de {{ company.name }}. No se puede deshacer.</p>
+    <label for="purge-slug">Escribe <strong>{{ company.slug }}</strong> para confirmar</label>
+    <input #slug id="purge-slug" class="field" type="text" autocomplete="off" spellcheck="false">
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <button class="btn btn-danger" type="button" [disabled]="busy()" (click)="purge(company, slug.value)">
+      {{ busy() ? 'Eliminando…' : 'Eliminar definitivamente' }}
+    </button>
+  }
+</kronflow-dialog>

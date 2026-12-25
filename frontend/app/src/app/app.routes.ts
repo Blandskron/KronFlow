@@ -1,6 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard } from '@core/guards/auth.guard';
-import { noAuthGuard } from '@core/guards/no-auth.guard';
+import { authGuard, noAuthGuard, signUpGuard } from '@core/guards/auth.guard';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'login' },
@@ -10,31 +9,7 @@ export const routes: Routes = [
     canActivate: [noAuthGuard],
     loadComponent: () => import('@domains/auth/features/login-page/login-page.component').then((m) => m.LoginComponent)
   },
-  {
-    path: 'registrarse',
-    title: 'Crear cuenta · KronFlow',
-    canActivate: [noAuthGuard],
-    loadComponent: () =>
-      import('@domains/auth/features/signup-page/signup-page.component').then((m) => m.SignupPageComponent)
-  },
-  {
-    path: 'forgot-password',
-    title: 'Recuperar contraseña · KronFlow',
-    loadComponent: () =>
-      import('@domains/auth/features/forgot-password-page/forgot-password-page.component').then((m) => m.ForgotPasswordComponent)
-  },
-  {
-    path: 'confirm-email',
-    title: 'Confirmar correo · KronFlow',
-    loadComponent: () =>
-      import('@domains/auth/features/confirm-email-page/confirm-email-page.component').then((m) => m.ConfirmEmailComponent)
-  },
-  {
-    path: 'reset-password',
-    title: 'Nueva contraseña · KronFlow',
-    loadComponent: () =>
-      import('@domains/auth/features/reset-password-page/reset-password-page.component').then((m) => m.ResetPasswordComponent)
-  },
+  { path: 'registrarse', canActivate: [noAuthGuard, signUpGuard], children: [] },
   {
     path: 'design-system',
     title: 'Design System · KronFlow',
@@ -63,6 +38,14 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () =>
       import('@domains/auth/features/second-factor-page/second-factor-page.component').then((m) => m.SecondFactorPageComponent)
+  },
+  {
+    // For who administers the installation, who may belong to no company.
+    path: 'platform',
+    title: 'Administración · KronFlow',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('@domains/platform/features/platform-page/platform-page.component').then((m) => m.PlatformPageComponent)
   },
   {
     path: 'app',

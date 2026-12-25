@@ -71,11 +71,12 @@ def validate_settings(settings) -> None:
             raise ValueError(f"{name} must be HTTPS, loopback or a listed private host")
     secret = settings.external_identity_client_secret.get_secret_value()
     required = (
-        settings.external_identity_resource, settings.external_identity_organization, settings.external_identity_client_id,
-        secret, settings.internal_token,
+        settings.external_identity_resource, settings.external_identity_organization, settings.external_identity_client_id, secret,
     )
     if not all(required):
-        raise ValueError("external identity requires a resource, an organization, a client and its secret, and internal_token")
+        raise ValueError("external identity requires a resource, an organization, a client and its secret")
+    if hasattr(settings, "operational_service_url") and not settings.internal_token:
+        raise ValueError("external identity requires internal_token to ask Operational")
     if secret in settings.internal_token.split():
         raise ValueError("external identity secrets must be independent")
     if settings.external_identity_issuer in {settings.jwt_issuer, *settings.jwt_legacy_issuers}:

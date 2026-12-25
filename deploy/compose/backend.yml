@@ -1,110 +1,12 @@
 services:
-  auth:
-    build:
-      context: ../../backend/auth
-      dockerfile: Dockerfile
-    environment:
-      CONTACT_MODE: ${CONTACT_MODE:-auth}
-      PRODUCT_MEDIA_ORIGIN: ${PRODUCT_MEDIA_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
-      PRODUCT_PRIVACY_MODE: ${PRODUCT_PRIVACY_MODE:-auth}
-      PRODUCT_PRIVACY_TOKEN: ${PRODUCT_PRIVACY_TOKEN:-}
-      CONTACT_INTERNAL_TOKEN: ${CONTACT_INTERNAL_TOKEN:-}
-      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
-      DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.base}
-      DJANGO_SECRET_KEY_FILE: /run/kronflow/django_secret_key
-      DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
-      AUTH_SELF_SIGNUP_ENABLED: ${AUTH_SELF_SIGNUP_ENABLED:-True}
-      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
-      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,0.0.0.0,auth,${GATEWAY_LANDING_HOST:-kronflow.localhost},${GATEWAY_CRM_HOST:-crm.kronflow.localhost}}
-      DATABASE_URL_FILE: /run/kronflow/database_url
-      AUTH_DATABASE_SCHEMA: ${AUTH_DATABASE_SCHEMA:-auth_}
-      REDIS_URL_FILE: /run/kronflow/redis_url
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${LANDING_PORT:-8080},http://127.0.0.1:${LANDING_PORT:-8080},http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081},http://localhost:8000,http://127.0.0.1:8000}
-      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
-      JWT_AUDIENCE: ${JWT_AUDIENCE:-kronflow}
-      JWT_ISSUER: ${JWT_ISSUER:-kronflow-auth}
-      JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-keys/jwt_private.pem}
-      JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-/jwt-public/jwt_public.pem}
-      SIGNING_KEY_ENCRYPTION_KEY_FILE: /run/kronflow/signing_key_encryption_key
-      SIGNING_KEY_ENCRYPTION_SALT: ${SIGNING_KEY_ENCRYPTION_SALT:-kronflow-auth}
-      SIGNING_KEY_ENCRYPTION_LEGACY_SALTS: ${SIGNING_KEY_ENCRYPTION_LEGACY_SALTS-flowkron-auth-service}
-      JWT_LEGACY_ISSUERS: ${JWT_LEGACY_ISSUERS-flowkron-auth-service}
-      JWT_LEGACY_AUDIENCES: ${JWT_LEGACY_AUDIENCES-flowkron}
-      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
-      PASSWORD_RESET_MAX_ATTEMPTS: ${PASSWORD_RESET_MAX_ATTEMPTS:-5}
-      GENERATE_JWT_KEYS: ${GENERATE_JWT_KEYS:-True}
-      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-True}
-      RUN_SEEDS: ${RUN_SEEDS:-True}
-      RUN_COLLECTSTATIC: ${RUN_COLLECTSTATIC:-True}
-      CREATE_SUPERUSER: ${CREATE_SUPERUSER:-False}
-      KRONFLOW_BOOTSTRAP_ADMIN: ${KRONFLOW_BOOTSTRAP_ADMIN:-False}
-      BAILEYS_INTERNAL_TOKEN_FILE: /run/kronflow/baileys_internal_token
-      BAILEYS_SERVICE_URL: http://baileys:3001
-      KRONFLOW_BIND_HOST: ${KRONFLOW_BIND_HOST:-127.0.0.1}
-      KRONFLOW_PROVISION_WORKSPACES: "true"
-      KRONFLOW_BOOTSTRAP_PASSWORD_FILE: /run/kronflow/bootstrap_admin_password
-      DJANGO_SUPERUSER_EMAIL: ${DJANGO_SUPERUSER_EMAIL:-admin@example.com}
-      DJANGO_SUPERUSER_USERNAME: ${DJANGO_SUPERUSER_USERNAME:-}
-      DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:-}
-      IAM_PLATFORM_TENANT_SLUG: ${IAM_PLATFORM_TENANT_SLUG:-kronflow-platform}
-      IAM_AUTO_VERIFY_USER_EMAIL: ${IAM_AUTO_VERIFY_USER_EMAIL:-False}
-      EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
-      MAIL_GATEWAY_URL: ${MAIL_GATEWAY_URL:-http://mail:8000}
-      MAIL_INTERNAL_API_KEY: ${MAIL_INTERNAL_API_KEY:-}
-      MAIL_SENDER_KEY: ${MAIL_SENDER_KEY:-kronflow}
-      EMAIL_HOST: ${EMAIL_HOST:-mail.blandskron.com}
-      EMAIL_PORT: ${EMAIL_PORT:-465}
-      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-no-reply@kronflow.example}
-      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
-      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-False}
-      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-True}
-      EMAIL_TIMEOUT: ${EMAIL_TIMEOUT:-10}
-      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-${EMAIL_HOST_USER:-no-reply@kronflow.example}}
-      EMAIL_LOG_TOKEN_ON_FAILURE: ${EMAIL_LOG_TOKEN_ON_FAILURE:-False}
-      OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
-      OPERATIONAL_INTERNAL_TOKEN_FILE: /run/kronflow/operational_internal_token
-    volumes:
-      - ${KRONFLOW_JWT_MOUNT:-kronflow-jwt-keys}:/app/keys
-      - ${KRONFLOW_JWT_PUBLIC_MOUNT:-kronflow-jwt-public}:/jwt-public
-      - ${KRONFLOW_MEDIA_MOUNT:-kronflow-auth-media}:/app/media
-      - kronflow-iam-config:/run/kronflow:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
-      postgres-roles:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-      operational:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz/', timeout=5).read()\""]
-      interval: 15s
-      timeout: 10s
-      retries: 10
-      start_period: 30s
-    restart: unless-stopped
-    networks:
-      edge:
-      data:
-      cache:
-      egress:
-      services:
-        aliases:
-          - kronflow-auth
-          # Pre-rename host name: private .env files may still point here (remove after 2027-01-31).
-          - flowkron-auth-service
-
   operational:
     build:
       context: ../../backend/operational
       dockerfile: Dockerfile
     environment:
-      CONTACT_MODE: ${CONTACT_MODE:-auth}
-      PRODUCT_PRIVACY_TOKEN: ${PRODUCT_PRIVACY_TOKEN:-}
-      CONTACT_INTERNAL_TOKEN: ${CONTACT_INTERNAL_TOKEN:-}
+      CONTACT_MODE: ${CONTACT_MODE:-product}
       CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
-      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
+      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-true}
       TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
       METRICS_ENABLED: ${METRICS_ENABLED:-true}
       TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
@@ -112,26 +14,20 @@ services:
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
       DATABASE_GRANT_ROLE: ${OPERATIONAL_DATABASE_GRANT_ROLE:-}
-      JWT_AUDIENCE: ${JWT_AUDIENCE:-kronflow}
-      JWT_ISSUER: ${JWT_ISSUER:-kronflow-auth}
-      JWT_LEGACY_ISSUERS: ${JWT_LEGACY_ISSUERS-flowkron-auth-service}
-      JWT_LEGACY_AUDIENCES: ${JWT_LEGACY_AUDIENCES-flowkron}
-      JWT_PUBLIC_KEY_PATH: ${OPERATIONAL_JWT_PUBLIC_KEY_PATH:-/keys/jwt_public.pem}
-      JWT_PUBLIC_KEY: ${OPERATIONAL_JWT_PUBLIC_KEY:-}
       # Webchat replies come from the agent (internal route, X-Internal-Token); unset falls back to a fixed reply.
       AGENT_CORE_URL: ${AGENT_CORE_URL:-http://agent:8002}
-      # People of KronIAM, next to those of Auth. init writes the client, its secret and the organization.
+      # The people come from KronIAM. init writes the client, its secret and the organization.
       EXTERNAL_IDENTITY_ENABLED: ${EXTERNAL_IDENTITY_ENABLED:-true}
       JWT_REVOCATION_REQUIRED: "true"
       EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       EXTERNAL_IDENTITY_INTROSPECTION_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}/oauth/introspect
       EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
       EXTERNAL_IDENTITY_RESOURCE: https://operational.kronflow.internal
-      # Whoever proves this email in KronIAM administers the installation: plans of the companies. Only once.
+      # Whoever proves this email in KronIAM administers the installation. Only once.
       INITIAL_ADMIN_EMAIL: ${KRONIAM_OWNER_EMAIL:-admin@example.com}
       # Links of the invitations.
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
-      CORS_ALLOWED_ORIGINS: ${OPERATIONAL_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${LANDING_PORT:-8080},http://127.0.0.1:${LANDING_PORT:-8080},http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081},http://localhost:8000,http://127.0.0.1:8000}
+      CORS_ALLOWED_ORIGINS: ${OPERATIONAL_CORS_ALLOWED_ORIGINS:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -142,7 +38,6 @@ services:
       kroniam-clients:
         condition: service_completed_successfully
     volumes:
-      - ${KRONFLOW_JWT_PUBLIC_MOUNT:-kronflow-jwt-public}:/keys:ro
       - kronflow-operational-config:/run/kronflow:ro
       # Shared with the worker: retention/erasure sweeps delete these files.
       - kronflow-operational-attachments:/var/lib/kronflow/attachments
@@ -181,9 +76,9 @@ services:
       retries: 1
       start_period: 30s
     environment:
-      CONTACT_MODE: ${CONTACT_MODE:-auth}
+      CONTACT_MODE: ${CONTACT_MODE:-product}
       CONTACT_NOTIFY_TO: ${CONTACT_NOTIFY_TO:-}
-      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-false}
+      TENANT_LIFECYCLE_ENABLED: ${TENANT_LIFECYCLE_ENABLED:-true}
       TENANT_LIFECYCLE_PAUSED: ${TENANT_LIFECYCLE_PAUSED:-false}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       DATABASE_SCHEMA: ${OPERATIONAL_DATABASE_SCHEMA:-operational}
@@ -222,21 +117,13 @@ services:
       ALLOW_LOCAL_DB_BOOTSTRAP: ${AGENT_CORE_ALLOW_LOCAL_DB_BOOTSTRAP:-false}
       OPERATIONAL_SERVICE_URL: ${OPERATIONAL_SERVICE_URL:-http://operational:8001}
       KRONFLOW_SETTINGS_DIR: /run/kronflow
-      JWT_PUBLIC_KEY_PATH: ${AGENT_CORE_JWT_PUBLIC_KEY_PATH:-/keys/jwt_public.pem}
-      JWT_PUBLIC_KEY: ${AGENT_CORE_JWT_PUBLIC_KEY:-}
-      JWT_AUDIENCE: ${AGENT_CORE_JWT_AUDIENCE:-${JWT_AUDIENCE:-kronflow}}
-      JWT_ISSUER: ${AGENT_CORE_JWT_ISSUER:-${JWT_ISSUER:-kronflow-auth}}
-      JWT_LEGACY_ISSUERS: ${JWT_LEGACY_ISSUERS-flowkron-auth-service}
-      JWT_LEGACY_AUDIENCES: ${JWT_LEGACY_AUDIENCES-flowkron}
-      ALLOW_INSECURE_TENANT_HEADER: ${AGENT_CORE_ALLOW_INSECURE_TENANT_HEADER:-false}
-      CORS_ALLOWED_ORIGINS: ${AGENT_CORE_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:${APP_PORT:-8081},http://127.0.0.1:${APP_PORT:-8081}}
       CHAT_PROVIDER: ${CHAT_PROVIDER:-auto}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
       CHAT_COMPLETION_MAX_TOKENS: ${CHAT_COMPLETION_MAX_TOKENS:-2000}
       CHAT_COMPLETION_TEMPERATURE: ${CHAT_COMPLETION_TEMPERATURE:-0.3}
       CHAT_COMPLETION_TIMEOUT_SECONDS: ${CHAT_COMPLETION_TIMEOUT_SECONDS:-60}
-      # People of KronIAM, next to those of Auth. init writes the client, its secret and the organization.
+      # The people come from KronIAM. init writes the client, its secret and the organization.
       EXTERNAL_IDENTITY_ENABLED: ${EXTERNAL_IDENTITY_ENABLED:-true}
       JWT_REVOCATION_REQUIRED: "true"
       EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
@@ -244,12 +131,9 @@ services:
       EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
       EXTERNAL_IDENTITY_RESOURCE: https://agent.kronflow.internal
     depends_on:
-      auth:
-        condition: service_healthy
       operational:
         condition: service_healthy
     volumes:
-      - ${KRONFLOW_JWT_PUBLIC_MOUNT:-kronflow-jwt-public}:/keys:ro
       - kronflow-agent-config:/run/kronflow:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/ready', timeout=4).read()"]
@@ -259,8 +143,6 @@ services:
       start_period: 10s
     restart: unless-stopped
     networks:
-      # In edge while the browser calls it directly, until the session backend replaces that (F9-04).
-      edge:
       cache:
       egress:
       identity:
@@ -273,7 +155,4 @@ services:
           - flowkron-agent-core
 
 volumes:
-  kronflow-jwt-keys:
   kronflow-operational-attachments:
-  kronflow-jwt-public:
-  kronflow-auth-media:

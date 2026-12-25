@@ -16,10 +16,10 @@ function secret(name: string) {
   return value;
 }
 
-// One credential per pair of services: two sent and three received.
+// One credential per pair of services: two sent and two received.
 const tokens = { operational: secret("BAILEYS_INTERNAL_TOKEN"), agent: secret("AGENT_SERVICE_TOKEN") };
 const callers = {
-  auth: secret("AUTH_CALLER_TOKEN"), operational: secret("OPERATIONAL_CALLER_TOKEN"), operator: secret("OPERATOR_TOKEN")
+  operational: secret("OPERATIONAL_CALLER_TOKEN"), operator: secret("OPERATOR_TOKEN")
 };
 const operational = process.env.OPERATIONAL_SERVICE_URL || "http://operational:8001";
 const agent = process.env.AGENT_CORE_URL || "http://agent:8002";

@@ -1,4 +1,4 @@
-"""Server side of the task 23 lab: real services, plus the operator actions the browser asks for."""
+"""Server side of the browser lab: real services, plus the operator actions the browser asks for."""
 
 import importlib.util
 import json
@@ -33,7 +33,7 @@ class SlowAnswer(BaseHTTPRequestHandler):
 
 def exercise(config, work, cleanup):
     cases = config.get("cases", ())
-    lab = prepare(config, work, cleanup, both_tenants=True, cases=cases)
+    lab = prepare(config, work, cleanup, cases)
     key = Fernet.generate_key().decode()
     log = cleanup.enter_context(open(work / "bff.log", "w+"))
     environment = dict(
@@ -69,16 +69,11 @@ def exercise(config, work, cleanup):
     redis = Redis.from_url(environment["BFF_REDIS_URL"], decode_responses=True)
     cleanup.callback(redis.close)
     store = Store(redis, [key], 3600, 28800)
-    actor, generation, seen = lab.owner.pk, 0, set()
+    seen, team, owner = set(), {}, []
 
     def sessions():
         keys = [k for k in redis.scan_iter(PREFIX + "session:*") if ":lock:" not in k]
         return [found for found in map(store.load_key, keys) if found]
-
-    def move(state, *link):
-        nonlocal generation
-        generation = lab.identity.transition(lab.engine, actor, state, generation, *link)
-        time.sleep(1.1)  # The issue time derived from KronIAM has whole seconds.
 
     def tokens():
         found = {s[api][kind] for s in sessions() for api in PORTS for kind in ("access", "refresh")}
@@ -87,12 +82,11 @@ def exercise(config, work, cleanup):
 
     def change(table, key, **values):
         """What the administration of the product writes."""
-        found = lab.identity.s
-        with found.bind(lab.engine).begin() as conn:
+        with lab.rows.bind(lab.engine).begin() as conn:
             assert conn.execute(table.update().where(table.c.id == key).values(**values)).rowcount == 1
 
     def withdraw(case):
-        person, s = lab.team[case], lab.identity.s
+        person, s = team[case], lab.rows
         if case == "membership":
             change(s.memberships, person.seat, status="suspended")
         elif case == "tenant":
@@ -101,10 +95,11 @@ def exercise(config, work, cleanup):
             change(s.tenants, person.tenant, plan="enterprise")
         elif case == "role":
             with s.bind(lab.engine).begin() as conn:
+                viewer = lab.team.roles_of(conn, person.tenant)["VIEWER"][0]
                 held = s.membership_roles
-                assert conn.execute(held.update().where(held.c.membership_id == person.seat).values(role_id=person.viewer)).rowcount == 1
+                assert conn.execute(held.update().where(held.c.membership_id == person.seat).values(role_id=viewer)).rowcount == 1
         elif case == "authority":
-            lab.identity.transition(lab.engine, person.actor, "blocked", 2)
+            lab.move(person.actor, "blocked")
         else:
             raise AssertionError("unknown case")
 
@@ -112,10 +107,7 @@ def exercise(config, work, cleanup):
         action, _, argument = action.partition(" ")
         if action == "TEAM":
             for case, subject in json.loads(argument).items():
-                for step, state in enumerate(("linking", "external")):
-                    link = (config["issuer"], subject) if state == "linking" else ()
-                    lab.identity.transition(lab.engine, lab.team[case].actor, state, step, *link)
-            time.sleep(1.1)
+                team[case] = lab.hire(case, subject, lab.cases[case], "VENDEDOR")
         elif action == "WITHDRAW":
             withdraw(argument)
         elif action == "AGE":
@@ -123,11 +115,10 @@ def exercise(config, work, cleanup):
                 old = {**session["meta"], "auth_time": session["meta"]["auth_time"] - 3600}
                 redis.hset(session["key"], "meta", store.seal(session["key"] + "meta", old))
         elif action == "LINK":
-            move("linking", config["issuer"], config["subject"])
-            move("external")
+            owner.extend(lab.hire("owner", config["subject"], tenant, "TENANT_OWNER") for tenant in (lab.first, lab.foreign))
         elif action == "CUT":
-            move("blocked")
-            move("external")
+            lab.move(owner[0].actor, "blocked", "external")
+            time.sleep(1.1)  # The issue time derived from KronIAM has whole seconds.
         elif action == "EXPIRE":
             for session in sessions():
                 for api in PORTS:

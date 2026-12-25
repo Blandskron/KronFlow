@@ -28,9 +28,9 @@ Todas las rutas salvo `/health` exigen `Authorization: Bearer` con la credencial
 | Método | Ruta | Consumidor | Resultado |
 | --- | --- | --- | --- |
 | `GET`/`HEAD` | `/health` | Docker healthcheck | `200 {status, service: "kronflow-baileys"}` |
-| `GET` | `/internal/baileys/tenants/{id}/session` | Auth, Operational | Estado, QR (data URL PNG) y diagnóstico; no crea estado para empresas sin sesión |
-| `POST` | `/internal/baileys/tenants/{id}/session` | Auth, Operational | Inicia o retoma el vínculo; `409 workspace_inactive` si Operational no está listo |
-| `DELETE` | `/internal/baileys/tenants/{id}/session` | Auth, Operational | Desconecta y borra las credenciales locales de esa empresa |
+| `GET` | `/internal/baileys/tenants/{id}/session` | Operational | Estado, QR (data URL PNG) y diagnóstico; no crea estado para empresas sin sesión |
+| `POST` | `/internal/baileys/tenants/{id}/session` | Operational | Inicia o retoma el vínculo; `409 workspace_inactive` si Operational no está listo |
+| `DELETE` | `/internal/baileys/tenants/{id}/session` | Operational | Desconecta y borra las credenciales locales de esa empresa |
 | `POST` | `/internal/baileys/tenants/{id}/messages` | worker de Operational | `{phone, text, idempotency_key?}` → `200 sent`, `409 sent:false`, `422`, `413` o `502 sent:null` |
 | `POST` | `/internal/baileys/session/start` | operador, en laboratorio (sin consumidor en el repo) | Sesión única con `BAILEYS_INGEST_TENANT_CODE` + `BAILEYS_INGEST_KEY` |
 | `GET` | `/internal/baileys/session` | operador, en laboratorio (sin consumidor en el repo) | Estado y QR de la sesión única |
@@ -45,7 +45,7 @@ El diagnóstico por empresa incluye causa normalizada, última conexión, hasta 
 | Variable | Por defecto | Uso |
 | --- | --- | --- |
 | `BAILEYS_INTERNAL_TOKEN`, `AGENT_SERVICE_TOKEN` | — (obligatorias) | [Credenciales que envía](../../deploy/README.md#credenciales-entre-servicios) a Operational y a Agent en `X-Baileys-Token` |
-| `AUTH_CALLER_TOKEN`, `OPERATIONAL_CALLER_TOKEN`, `OPERATOR_TOKEN` | — (obligatorias) | Credenciales que recibe. Las cinco admiten también `<NOMBRE>_FILE` |
+| `OPERATIONAL_CALLER_TOKEN`, `OPERATOR_TOKEN` | — (obligatorias) | Credenciales que recibe. Las cuatro admiten también `<NOMBRE>_FILE` |
 | `OPERATIONAL_SERVICE_URL` | `http://operational:8001` | Ingesta, consentimiento, turnos y recibos |
 | `AGENT_CORE_URL` | `http://agent:8002` | Generación de respuestas |
 | `BAILEYS_SESSIONS_DIR` | `./sessions` | Volumen de credenciales (`tenant-{id}/`, `legacy/`) |

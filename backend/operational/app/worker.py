@@ -15,6 +15,7 @@ from app.core.pii_log_filter import sanitize_log_line
 from app.services.tenant_lifecycle import retry_connectors
 from app.services.outbox_dispatcher import StdlibOutboxTransport, run_worker_cycle
 from app.services.email_event_service import forget_old_emails
+from app.services.platform_admin import forget_old_records
 from app.services.privacy_case_service import run_due_retention_sweeps
 from app.services.worker_heartbeat import Heartbeat
 
@@ -65,6 +66,13 @@ def main(argv: list[str] | None = None) -> int:
                     forget_old_emails(db, datetime.now(timezone.utc))
             except Exception:
                 logger.error("Email identifier cleanup failed")
+            try:
+                with SessionLocal.begin() as db:
+                    forgotten = forget_old_records(db, settings)
+                if any(forgotten.values()):
+                    logger.info("product_retention %s", forgotten)
+            except Exception:
+                logger.error("Product retention failed")
             if ret_summary["swept"] or ret_summary["failed"]:
                 logger.info("retention_sweep %s", ret_summary)
         heartbeat.cycle_finished()

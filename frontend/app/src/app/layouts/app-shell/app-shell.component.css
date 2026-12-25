@@ -326,3 +326,10 @@
     padding: var(--kf-space-2) var(--kf-space-3);
   }
 }
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}

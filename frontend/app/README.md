@@ -4,8 +4,9 @@ SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con
 
 ## Capacidades implementadas
 
-- **Autenticación y acceso multi-tenant:** login por correo/contraseña, Google Identity Services, registro/confirmación de correo, recuperación de contraseña y onboarding obligatorio de empresa (`authGuard` / `noAuthGuard`).
-- **Workspace y administración (`/app/settings`):** edición de empresa y logo, perfil y avatar, MFA TOTP, gestión de equipo, invitaciones, roles RBAC y notificaciones.
+- **Acceso con KronIAM:** entrada, alta y salida en sus páginas, onboarding de empresa, invitaciones y guía del segundo factor (`authGuard` / `noAuthGuard`).
+- **Empresa y cuenta (`/app/settings`):** empresa y logo, preferencias y foto, equipo, invitaciones, roles y exportación o borrado de los datos propios. Contraseña, correo y segundo factor se cambian en KronIAM.
+- **Administración de la instalación (`/platform`):** empresas, planes, suspensión y destrucción, mensajes del formulario público y registro de cambios. Solo para quien la administra.
 - **Bandeja HITL y conversaciones (`/app/conversations`):** búsqueda y segmentación de hilos, toma/liberación de control humano (`CAS`), compositor de respuestas, handoff entre especialistas IA y cambio entre atención humana e IA.
 - **Directorio de contactos (`/app/contacts`) y leads (`/app/leads`):** alta idempotente, búsqueda por origen/texto, consentimiento, fusión autorizada de contactos (`/app/contacts/:id`), eventos de dominio y fichas detalladas.
 - **Pipeline de oportunidades y workflows DAG (`/app/opportunities`, `/app/workflows`):** etapas editables, control optimista de versión, editor/compilador/simulador de workflows declarativos versionados.
@@ -15,9 +16,9 @@ SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con
 - **Privacidad y auditoría (`/app/settings/privacy`, `/app/settings/audit-events`):** solicitudes de exportación/supresión y feed histórico filtrado.
 - **Canal WhatsApp (`/app/whatsapp`):** vinculación QR multi-tenant, transiciones de estado y desconexión segura.
 
-El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent`; para CRM, pipeline, campañas y analítica consume `operational`; para identidad y sesión consume `auth`.
+El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent`; para lo demás, `operational`. Todo pasa por `/bff/`, en su mismo origen.
 
-**Sesión de KronIAM.** Con el argumento de build `BFF_PUBLIC_PATH=/bff` que Compose siempre pasa, aparece «Continuar con KronIAM». En esa sesión el navegador solo tiene una cookie `HttpOnly`: el interceptor envía Operational y Agent a `/bff/api/*`, sin bearer, y no guarda tokens ni tenant en `localStorage`. Empresa, equipo e invitaciones usan Operational. `/invitation` recibe el enlace, guarda su código en `sessionStorage` mientras la persona se identifica y lo borra al responder. Lo que aún sirve Auth (logo, perfil, MFA y WhatsApp) no está disponible. El CRM vigila la sesión en cada pestaña: si se retira el acceso, vuelve a la entrada, y si cambian el rol o el plan, los aplica sin recargar. `/second-factor` guía a quien debe configurar un segundo factor o volver a identificarse. Sin el argumento, la opción no existe y no se hace ninguna petición adicional. [Laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+**Sesión.** El navegador solo tiene una cookie `HttpOnly`: el interceptor envía Operational y Agent a `/bff/api/*`, y no guarda tokens ni tenant en `localStorage`. La CSP solo permite llamadas al mismo origen, y fuera de él solo fuentes tipográficas. `/invitation` recibe el enlace, guarda su código en `sessionStorage` mientras la persona se identifica y lo borra al responder. El CRM vigila la sesión en cada pestaña: si se retira el acceso, vuelve a la entrada, y si cambian el rol o el plan, los aplica sin recargar. `/second-factor` guía a quien debe configurar un segundo factor o volver a identificarse. [Laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
 
 ## Interfaz
 
@@ -35,7 +36,7 @@ npm ci
 npm start
 ```
 
-Angular sirve en `http://localhost:4200` y llama a los puertos directos de las API: ábrelos con el [archivo de diagnóstico](../../deploy/README.md#diagnóstico-y-vuelta-atrás). Validación y build de producción:
+Angular sirve en `http://localhost:4200`, sin sesión: `/bff/` solo existe detrás del gateway. Para ver pantallas con datos, usar la API simulada de `tests/visual/`, o `docker compose up --build app` y entrar por el gateway. Validación y build de producción:
 
 ```sh
 npm run lint      # ESLint + comprobación de sincronización del Design System
@@ -58,14 +59,11 @@ Nginx endurecido sirve la SPA, en Compose detrás del gateway, con `X-Content-Ty
 
 | Build arg | Default Docker | Uso |
 | --- | --- | --- |
-| `API_PUBLIC_URL` | `http://localhost:8000/api/v1` | API IAM / tenants |
-| `OPERATIONAL_API_PUBLIC_URL` | `http://localhost:8001/api/v1` | API operacional |
-| `AGENT_CORE_API_PUBLIC_URL` | `http://localhost:8002/api/v1` | Agent (contexto y RAG) |
-| `PUBLIC_API_URL` | `http://localhost:8001` | Dirección pública del webchat que muestra el CRM |
-| `LANDING_PUBLIC_URL` | `http://localhost:8080` | Retorno a portal público |
+| `PUBLIC_API_URL` | `https://api.kronflow.localhost:8443` | Dirección pública del webchat que muestra el CRM |
+| `LANDING_PUBLIC_URL` | `https://kronflow.localhost:8443` | Retorno a portal público |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón comercial opcional (oculto si está vacío) |
 
-El stack integrado usa otros valores: rutas del mismo origen (`/auth/api/v1`, `/operational/api/v1` y `/agent/api/v1`) y las direcciones del [gateway](../../deploy/README.md#gateway).
+Las API no son configurables: el CRM siempre las busca en `/bff/` de su propia dirección.
 
 ## Protocolo y arquitectura
 

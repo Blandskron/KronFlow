@@ -97,8 +97,13 @@
         cursor: pointer;
       }
 
-      .upload-button input {
-        display: none;
+      .upload-button {
+        position: relative;
+      }
+
+      .upload-button:focus-within {
+        outline: 2px solid var(--kf-focus-ring, currentColor);
+        outline-offset: 2px;
       }
 
       .logo-preview,

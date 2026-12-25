@@ -77,9 +77,8 @@ def check_routes(gateway):
         (LANDING, "/", None, 200, b"<html"),
         (LANDING, "/product/api/v1/contact/csrf/", None, 200, b"csrfToken"),
         (CRM, "/login", None, 200, b"<html"),
-        (CRM, "/auth/api/v1/auth/options/", None, 200, b"signup_enabled"),
-        (CRM, "/operational/api/v1/leads", None, 401, b"operational-401"),
-        (CRM, "/agent/api/v1/context/status", None, 401, b"agent-core-401"),
+        (CRM, "/bff/health", None, 200, b"ok"),
+        (CRM, "/bff/api/operational/leads", None, 401, b"SESSION"),
         # These paths exist in Operational only: any other service would answer 404.
         (API, f"/api/v1/public/webchat/{MISSING}/messages", {}, 422, b"platform-422"),
         (API, "/api/v1/public/webhooks/commerce/shopify", {}, 422, b"platform-422"),
@@ -88,9 +87,7 @@ def check_routes(gateway):
         (API, "/api/v1/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, 401, b"operational-401"),
         (API, "/api/v1/ingest/whatsapp/inventory", None, 401, b"operational-401"),
         (API, "/api/v1/webhooks/resend", {}, 503, b"WEBHOOK_NOT_CONFIGURED"),
-        # Auth looks for the file; it is not there.
-        (CRM, "/media/profiles/1/missing.webp", None, 404, b""),
-        # KronIAM refuses other pages under this host until it is its public address (F2-02).
+        (CRM, "/media/missing.webp", None, 404, b"operational-404"),
         (IDENTITY, "/health/live", None, 200, b"ok"),
     ):
         response, body = gateway.request(host, path, "GET" if payload is None else "POST", payload)
@@ -107,13 +104,11 @@ def check_closed(gateway):
     paths = {
         LANDING: (*everywhere, "/product/api/v1/contact/messages/dsar/", "/product/api/v1/tenants/"),
         CRM: (
-            *everywhere, "/auth/admin/login/", "/auth/api/schema/", "/auth/readyz/", "/operational/readyz",
-            "/operational/internal/metrics", "/operational/openapi.json", "/agent/internal/metrics",
-            "/operational/api/v1/ingest/whatsapp/inventory", "/operational/api/v1/public/webhooks/meta/whatsapp",
-            "/operational/api/v1/../../internal/metrics", "/operational/api/v1/%2e%2e/%2e%2e/internal/metrics",
-            "/operational/api/v1/..%2f..%2finternal/metrics", "/operational//internal/metrics",
-            f"/agent/api/v1/agent/internal/tenants/{MISSING}/messages", f"/agent/api/v1/agent//internal/tenants/{MISSING}/messages",
-            f"/agent/api/v1/agent/%69nternal/tenants/{MISSING}/messages", f"/agent/api/v1/agent%2Finternal%2Fwhatsapp/{MISSING}",
+            # The APIs have no address here since only the session backend talks to them.
+            *everywhere, "/auth/api/v1/auth/login/", "/auth/admin/login/", "/operational/api/v1/leads", "/operational/internal/metrics",
+            "/operational/api/v1/../../internal/metrics", "/operational/api/v1/%2e%2e/%2e%2e/internal/metrics", "/operational//internal/metrics",
+            "/agent/api/v1/context/status", f"/agent/api/v1/agent/%69nternal/tenants/{MISSING}/messages",
+            "/media/../internal/metrics", "/media/%2e%2e/internal/metrics", "/bff/../internal/metrics",
         ),
         API: (
             *everywhere, "/", "/healthz", "/readyz", "/api/v1/leads", "/api/v1/forms", "/api/v1/emails/send", "/api/v1/voice/calls",
@@ -142,34 +137,32 @@ def check_contact(gateway):
     assert gateway.json(LANDING, "/product/api/v1/contact/messages/", "POST", form, headers)["id"]
 
 
-def check_attachment(gateway, headers):
-    """10 MB, the largest file Operational accepts, goes up and comes back intact. A larger body stops here."""
-    person = {"request_id": str(uuid.uuid4()), "full_name": "Contacto del gateway"}
-    contact = gateway.json(CRM, "/operational/api/v1/contacts", "POST", person, headers)["contact"]["id"]
-    content = secrets.token_bytes(10 * 1024 * 1024)
+def multipart(field, filename, kind, content, **fields):
     boundary = secrets.token_hex(16)
-    fields = "".join(
-        f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
-        for name, value in (("resource_type", "contact"), ("resource_id", contact))
-    )
-    file = f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="prueba.txt"\r\nContent-Type: text/plain\r\n\r\n'
-    form = {**headers, "Content-Type": f"multipart/form-data; boundary={boundary}"}
-    upload = "/operational/api/v1/attachments/upload"
-    stored = gateway.json(CRM, upload, "POST", (fields + file).encode() + content + f"\r\n--{boundary}--\r\n".encode(), form)["id"]
-    response, body = gateway.request(
-        CRM, f"/operational/api/v1/attachments/{stored}/download?resource_type=contact&resource_id={contact}", headers=headers
-    )
+    parts = "".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n' for name, value in fields.items())
+    head = f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\nContent-Type: {kind}\r\n\r\n'
+    return (parts + head).encode() + content + f"\r\n--{boundary}--\r\n".encode(), {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+
+
+def check_attachment(person):
+    """10 MB, the largest file Operational accepts, goes up and comes back intact. A larger body stops here."""
+    attachments = "/bff/api/operational/attachments"
+    contact = person.json("/bff/api/operational/contacts", "POST", {"request_id": str(uuid.uuid4()), "full_name": "Contacto del gateway"})["contact"]["id"]
+    content = secrets.token_bytes(10 * 1024 * 1024)
+    body, form = multipart("file", "prueba.txt", "text/plain", content, resource_type="contact", resource_id=contact)
+    stored = person.json(attachments + "/upload", "POST", body, form)["id"]
+    response, body = person.call(f"{attachments}/{stored}/download?resource_type=contact&resource_id={contact}")
     assert response.status == 200 and body == content, (response.status, len(body))
-    response, body = gateway.request(CRM, upload, "POST", headers={**form, "Content-Length": str(12 * 1024 * 1024)})
+    response, body = person.call(attachments + "/upload", "POST", headers={**form, "Content-Length": str(13 * 1024 * 1024)})
     assert response.status == 413 and answered_by_gateway(body), response.status
 
 
-def check_voice(gateway, headers):
+def check_voice(gateway, person):
     """A media stream over WebSocket. Returns the credential, which travels in the query."""
     credential = {"name": "Gateway", "scopes": ["mcp:invoke"]}
-    key = gateway.json(CRM, "/operational/api/v1/integrations/credentials", "POST", credential, headers)["api_key"]
+    key = person.json("/bff/api/operational/integrations/credentials", "POST", credential)["api_key"]
     call = {"external_call_id": f"smoke-{secrets.token_hex(6)}", "from_number": "+10000000001", "to_number": "+10000000002"}
-    call_id = gateway.json(CRM, "/operational/api/v1/voice/calls", "POST", call, headers)["id"]
+    call_id = person.json("/bff/api/operational/voice/calls", "POST", call)["id"]
     with gateway.connect(API) as stream:
         nonce = base64.b64encode(secrets.token_bytes(16)).decode()
         stream.sendall(
@@ -188,33 +181,21 @@ def check_voice(gateway, headers):
     return key
 
 
-def check_avatar(gateway, headers):
-    """The picture comes back from the entry in use, whatever address the database keeps."""
+def check_pictures(gateway, person):
+    """The avatar of a person and the logo of a company: converted, public by their address and gone when removed."""
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
-    boundary = secrets.token_hex(16)
-    head = f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'
-    form = {**headers, "Content-Type": f"multipart/form-data; boundary={boundary}"}
-    gateway.json(CRM, "/auth/api/v1/auth/profile/avatar/", "POST", head.encode() + png + f"\r\n--{boundary}--\r\n".encode(), form)
-    # What an installation from before the gateway has stored.
-    script = """
-from apps.accounts.models import UserProfile
-for profile in UserProfile.objects.exclude(avatar_url=""):
-    profile.avatar_url = "http://localhost:8000/media/" + profile.avatar_url.split("/media/")[1]
-    profile.save(update_fields=["avatar_url"])
-"""
-    gateway.docker("exec", "-T", "auth", "python", "manage.py", "shell", "-c", script)
-    url = gateway.json(CRM, "/auth/api/v1/auth/me/", headers=headers)["user"]["profile"]["avatar_url"]
-    assert url.startswith(gateway.origin(CRM) + "/media/profiles/"), url
-    path = url.removeprefix(gateway.origin(CRM))
-    response, body = gateway.request(CRM, path)
-    assert response.status == 200 and body[8:12] == b"WEBP", response.status
-    assert gateway.request(CRM, path, "DELETE")[0].status == 403
+    for owner, field in (("me/avatar", "avatar_url"), ("company/logo", "logo_url")):
+        path = person.json("/bff/api/operational/" + owner, "PUT", *multipart("image", "a.png", "image/png", png))[field]
+        response, body = gateway.request(CRM, path)
+        assert response.status == 200 and body[8:12] == b"WEBP", (path, response.status)
+        assert gateway.request(CRM, path, "DELETE")[0].status == 403
+        person.json("/bff/api/operational/" + owner, "DELETE")
+        assert gateway.request(CRM, path)[0].status == 404
 
 
-def check_bff(gateway, check_sign_in):
-    """The session of KronIAM through the gateway, and a company created by someone who has none."""
+def check_session_backend(gateway, check_sign_in):
+    """Whoever has no session gets none, and its callback, which carries codes, is not logged."""
     code = "smoke-code-that-must-not-be-logged"
-    assert json.loads(gateway.wait(CRM, "/bff/health")) == {"status": "ok"}
     assert gateway.request(CRM, "/bff/session")[0].status == 204
     response, _ = gateway.request(CRM, "/bff/login")
     check_sign_in(gateway, response.headers["Location"])
@@ -222,34 +203,6 @@ def check_bff(gateway, check_sign_in):
     assert response.status == 303 and response.headers["Location"].startswith("/login?identity="), response.status
     response, _ = gateway.request(CRM, "/bff/api/operational/leads", headers={"Cookie": "__Host-kronflow_session=unknown"})
     assert response.status == 401, response.status
-    # The whole life of a session, with the permissions that its Redis user really has.
-    gateway.docker("exec", "-T", "bff", "python", "-c", """
-import time
-from redis import Redis
-from app.main import Bff, Settings
-from app.store import Store
-settings = Settings()
-redis = Redis.from_url(settings.redis_url.get_secret_value(), decode_responses=True)
-store = Store(redis, settings.session_keys.get_secret_value().split(","), 60, 300)
-store.put_login("smoke", {"a": 1}, 60)
-assert store.take_login("smoke") == {"a": 1} and store.take_login("smoke") is None
-session = store.load(store.create({"sub": "smoke"}, {"operational": {"t": 1}, "agent": {"t": 2}}))
-owner = store.lock(session, "agent")
-assert owner and store.lock(session, "agent") is None and store.touch(session)
-assert store.save_tokens(session, "agent", owner, {"t": 3}) and store.save_tenant(session, 7)
-store.unlock(session, "agent", owner)
-session = store.reload(session)
-assert session["agent"] == {"t": 3} and session["tenant"] == 7 and len(store.close(session, everywhere=True)) == 1
-assert store.count("smoke", "a") == 1 and store.count("smoke", "b") == 1
-# Operational answers with the credential of this pair, and its database role can create a company.
-bff = Bff(settings, redis)
-person = {"sub": "smoke-" + str(time.time()), "since": time.time(), "email": "smoke@example.com", "email_verified": True, "name": "Smoke"}
-assert bff.context(person, signing_in=True) == {"actor_id": None, "tenants": []}
-made = [bff.ask("companies", person, {**bff.person(person), "company": {"name": "Synthetic KronIAM Workspace"}}, 60) for _ in range(2)]
-assert [(status, body["data"]["created"]) for status, body in made] == [(200, True), (200, False)], made
-(tenant,) = bff.context(person)["tenants"]
-assert tenant["tenant_id"] == made[1][1]["data"]["tenant_id"] and tenant["roles"] == ["TENANT_OWNER"]
-""")
     assert code not in gateway.docker("logs", "gateway", "bff")
 
 
@@ -268,7 +221,7 @@ def check_logs(gateway, private):
     entries = [json.loads(line) for line in lines.splitlines() if line.startswith("{")]
     routes = {entry["route"] for entry in entries}
     assert routes >= {
-        "landing", "landing_contact", "crm", "crm_media", "crm_auth", "crm_operational", "crm_agent", "identity", "none", "unknown_host",
+        "landing", "landing_contact", "crm", "crm_media", "crm_bff", "identity", "none", "unknown_host",
         "api_public", "api_webhooks", "api_forms", "api_leads", "api_mcp", "api_ingest", "api_voice", "api_resend",
     }, routes
     assert any(entry["request_id"] for entry in entries)
@@ -276,15 +229,14 @@ def check_logs(gateway, private):
     assert not leaked, f"The gateway logs contain: {leaked}"
 
 
-def check_gateway(gateway, headers):
-    """`headers` are those of a signed-in person who can edit the CRM."""
+def check_gateway(gateway, person):
+    """`person` is signed in and can edit the CRM."""
     check_routes(gateway)
     check_closed(gateway)
     check_contact(gateway)
-    for path in ("/auth/api/v1/auth/me/", "/operational/api/v1/leads", "/agent/api/v1/context/documents"):
-        gateway.json(CRM, path, headers=headers)
-    check_attachment(gateway, headers)
-    check_avatar(gateway, headers)
-    key = check_voice(gateway, headers)
+    check_attachment(person)
+    check_pictures(gateway, person)
+    key = check_voice(gateway, person)
     check_recovery(gateway)
-    check_logs(gateway, {"a credential": key, "a session": headers["Authorization"], "a path": "/api/v1/", "a query": "api_key", "an address": "172."})
+    session = person.jar[CRM]["__Host-kronflow_session"]
+    check_logs(gateway, {"a credential": key, "a session": session, "a path": "/api/v1/", "a query": "api_key", "an address": "172."})

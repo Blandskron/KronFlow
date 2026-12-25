@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   LucideBarChart3,
@@ -13,6 +13,7 @@ import {
   LucideMessageSquare,
   LucidePlug,
   LucideSettings,
+  LucideShieldCheck,
   LucideSmartphone,
   LucideSparkles,
   LucideTarget,
@@ -60,6 +61,8 @@ interface NavItem {
     LucidePlug,
     LucideSparkles,
     LucideSettings,
+    LucideShieldCheck,
+  LucideShieldCheck,
     LucideMenu,
     LucideX,
     LucideTarget,
@@ -70,7 +73,7 @@ interface NavItem {
   styleUrl: './app-shell.component.css',
   host: { '(document:keydown.escape)': 'closeNav()' }
 })
-export class AppShellComponent implements OnInit {
+export class AppShellComponent {
   private readonly router = inject(Router);
   private readonly workspace = inject(WorkspaceStateService);
   private readonly auth = inject(AuthService);
@@ -79,8 +82,10 @@ export class AppShellComponent implements OnInit {
   readonly navOpen = signal(false);
   readonly notificationCount = computed(() => 0);
   private readonly toast = inject(ToastService);
-  readonly tenants = computed(() => this.auth.externalSession()?.tenants ?? []);
+  readonly tenants = computed(() => this.auth.session()?.tenants ?? []);
   readonly tenantId = computed(() => this.auth.currentTenantId());
+  readonly isAdministrator = this.auth.isAdministrator;
+  readonly avatar = computed(() => this.auth.currentUser()?.profile.avatar_url ?? '');
   readonly tenantLogo = computed(() => this.auth.currentTenant()?.logo_url || '');
   readonly brandName = computed(() => this.auth.currentTenant()?.name || 'KronFlow');
   readonly displayName = computed(() => this.auth.displayName() || 'Tu cuenta');
@@ -132,10 +137,6 @@ export class AppShellComponent implements OnInit {
     this.router.events
       .pipe(filter((event) => event instanceof NavigationEnd), takeUntilDestroyed())
       .subscribe(() => this.navOpen.set(false));
-  }
-
-  ngOnInit(): void {
-    this.auth.loadCurrentUser().subscribe({ error: () => undefined });
   }
 
   closeNav(): void {

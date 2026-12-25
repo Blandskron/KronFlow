@@ -106,29 +106,33 @@ def check_sign_in(gateway, location):
         assert response.status == 400 and not response.headers["Location"], (altered, response.status)
 
 
-def check_without_kroniam(gateway, headers):
-    """KronFlow does not depend on it: the CRM and the channels answer while it is off."""
+def check_without_kroniam(gateway, person, key):
+    """While it is off nobody reads data with a session, but none is closed and the channels keep working."""
     services = ("kroniam", "kroniam-maintenance", "kroniam-postgres")
     gateway.docker("stop", *services)
     try:
         assert gateway.request(IDENTITY, "/health/live")[0].status in (502, 504)
         assert gateway.request(CRM, "/login")[0].status == 200
-        assert gateway.request(CRM, "/bff/session")[0].status == 204
-        for path in ("/auth/api/v1/auth/me/", "/operational/api/v1/leads", "/agent/api/v1/context/documents"):
-            gateway.json(CRM, path, headers=headers)
-        # An invented credential of a channel is refused by Operational, not by the gateway.
-        response, _ = gateway.request(API, "/api/v1/integrations/leads", "POST", {"name": "Synthetic"}, {"X-API-Key": "synthetic"})
-        assert 400 <= response.status < 500, response.status
+        assert person.session()["user"]["email"] == person.email
+        for path in ("/bff/api/operational/leads", "/bff/api/agent/context/documents"):
+            assert person.call(path)[0].status == 503, path
+        lead, sent = {"name": "Synthetic", "email": "channel@example.com"}, {"X-KronFlow-Key": key, "Idempotency-Key": "smoke-without-kroniam"}
+        response, body = gateway.request(API, "/api/v1/integrations/leads", "POST", lead, sent)
+        assert response.status < 300, (response.status, body[:300])
         # Restarting them does not wait for KronIAM either.
-        gateway.docker("up", "-d", "--wait", "--no-deps", "--force-recreate", "agent")
-        gateway.wait(CRM, "/login")
+        gateway.docker("up", "-d", "--wait", "--no-deps", "--force-recreate", "agent", "bff")
+        gateway.wait(CRM, "/bff/health")
     finally:
         gateway.docker("start", *reversed(services))
     gateway.wait(IDENTITY, "/health/ready")
+    # The same session, with nothing to do.
+    assert isinstance(person.json("/bff/api/operational/leads"), dict)
+    person.json("/bff/api/agent/context/documents")
 
 
-def check_identity(gateway, headers):
+def check_identity(gateway, person):
     check_addresses(gateway)
     check_client_address(gateway)
     check_profile(gateway)
-    check_without_kroniam(gateway, headers)
+    key = person.json("/bff/api/operational/integrations/credentials", "POST", {"name": "Leads", "scopes": ["leads:create"]})["api_key"]
+    check_without_kroniam(gateway, person, key)

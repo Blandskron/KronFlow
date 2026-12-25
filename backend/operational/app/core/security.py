@@ -200,6 +200,9 @@ def get_current_principal(
         return principal
 
     public_key = load_public_key(settings)
+    if not public_key and settings.external_identity_enabled:
+        # Only KronIAM gives access here: a token of Auth is not valid, whenever it was issued.
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token")
     if not public_key:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="JWT public key is not configured")
 

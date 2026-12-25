@@ -2,7 +2,7 @@
 
 Microservicio IAM multi-tenant de **KronFlow — Intelligent CRM** (*By BLANDSKRON*). Gestiona usuarios humanos, registro y verificación por correo, Google Identity Services, tenants y membresías, RBAC, sesiones, JWT RS256, MFA TOTP y auditoría. También coordina el aprovisionamiento del runtime de cada tenant con `operational`.
 
-> **Retirada planificada.** Este servicio se sustituirá por KronIAM 1.0.0 y por módulos propios de Operational. Hasta completar la fase 9 del [roadmap](../../ARCHITECTURE.md#fases-y-tareas) sigue atendiendo a sus propias cuentas y empresas, separadas de las de [KronIAM](../operational/README.md#personas-empresas-y-equipo-de-kroniam). El destino de cada ruta está en el [inventario](../../ARCHITECTURE.md#inventario-y-destino).
+> **Sin uso.** Ningún Compose lo arranca y las API rechazan sus tokens desde el 24 de diciembre de 2026. Lo sustituyen [KronIAM](../../deploy/README.md#kroniam) y [Operational](../operational/README.md#personas-empresas-y-equipo-de-kroniam). El código espera la aprobación del cambio incompatible para borrarse ([F9-04](../../ARCHITECTURE.md#fases-y-tareas)). El resto de este documento describe cómo funcionaba.
 
 ## Piloto administrativo de la tarea 12
 
@@ -20,7 +20,7 @@ Tras importar la copia inicial, ejecutar desde backend/auth `python manage.py ad
 | freeze, rollback, status | Congelar product. La proyección inversa se mantiene en cada operación. Resolver la última propuesta y exigir igualdad completa antes de devolver escritura a Auth. Si diverge, mantener la pausa e investigar. No restaurar una copia anterior. |
 | disarm | Solo en auth, retirar las barreras de la copia. Después quitar la configuración del piloto en todas las réplicas. |
 
-Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escritor previo. Nunca deshabilitar la fachada como mecanismo de conmutación. La barrera evita escrituras accidentales de otros procesos, pero no sustituye los permisos de PostgreSQL. El ensayo reproducible se describe en [despliegue](../../deploy/README.md#ensayo-de-corte-administrativo).
+Para abandonar una pausa antes de cambiar de escritor, `cancel` retorna al escritor previo. Nunca deshabilitar la fachada como mecanismo de conmutación. La barrera evita escrituras accidentales de otros procesos, pero no sustituye los permisos de PostgreSQL. El ensayo reproducible se describe en [despliegue](../../deploy/README.md).
 
 **Autoridad de identidad (tarea 22).** `IDENTITY_AUTHORITY_ENFORCED` vale `false` y Auth autoriza a todas las personas sin consultar a nadie. Solo en el laboratorio, con `true`, el [control](apps/shared/authority.py) pregunta al piloto si Auth conserva la autoridad antes de aceptar un token o sesión, emitir, renovar o restablecer una contraseña. Una denegación o una caída bloquean. [Evidencias](../../ARCHITECTURE.md#tarea-22-validación-por-perfil-y-autoridad-única).
 
@@ -177,12 +177,12 @@ La confirmación en Operational puede preceder a la confirmación de la proyecci
 
 ## Piloto de contacto y DSAR
 
-La fachada conserva GET `/api/v1/contact/csrf/`, POST `/api/v1/contact/messages/` y GET/DELETE `/api/v1/contact/messages/dsar/?email=...` con acceso de personal autorizado. No registrar parámetros de consulta de DSAR en el proxy. Se mantienen CSRF, consentimiento, validación y el límite de cinco envíos por minuto. Configurar las direcciones de proxy según [el procedimiento de despliegue](../../deploy/README.md#traslado-de-contacto).
+La fachada conserva GET `/api/v1/contact/csrf/`, POST `/api/v1/contact/messages/` y GET/DELETE `/api/v1/contact/messages/dsar/?email=...` con acceso de personal autorizado. No registrar parámetros de consulta de DSAR en el proxy. Se mantienen CSRF, consentimiento, validación y el límite de cinco envíos por minuto. Configurar las direcciones de proxy según [el procedimiento de despliegue](../../deploy/README.md).
 
 `CONTACT_MODE=auth` conserva la escritura anterior. Con `paused` se bloquean mutaciones y consultas de contacto, incluido el acceso desde Django Admin. Con `product`, la fachada delega en Operational por HTTP privado, sin reintentar contra la base local si el producto falla. La retención usa el mismo destino. El piloto cubre recepción, acceso y borrado, sin pantalla de gestión de estados en el producto. Mantener el modo anterior si se usa la edición desde Django Admin.
 
 ## Privacidad de producto
 
-La tarea 15 conserva login, email, nombre de cuenta, Google, factores, sesiones, firma y revocación en Auth. El perfil de producto abarca alias, teléfono de contacto, locale, zona horaria y avatar. El [piloto](../../deploy/README.md#piloto-de-privacidad-de-producto) está apagado por defecto. En product se consulta Operational por ID autenticado y se mantiene la proyección de preferencias para los consumidores anteriores. La subida multipart valida el contenido y genera WebP. El perfil y el listado autorizado del equipo reciben una URI de datos privada sin caché. PATCH ignora avatar_url durante el piloto.
+La tarea 15 conserva login, email, nombre de cuenta, Google, factores, sesiones, firma y revocación en Auth. El perfil de producto abarca alias, teléfono de contacto, locale, zona horaria y avatar. El [piloto](../../deploy/README.md) está apagado por defecto. En product se consulta Operational por ID autenticado y se mantiene la proyección de preferencias para los consumidores anteriores. La subida multipart valida el contenido y genera WebP. El perfil y el listado autorizado del equipo reciben una URI de datos privada sin caché. PATCH ignora avatar_url durante el piloto.
 
 La exportación propia agrega resúmenes de auditoría de producto y de identidad, hasta 200 eventos. La baja confirmada comprueba el último propietario, registra el borrado del producto, anonimiza la cuenta y revoca sesiones. La salida de una organización no elimina la cuenta. El cliente no exporta factores ni credenciales. Ante fallos entre servicios, mantener la pausa y conciliar antes de volver a activar. No existe confirmación distribuida.

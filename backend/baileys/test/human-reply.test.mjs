@@ -6,7 +6,7 @@ import { WhatsAppConnection } from "../dist/connection.js";
 import { createHttpServer } from "../dist/http.js";
 
 // The same credential for every caller: who may call what has its own test.
-const callers = token => ({ auth: token, operational: token, operator: token });
+const callers = token => ({ operational: token, operator: token });
 
 async function listen(t, server) {
   server.listen(0, "127.0.0.1");

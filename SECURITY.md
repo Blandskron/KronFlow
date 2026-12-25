@@ -6,9 +6,9 @@ Use [GitHub's private vulnerability reporting form](https://github.com/Blandskro
 
 ## Scope
 
-The repository includes IAM, Operational, Agent, both Angular apps, the Baileys connector, a transactional email gateway and a local Compose topology. External provider accounts and independently deployed adapters have their own disclosure channels.
+The repository includes the browser session service (BFF), Operational, Agent, both Angular apps, the Baileys connector, a transactional email gateway and a local Compose topology. External provider accounts and independently deployed adapters have their own disclosure channels.
 
-Reviewers should pay particular attention to JWT and tenant isolation, public contact and ingest inputs, signing key and internal credential handling, outbound provider traffic, and authentication, sender scoping and idempotency at the email gateway. The optional external adapter owns channel-specific signature validation and consent.
+Accounts, passwords and second factors belong to [KronIAM](https://github.com/Blandskron/KronIAM/blob/main/SECURITY.md), which has its own policy. Reviewers should pay particular attention to session and tenant isolation, public contact and ingest inputs, internal credential handling, outbound provider traffic, and authentication, sender scoping and idempotency at the email gateway. The optional external adapter owns channel-specific signature validation and consent.
 
 A usable report can describe a reachable boundary failure, affected data or actions, and required access. No additional risks are accepted here. See the [release review](RELEASE_READINESS.md) for open questions about deployment and distribution.
 
@@ -22,7 +22,7 @@ KronFlow maintains a tenant-scoped incident register (`public.security_incidents
 
 | Milestone | Deadline from `detected_at` | Legal Reference | Required Action |
 | --- | --- | --- | --- |
-| **Triage & Containment** | Immediate (< 1 hour) | ISO/IEC 27001 A.5.24–A.5.26 | Register incident in `/api/v1/operational/security-incidents`, revoke compromised JWTs/keys (`Redis` revocation + key rotation), isolate affected tenant/integration, preserve forensic logs (`log_limpiezas` hash chain + `audit_events`). |
+| **Triage & Containment** | Immediate (< 1 hour) | ISO/IEC 27001 A.5.24–A.5.26 | Register incident in `/api/v1/operational/security-incidents`, revoke compromised access (suspend the person or rotate the signing key in KronIAM, rotate the client or service credentials), isolate affected tenant/integration, preserve forensic logs (`log_limpiezas` hash chain + `audit_events`). |
 | **Early Warning (CSIRT / ANCI)** | **3 hours** (`csirt_early_warning_due_at`) | Chile **Ley 21.663** (Cybersecurity Framework Law) | Submit preliminary alert to CSIRT Nacional / ANCI when a significant cybersecurity incident impacts essential or covered services. |
 | **Authority Breach Notification** | **72 hours** (`authority_notice_due_at`) | **GDPR Art. 33** / Chile **Ley 21.719** (Agencia de Protección de Datos Personales) | Notify competent supervisory authority if personal data confidentiality, integrity, or availability was compromised and risk to individuals is not unlikely. |
 | **Affected Data Subjects Notice** | Without undue delay | **GDPR Art. 34** / **Ley 21.719** | Notify impacted individuals in plain language when the breach poses a high risk to their rights and freedoms. |

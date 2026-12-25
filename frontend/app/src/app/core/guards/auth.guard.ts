@@ -1,46 +1,39 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
-import { Observable, catchError, map, of } from 'rxjs';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 
-export const authGuard: CanActivateFn = (_route, state): boolean | UrlTree | Observable<boolean | UrlTree> => {
+/** Only guides the person: each API decides again with every request. */
+export const authGuard: CanActivateFn = (_route, state): boolean | UrlTree => {
   const auth = inject(AuthService);
   const router = inject(Router);
+  // The query may have personal data, and it would stay in the address of the sign-in.
+  const path = state.url.split(/[?#]/)[0];
+  const isOnboarding = path === '/onboarding/company';
 
   if (!auth.isAuthenticated()) {
-    return router.createUrlTree(['/login']);
+    return router.createUrlTree(['/login'], { queryParams: { return_to: path } });
   }
-
-  if (auth.currentUser()) {
-    return resolveAuthenticatedRoute(auth, router, state.url);
+  if (path === '/second-factor') {
+    return true;
   }
-
-  return auth.loadCurrentUser().pipe(
-    map(() => resolveAuthenticatedRoute(auth, router, state.url)),
-    catchError(() => of(router.createUrlTree(['/login'])))
-  );
+  if (path === '/platform') {
+    return auth.isAdministrator() || router.createUrlTree(['/app/home']);
+  }
+  if (!auth.currentTenant()) {
+    return isOnboarding || router.createUrlTree(['/onboarding/company']);
+  }
+  if (isOnboarding) {
+    return router.createUrlTree(['/app/home']);
+  }
+  return !auth.requiresSecondFactor() || router.createUrlTree(['/second-factor'], { queryParams: { return_to: path } });
 };
 
-function resolveAuthenticatedRoute(auth: AuthService, router: Router, url: string): boolean | UrlTree {
-  const isOnboardingRoute = url.startsWith('/onboarding/company');
-  const hasTenant = Boolean(auth.currentTenant());
+/** The pages for who has not signed in. */
+export const noAuthGuard: CanActivateFn = (): boolean | UrlTree =>
+  !inject(AuthService).isAuthenticated() || inject(Router).createUrlTree(['/app/home']);
 
-  if (!hasTenant && !isOnboardingRoute) {
-    return router.createUrlTree(['/onboarding/company']);
-  }
-
-  if (hasTenant && isOnboardingRoute) {
-    return router.createUrlTree(['/app/home']);
-  }
-
-  if (hasTenant && auth.requiresSecondFactor() && !url.startsWith('/second-factor')) {
-    return router.createUrlTree(['/second-factor'], { queryParams: { return_to: url.split(/[?#]/)[0] } });
-  }
-
-  // Sessions of Auth have their own second factor.
-  if (url.startsWith('/second-factor') && !auth.externalSession()) {
-    return router.createUrlTree(['/app/home']);
-  }
-
-  return true;
-}
+/** Accounts are created in KronIAM. This address is the one that the public site links to. */
+export const signUpGuard: CanActivateFn = (): boolean => {
+  inject(AuthService).signIn('', 'create');
+  return false;
+};

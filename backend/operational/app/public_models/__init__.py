@@ -1,3 +1,4 @@
+from app.public_models.product_media import ProductMedia
 from app.public_models.product_privacy import ProductProfile, ProductAudit, ProductErasure
 from app.public_models.landing_message import LandingMessage
 from app.public_models.billing_reference import BillingReference
@@ -17,6 +18,7 @@ from app.public_models.worker_heartbeat import WorkerHeartbeat
 __all__ = [
     "BillingReference",
     "EmailDelivery",
+    "ProductMedia",
     "ProductProfile",
     "ProductAudit",
     "ProductErasure",

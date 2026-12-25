@@ -41,7 +41,7 @@ Nginx endurecido sirve la SPA, en Compose detrás del gateway, con fallback SPA,
 | Build arg | Default Docker | Uso |
 | --- | --- | --- |
 | `APP_PUBLIC_URL` | `http://localhost:8081` | Base URL para `/login` y `/registrarse` |
-| `CONTACT_API_BASE_URL` | `/product` en Compose raíz, `http://localhost:8000` en desarrollo individual | Base de CSRF y contacto. Nginx de Compose reenvía solo las dos rutas públicas a la fachada. La ruta administrativa DSAR se mantiene fuera de este proxy. |
+| `CONTACT_API_BASE_URL` | `/product` | Base de CSRF y contacto. Nginx de Compose reenvía solo las dos rutas públicas a la fachada. La ruta administrativa DSAR se mantiene fuera de este proxy. |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón flotante de WhatsApp (oculto si está vacío) |
 | `LANDING_PUBLIC_URL` | `http://localhost:8080` | URL pública para canonical, Open Graph, `robots.txt`, `sitemap.xml` y `llms.txt` (sustituida en build) |
 

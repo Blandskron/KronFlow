@@ -9,6 +9,9 @@ import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { TenantService } from '@domains/auth/data-access/tenant.service';
 import { SettingsPageComponent } from './settings-page.component';
 
+const PROFILE = {
+  display_name: 'Yo', email: 'me@example.test', email_verified: true, avatar_url: '', phone: '', timezone: 'America/Santiago', locale: 'es-CL'
+};
 const USER = { id: 1, email: 'me@example.test', profile: { display_name: 'Yo', mfa_enabled: true } };
 const member = (id: number, role: string, extra: object = {}) => ({
   id, tenant: 3, user: id, user_email: `p${id}@example.test`, role_codes: [role], status: 'active', ...extra
@@ -20,7 +23,10 @@ const invitation = (id: number, extra: object = {}) => ({
 describe('SettingsPageComponent', () => {
   const tenants = {
     getCompany: vi.fn(),
-    updateTenant: vi.fn(),
+    updateCompany: vi.fn(),
+    setLogo: vi.fn(),
+    getWorkspace: vi.fn(),
+    rotateIngestKey: vi.fn(),
     listMembers: vi.fn(),
     listInvitations: vi.fn(),
     updateMember: vi.fn(),
@@ -28,7 +34,9 @@ describe('SettingsPageComponent', () => {
     revokeInvitation: vi.fn()
   };
 
-  function render(tab: string, options: { external?: boolean; role?: string } = {}) {
+  const account = { getProfile: vi.fn(), updateProfile: vi.fn(), setAvatar: vi.fn() };
+
+  function render(tab: string, options: { role?: string } = {}) {
     const currentTenant = signal<object>({ id: 3, name: 'Café', plan: 'free', country: 'CL', status: 'active' });
     TestBed.configureTestingModule({
       providers: [
@@ -39,7 +47,8 @@ describe('SettingsPageComponent', () => {
         {
           provide: AuthService,
           useValue: {
-            externalSession: signal(options.external === false ? null : { user: USER, second_factor_url: 'https://id.example.test/account/second-factor/' }),
+            ...account,
+            session: signal({ user: USER, account_url: 'https://id.example.test/account/', second_factor_url: 'https://id.example.test/account/second-factor/' }),
             currentUser: signal(USER),
             currentTenant,
             setCurrentTenant: (next: object) => currentTenant.set(next),
@@ -65,6 +74,8 @@ describe('SettingsPageComponent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    account.getProfile.mockReturnValue(of(PROFILE));
+    tenants.getWorkspace.mockReturnValue(of({ tenant_code: 'cafe-3', status: 'active', plan: 'free', provisioned_at: null }));
     tenants.getCompany.mockReturnValue(of({ name: 'Café', legal_name: 'Café SpA', tax_id: '1-9' }));
     tenants.listMembers.mockReturnValue(of([member(1, 'TENANT_OWNER'), member(2, 'VENDEDOR', { email_verified: false })]));
     tenants.listInvitations.mockReturnValue(of([invitation(5), invitation(6, { request: { email: 'x@example.test', display_name: 'Ana' } })]));
@@ -77,30 +88,65 @@ describe('SettingsPageComponent', () => {
     expect(button('Guardar')?.disabled).toBe(true);
   });
 
-  it('loads every field of the company and sends no logo', () => {
-    const { form, press, page } = render('company');
+  it('loads every field of the company and sends only those', () => {
+    const { form, press } = render('company');
     expect(form.getRawValue().legal_name).toBe('Café SpA');
-    expect(page.querySelector('input[type=file]')).toBeNull();
-    tenants.updateTenant.mockReturnValueOnce(of({ name: 'Nuevo' }));
+    tenants.updateCompany.mockReturnValueOnce(of({ name: 'Nuevo' }));
     press('Guardar');
-    const [id, sent] = tenants.updateTenant.mock.calls[0];
-    expect(id).toBe(3);
+    const [sent] = tenants.updateCompany.mock.calls[0];
     expect(sent).toMatchObject({ legal_name: 'Café SpA', tax_id: '1-9' });
     expect(sent).not.toHaveProperty('logo_url');
     // What the answer does not say stays as it was.
     expect(form.getRawValue()).toMatchObject({ name: 'Nuevo', legal_name: 'Café SpA' });
   });
 
-  it('keeps the page of Auth accounts as it was', () => {
-    const { page } = render('company', { external: false });
-    expect(tenants.getCompany).not.toHaveBeenCalled();
-    expect(page.querySelector('input[type=file]')).not.toBeNull();
+  it('replaces and removes the logo', () => {
+    const { page, press } = render('company');
+    const choose = (name: string): void => {
+      const input = page.querySelector<HTMLInputElement>('input[type=file]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [new File(['x'], name)] });
+      input.dispatchEvent(new Event('change'));
+      TestBed.tick();
+    };
+    tenants.setLogo.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 422, error: { detail: 'No es una imagen.' } })));
+    choose('a.txt');
+    expect(page.querySelector('.notice.error')?.textContent).toContain('No es una imagen.');
+    tenants.setLogo.mockReturnValueOnce(of({ logo_url: '/media/a.webp' }));
+    choose('a.png');
+    expect(page.querySelector<HTMLImageElement>('.logo-preview img')?.src).toContain('/media/a.webp');
+    tenants.setLogo.mockReturnValueOnce(of({ logo_url: '' }));
+    press('Quitar logo');
+    expect(tenants.setLogo).toHaveBeenLastCalledWith(null);
+    expect(page.querySelector('.logo-preview img')).toBeNull();
   });
 
-  it('sends a KronIAM account to KronIAM for its profile', () => {
-    const { page } = render('profile');
-    expect(page.querySelector('form')).toBeNull();
-    expect(page.querySelector<HTMLAnchorElement>('a[target=_blank]')?.href).toContain('/account/second-factor/');
+  it('edits what KronFlow keeps of the person, and sends them to KronIAM for the rest', () => {
+    const { page, press } = render('profile');
+    expect(page.querySelector<HTMLAnchorElement>('a[href="https://id.example.test/account/"]')).not.toBeNull();
+    const phone = page.querySelector<HTMLInputElement>('[formcontrolname=phone]')!;
+    phone.value = 'no es un teléfono';
+    phone.dispatchEvent(new Event('input'));
+    press('Guardar');
+    expect(account.updateProfile).not.toHaveBeenCalled();
+    phone.value = '+56 9 1111 2222';
+    phone.dispatchEvent(new Event('input'));
+    account.updateProfile.mockReturnValueOnce(of(PROFILE));
+    press('Guardar');
+    expect(account.updateProfile).toHaveBeenCalledWith({ phone: '+56 9 1111 2222', timezone: 'America/Santiago', locale: 'es-CL' });
+  });
+
+  it('changes the key of the channels after a second press, and shows it once', () => {
+    const { page, press } = render('channels');
+    expect(page.textContent).toContain('cafe-3');
+    press('clave');
+    expect(tenants.rotateIngestKey).not.toHaveBeenCalled();
+    tenants.rotateIngestKey.mockReturnValueOnce(of({ ingest_key: 'synthetic-new-key' }));
+    press('Confirmar');
+    const shown = () => page.textContent + [...page.querySelectorAll('input')].map((item) => item.value).join();
+    expect(shown()).toContain('synthetic-new-key');
+    press('Empresa');
+    press('Canales');
+    expect(shown()).not.toContain('synthetic-new-key');
   });
 
   it('approves only who asked to enter, and closes any pending invitation', () => {

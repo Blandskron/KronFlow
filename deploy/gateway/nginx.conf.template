@@ -46,9 +46,7 @@ http {
   resolver_timeout 5s;
   upstream app         { zone app 64k;         server app:80 resolve; }
   upstream landing     { zone landing 64k;     server landing:80 resolve; }
-  upstream auth        { zone auth 64k;        server auth:8000 resolve; }
   upstream operational { zone operational 64k; server operational:8001 resolve; }
-  upstream agent       { zone agent 64k;       server agent:8002 resolve; }
   upstream bff         { zone bff 64k;         server bff:8003 resolve; }
   upstream mail        { zone mail 64k;        server mail:8000 resolve; }
   upstream kroniam     { zone kroniam 64k;     server kroniam:8000 resolve; }
@@ -141,45 +139,15 @@ http {
       proxy_pass http://bff;
     }
 
-    # Avatars and logos, which Auth stores.
+    # Avatars and logos, which Operational stores.
     location /media/ {
       set $kf_route crm_media;
       limit_except GET { deny all; }
-      proxy_pass http://auth/media/;
+      proxy_pass http://operational/media/;
     }
 
-    # The three APIs share /api/v1, hence the prefix. It goes away with the sessions of Auth (F9-04).
-    location /auth/ { return 404; }
-    location /auth/api/v1/ {
-      set $kf_route crm_auth;
-      limit_req zone=client burst=200 nodelay;
-      client_max_body_size 4m;
-      proxy_pass http://auth/api/v1/;
-    }
-
-    location /operational/ { return 404; }
-    location /operational/api/v1/ {
-      set $kf_route crm_operational;
-      limit_req zone=client burst=200 nodelay;
-      # Attachments of 10 MB plus their form.
-      client_max_body_size 11m;
-      proxy_pass http://operational/api/v1/;
-    }
-    # Channels and providers enter through the API host.
-    location /operational/api/v1/ingest/ { return 404; }
-    location /operational/api/v1/public/ { return 404; }
-
-    location /agent/ { return 404; }
-    location /agent/api/v1/ {
-      set $kf_route crm_agent;
-      limit_req zone=client burst=200 nodelay;
-      client_max_body_size 6m;
-      # The model may take 60 s.
-      proxy_read_timeout 120s;
-      proxy_pass http://agent/api/v1/;
-    }
-    location /agent/api/v1/agent/internal/ { return 404; }
-
+    # What older versions published here. Without this line the CRM would answer with its page.
+    location ~ ^/(auth|operational|agent)/ { return 404; }
     location /internal/ { return 404; }
     location /docs { return 404; }
     location = /openapi.json { return 404; }
@@ -276,12 +244,12 @@ http {
     location = /product/api/v1/contact/csrf/ {
       set $kf_route landing_contact;
       limit_req zone=client burst=200 nodelay;
-      proxy_pass http://auth/api/v1/contact/csrf/;
+      proxy_pass http://operational/api/v1/contact/csrf;
     }
     location = /product/api/v1/contact/messages/ {
       set $kf_route landing_contact;
       limit_req zone=client burst=200 nodelay;
-      proxy_pass http://auth/api/v1/contact/messages/;
+      proxy_pass http://operational/api/v1/contact/messages;
     }
 
     location /internal/ { return 404; }

@@ -172,6 +172,13 @@ def test_redis_outage_denies_auth_tokens(pilot, monkeypatch):
     denied(401, pilot, auth_token())
 
 
+def test_without_the_key_of_auth_its_tokens_open_nothing(pilot):
+    pilot.settings.jwt_public_key = ""
+    denied(401, pilot, auth_token())
+    assert pilot.sent == []
+    assert call(pilot).user_id == "9"
+
+
 def test_disabled_profile_makes_no_requests(pilot):
     pilot.settings = Settings(_env_file=None, jwt_public_key=PUBLIC)
     denied(401, pilot)

@@ -43,13 +43,7 @@ PIPE = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="
 
 
 def build_app():
-    subprocess.run(
-        ["docker", "build", "-q", "-t", APP, "--build-arg", "BFF_PUBLIC_PATH=/bff",
-         "--build-arg", "OPERATIONAL_API_PUBLIC_URL=http://127.0.0.1:18092/api/v1",
-         "--build-arg", "AGENT_CORE_API_PUBLIC_URL=http://127.0.0.1:18093/api/v1",
-         "--build-arg", "API_PUBLIC_URL=http://127.0.0.1:18095/api/v1", str(ROOT / "frontend/app")],
-        stdout=subprocess.DEVNULL, check=True,
-    )
+    subprocess.run(["docker", "build", "-q", "-t", APP, str(ROOT / "frontend/app")], stdout=subprocess.DEVNULL, check=True)
 
 
 def certificate():

@@ -14,7 +14,7 @@ import { InboundQueue } from "../dist/inbound-queue.js";
 import { normalizeReceipt, ReceiptBuffer } from "../dist/receipts.js";
 
 // The same credential for every caller: who may call what has its own test.
-const callers = token => ({ auth: token, operational: token, operator: token });
+const callers = token => ({ operational: token, operator: token });
 
 test("bounds queued work, reserves withdrawals and keeps other senders running", async () => {
   let release;

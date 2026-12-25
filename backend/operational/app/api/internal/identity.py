@@ -1,20 +1,26 @@
 """Who a person of KronIAM is in KronFlow, for the session backend and for the other API."""
 
-from functools import lru_cache
+from functools import lru_cache, partial
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.database import engine
+from app.core.database import engine, get_db
 from app.core.security import internal_caller
-from app.schemas.company import ExternalPerson, Invited, NewCompany, NewPlan
+from app.schemas.company import (
+    CompanySearch, ContactPerson, EventSearch, ExternalPerson, Invited, MessageReview, MessageSearch, NewCompany, NewPlan,
+    NewStatus, PlatformCall, ProvenPerson, Purge,
+)
 from app.schemas.identity import AuthAuthority, ExternalSession, ExternalSubject
-from app.services import companies, team
+from app.services import account, companies, platform_admin, team
 from app.services import identity_authority as identity
+from app.services import tenant_lifecycle
 from app.services.admin_migrations import migrate
-from app.services.company_store import Person, Refused, signed_in
-from app.services.identity_authority import Denied, external_session
+from app.services.company_store import Person, Refused, session_of, signed_in
+from app.services.identity_authority import Denied
 
 router = APIRouter(prefix="/internal/identity/v1", tags=["Internal Identity"])
 
@@ -42,7 +48,7 @@ of_the_session = [Depends(internal_caller("bff"))]
 
 @router.post("/session", dependencies=of_the_session)
 def session(body: ExternalSession):
-    return decide(external_session, body.issuer, body.subject, body.issued_at)
+    return decide(session_of, Person(body.issuer, body.subject, body.issued_at))
 
 
 # What a person may do before having a company, when no API accepts them yet.
@@ -55,19 +61,59 @@ def person(body: ExternalPerson):
 @router.post("/sign-in", dependencies=of_the_session)
 def sign_in(body: ExternalPerson, settings: Settings = Depends(get_settings)):
     """The first question of each session."""
-    found = decide(external_session, body.issuer, body.subject, body.issued_at)
+    decide(session_of, person(body))
     decide(signed_in, person(body), settings.initial_admin_email)
-    return found
+    # Again: they may have just become the administrator.
+    return decide(session_of, person(body))
 
 
 @router.post("/companies", dependencies=of_the_session)
-def create_company(body: NewCompany):
-    return decide(companies.create_company, person(body), body.company)
+def create_company(body: NewCompany, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+    made = decide(companies.create_company, person(body), body.company)
+    if made["created"] and settings.tenant_lifecycle_demo:
+        tenant_lifecycle.submit(db, settings, made["tenant_id"], "demo-v1", tenant_lifecycle.Command(operation="demo"))
+    return made
 
 
-@router.post("/companies/{tenant_id}/plan", dependencies=of_the_session)
-def change_plan(tenant_id: int, body: NewPlan):
-    return decide(companies.change_plan, person(body), body.second_factor_at, tenant_id, body.plan)
+# Rights of the person over their own data, also when they no longer belong to any company.
+
+
+@router.post("/me/export", dependencies=of_the_session)
+def export_me(body: ProvenPerson):
+    return decide(account.export, person(body))
+
+
+@router.post("/me/erase", dependencies=of_the_session)
+def erase_me(body: ProvenPerson):
+    return decide(account.erase, person(body), body.second_factor_at)
+
+
+# Administration of the installation. Each action: what it does, what it needs and if it changes something.
+PLATFORM = {
+    "companies": (platform_admin.companies, CompanySearch, False),
+    "plan": (platform_admin.change_plan, NewPlan, True),
+    "status": (platform_admin.change_status, NewStatus, True),
+    "purge": (platform_admin.purge, Purge, True),
+    "messages": (platform_admin.messages, MessageSearch, False),
+    "review-message": (platform_admin.review_message, MessageReview, False),
+    "export-contact": (platform_admin.contact_data, ContactPerson, True),
+    "erase-contact": (partial(platform_admin.contact_data, erase=True), ContactPerson, True),
+    "audit": (platform_admin.audit, EventSearch, False),
+}
+
+
+@router.post("/platform/{action}", dependencies=of_the_session)
+def platform(action: str, body: PlatformCall, settings: Settings = Depends(get_settings)):
+    if action not in PLATFORM:
+        raise HTTPException(404, "Unknown action")
+    operation, model, critical = PLATFORM[action]
+    # First who asks: nobody else learns what the action needs.
+    by = decide(platform_admin.authorize, person(body), body.second_factor_at, critical)
+    try:
+        given = model.model_validate(body.input)
+    except ValidationError:
+        raise HTTPException(422, {"code": "INPUT_INVALID", "message": "Revisa los datos."}) from None
+    return decide(lambda engine: operation(engine, settings, by, **given.model_dump()))
 
 
 @router.post("/invitations/preview", dependencies=of_the_session)

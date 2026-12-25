@@ -138,6 +138,9 @@ def get_current_principal(
         return principal
 
     public_key = load_public_key(settings)
+    if authorization and not public_key and settings.external_identity_enabled:
+        # Only KronIAM gives access here: a token of Auth is not valid, whenever it was issued.
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token")
     if authorization and authorization.lower().startswith("bearer ") and public_key:
         token = authorization.split(" ", 1)[1].strip()
         try:

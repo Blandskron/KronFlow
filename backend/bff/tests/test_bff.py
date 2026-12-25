@@ -855,12 +855,14 @@ class CompanyTests(BffCase):
         for path, body in (
             ("companies", {"name": "A", "subject": "other"}), ("companies", {"name": "A", "plan": "pro"}), ("companies", {"name": ""}),
             ("companies", {}), ("invitations/accept", {"token": self.TOKEN, "email": "x@example.test"}), ("invitations/accept", {"token": "short"}),
-            ("companies/4/plan", {"plan": "pro", "second_factor_at": 1}),
+            ("platform/plan", {"input": {}, "second_factor_at": 1}), ("platform/plan", {"input": {"a": {"b": 1}}}),
+            ("me/erase", {}), ("me/erase", {"confirmed": False}),
         ):
             with self.subTest(path, body=body):
                 self.assertEqual(client.post(f"/bff/{path}", json=body).status_code, 422)
         for headers in ({"X-KronFlow-CSRF": "x"}, {"Origin": "https://evil.example"}):
-            for path, body in (("companies", {"name": "A"}), ("invitations/accept", {"token": self.TOKEN}), ("companies/4/plan", {"plan": "pro"})):
+            for path, body in (("companies", {"name": "A"}), ("invitations/accept", {"token": self.TOKEN}), ("platform/plan", {}), ("me/export", {}),
+                               ("me/erase", {"confirmed": True})):
                 self.assertEqual(client.post(f"/bff/{path}", json=body, headers=headers).status_code, 403)
         self.assertEqual(client.post("/bff/invitations/approve", json={"token": self.TOKEN}).status_code, 422)
         self.assertEqual(self.browser().post("/bff/companies", json={"name": "A"}, headers={"Origin": ORIGIN}).status_code, 401)
@@ -898,18 +900,54 @@ class CompanyTests(BffCase):
         self.assertEqual([action for action, _, _ in self.world.asked if action.startswith("inv")],
                          ["invitations/preview", "invitations/accept", "invitations/accept"])
         # The page keeps the token: signing in comes back to it without one.
-        self.assertEqual(self.sign_in(return_to="/invitation")[1].headers["location"], "/invitation")
+        for path in ("/invitation", "/platform"):
+            self.assertEqual(self.sign_in(return_to=path)[1].headers["location"], path)
         self.assertEqual(self.sign_in(return_to="/invitation#token=x")[1].headers["location"], "/app/home")
 
-    def test_a_plan_needs_the_second_factor_of_the_session(self):
+    def test_the_administration_carries_the_second_factor_of_the_session(self):
         for acr, given in (("2", True), ("1", False)):
             self.world.claims = {"acr": acr}
             client, _ = self.newcomer()
-            self.world.decision = (200, {"tenant_id": 9, "plan": "pro", "status": "active"})
-            self.assertEqual(client.post("/bff/companies/9/plan", json={"plan": "pro"}).json()["data"]["plan"], "pro")
+            self.world.decision = (200, {"plan": "pro"})
+            order = {"tenant_id": 9, "plan": "pro"}
+            self.assertEqual(client.post("/bff/platform/plan", json={"input": order}).json()["data"]["plan"], "pro")
             action, body, _ = self.world.asked[-1]
-            self.assertEqual((action, body["plan"], body["second_factor_at"] is not None), ("companies/9/plan", "pro", given))
+            self.assertEqual((action, body["input"], body["second_factor_at"] is not None), ("platform/plan", order, given))
+            asked = len(self.world.asked)
+            for hostile in ("..%2Fsession", "Plan", "a-b-c"):
+                self.assertEqual(client.post(f"/bff/platform/{hostile}", json={}).status_code, 404)
+            self.assertEqual(len(self.world.asked), asked)
             self.world.context = World().context
+
+    def test_who_administers_and_their_picture_are_in_the_session(self):
+        client = self.sign_in()[0]
+        found = client.get("/bff/session").json()["data"]
+        self.assertEqual((found["administrator"], found["user"]["profile"]["avatar_url"]), (False, ""))
+        self.world.context.update(administrator=True, avatar_url="/media/a.webp")
+        found = client.get("/bff/session").json()["data"]
+        self.assertEqual((found["administrator"], found["user"]["profile"]["avatar_url"]), (True, "/media/a.webp"))
+        self.assertEqual(found["account_url"], ISSUER + "/account/")
+
+    def test_leaving_ends_every_session_and_a_refusal_none(self):
+        client, _ = self.newcomer()
+        self.world.decision = (200, {"profile": None})
+        self.assertEqual(client.post("/bff/me/export").json()["data"], {"profile": None})
+        self.world.decision = (409, {"error_code": "LAST_OWNER_REQUIRED", "detail": "Nombra antes a otra."})
+        self.assertEqual(client.post("/bff/me/erase", json={"confirmed": True}).status_code, 409)
+        self.assertEqual(client.get("/bff/session").status_code, 200)
+        self.world.decision = (200, {"erased": True})
+        done = client.post("/bff/me/erase", json={"confirmed": True})
+        self.assertEqual((done.status_code, done.headers["set-cookie"].split(";")[0].endswith('=""')), (200, True))
+        self.assertEqual(self.redis.smembers(next((k for k in self.redis.data if "person" in k or "subject" in k), "none")), set())
+        self.assertEqual([k for k in self.redis.data if ":session:" in k], [])
+
+    def test_creating_an_account_only_when_the_provider_allows_it(self):
+        for values, prompt in ((None, None), (["login"], None), (["login", "create"], ["create"])):
+            self.world.metadata["prompt_values_supported"] = values
+            self.bff.provider._metadata = None
+            query = parse_qs(urlsplit(self.browser().get("/bff/login?create=1").headers["location"]).query)
+            self.assertEqual(query.get("prompt"), prompt)
+        self.assertEqual(parse_qs(urlsplit(self.browser().get("/bff/login?create=1&again=1").headers["location"]).query)["prompt"], ["login"])
 
     def test_companies_and_invitations_are_limited_by_address(self):
         self.app = bff.create_app(configuration(company_rate_per_hour=2, invitation_rate_per_minute=3), self.redis, send=self.world.send, opener=self.world)
@@ -1056,7 +1094,8 @@ class ContractTests(BffCase):
         self.assertEqual(found, {
             ("/bff/health", "GET"), ("/bff/login", "GET"), ("/bff/callback", "GET"), ("/bff/session", "GET"), ("/bff/session/watch", "GET"),
             ("/bff/tenant", "POST"), ("/bff/logout", "POST"),
-            ("/bff/companies", "POST"), ("/bff/companies/{tenant_id}/plan", "POST"), ("/bff/invitations/{action}", "POST"),
+            ("/bff/companies", "POST"), ("/bff/platform/{action}", "POST"),
+            ("/bff/me/export", "POST"), ("/bff/me/erase", "POST"), ("/bff/invitations/{action}", "POST"),
             ("/bff/api/{api}/{path:path}", "DELETE", "GET", "PATCH", "POST", "PUT"),
         })
 

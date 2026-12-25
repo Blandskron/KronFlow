@@ -1,13 +1,12 @@
 # KronFlow Mail (`backend/mail`)
 
-Gateway interno de correo transaccional de KronFlow (FastAPI). Recibe envíos autenticados de otros servicios, aplica el remitente autorizado y entrega mediante la API HTTPS de Resend. No acepta credenciales SMTP ni remitentes arbitrarios.
+Gateway interno de correo transaccional de KronFlow (FastAPI). Envía el correo del producto: invitaciones, campañas y avisos del formulario público. La verificación y la recuperación de las cuentas las envía [KronIAM por su propio SMTP](../../deploy/README.md#correo-de-kroniam). Recibe envíos autenticados, aplica el remitente autorizado y entrega mediante la API HTTPS de Resend. No acepta credenciales SMTP ni remitentes arbitrarios.
 
 > Antes se llamaba `backend/mail-service`. En Compose el servicio es `mail` (alias `kronflow-mail`) y la URL interna `http://mail:8000`. Hasta el 2027-01-31 también resuelven `mail-service`, `kronflow-mail-service` y `flowkron-mail-service`. Se conservan los prefijos Redis `email-gateway:*` para no perder idempotencia ni deduplicación al actualizar.
 
 ```text
-auth (EmailGatewayBackend) ─┐
-                            ├─ Bearer interno ─> mail ─ HTTPS ─> Resend ─> destinatarios
-operational-worker (outbox) ┘                     │
+operational-worker (outbox) ── Bearer interno ─> mail ─ HTTPS ─> Resend ─> destinatarios
+                                                  │
                                      Redis DB 1 (idempotencia, webhooks)
 Resend ─ webhook firmado (Svix) ─> gateway ─> mail ─ rebotes y quejas ─> operational
 ```
@@ -53,15 +52,15 @@ Errores con el sobre `{"detail": {"code", "message"}}`. Los consumidores reinten
 | 503 | `PROVIDER_NOT_CONFIGURED`, `PROVIDER_AUTH_FAILED`, `STORE_UNAVAILABLE`, `SENDER_NOT_CONFIGURED` |
 | 500 | `INTERNAL_ERROR` |
 
-Un envío nunca bloquea más de `RESEND_TOTAL_TIMEOUT_SECONDS` (8 s, reintentos incluidos), por debajo de los timeouts de auth (10 s) y del worker de operational (15 s).
+Un envío nunca bloquea más de `RESEND_TOTAL_TIMEOUT_SECONDS` (8 s, reintentos incluidos), por debajo del timeout del worker de Operational (15 s).
 
 ## Configuración
 
 Copia [.env.example](.env.example) a `.env` (nunca se versiona). Las piezas deben ser coherentes; el servicio no arranca si un cliente autoriza un `sender_key` inexistente, si dos clientes comparten `api_key` o si `RESEND_WEBHOOK_SECRET` no es `whsec_<base64>`:
 
 ```text
-MAIL_INTERNAL_API_KEY (auth / operational)  = INTERNAL_CLIENTS_JSON.<cliente>.api_key, un cliente por servicio
-MAIL_SENDER_KEY (auth / operational)        ∈ INTERNAL_CLIENTS_JSON.<cliente>.allowed_senders
+MAIL_INTERNAL_API_KEY (operational)         = INTERNAL_CLIENTS_JSON.<cliente>.api_key, un cliente por servicio
+MAIL_SENDER_KEY (operational)               ∈ INTERNAL_CLIENTS_JSON.<cliente>.allowed_senders
                                             ∈ claves de EMAIL_SENDERS_JSON
 RESEND_API_KEY                              = credencial de Resend con el dominio del remitente verificado
 ```
@@ -70,7 +69,7 @@ RESEND_API_KEY                              = credencial de Resend con el domini
 | --- | --- | --- |
 | `APP_ENV` | `development` | `production` exige `RESEND_API_KEY`, remitentes, clientes y `REDIS_URL`. En Compose: `MAIL_APP_ENV`. |
 | `EMAIL_SENDERS_JSON` | `{}` | `{"kronflow": {"from": "KronFlow <no-reply@dominio>", "reply_to": null, "lock_reply_to": false}}` |
-| `INTERNAL_CLIENTS_JSON` | `{}` | `{"auth": {"api_key": "…", "allowed_senders": ["kronflow"], "active": true}}` |
+| `INTERNAL_CLIENTS_JSON` | `{}` | `{"operational": {"api_key": "…", "allowed_senders": ["kronflow"], "active": true}}` |
 | `RESEND_TIMEOUT_SECONDS` / `RESEND_TOTAL_TIMEOUT_SECONDS` | `5` / `8` | Por intento / envío completo. |
 | `REDIS_URL` | vacío | En Compose, [usuario propio](../../deploy/README.md#usuarios-de-redis) leído de `KRONFLOW_SETTINGS_DIR`. Sin Redis la idempotencia vive en memoria (una réplica, se pierde al reiniciar). |
 | `IDEMPOTENCY_TTL_SECONDS` / `IDEMPOTENCY_LOCK_SECONDS` | `86400` / `60` | Resultado guardado / bloqueo de un envío en curso. |
@@ -88,7 +87,7 @@ python -m pytest -q
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Las pruebas no llaman a Resend. Cubren autenticación, autorización, validación, idempotencia (incluida concurrencia y Redis), proveedor (reintentos, presupuesto de tiempo, mapeo de errores), webhooks, configuración y los contratos de auth y operational. Resultados en [AUDIT.md](AUDIT.md#6-pruebas).
+Las pruebas no llaman a Resend. Cubren autenticación, autorización, validación, idempotencia (incluida concurrencia y Redis), proveedor (reintentos, presupuesto de tiempo, mapeo de errores), webhooks, configuración y el contrato con Operational. Resultados en [AUDIT.md](AUDIT.md#6-pruebas).
 
 CLI de prueba con el mismo proveedor (envía un correo real; usa solo direcciones de prueba como `delivered@resend.dev`):
 
@@ -106,7 +105,7 @@ La imagen corre como usuario sin privilegios, con `uvicorn` como PID 1 (apagado 
 
 ## Observabilidad
 
-Cada respuesta incluye `X-Request-ID` y `X-Correlation-ID` (se aceptan del llamador si cumplen `[A-Za-z0-9._:-]{1,128}` y no son solo 7 a 15 dígitos; auth y el worker de operational los propagan). Los logs usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas). Los logs `kronflow.mail.audit` registran cliente, remitente, número de destinatarios, `message_id`, duplicado, código de error y duración; nunca direcciones, asuntos, contenidos ni claves.
+Cada respuesta incluye `X-Request-ID` y `X-Correlation-ID` (se aceptan del llamador si cumplen `[A-Za-z0-9._:-]{1,128}` y no son solo 7 a 15 dígitos; el worker de Operational los propaga). Los logs usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas). Los logs `kronflow.mail.audit` registran cliente, remitente, número de destinatarios, `message_id`, duplicado, código de error y duración; nunca direcciones, asuntos, contenidos ni claves.
 
 ## Rebotes y quejas
 
@@ -121,5 +120,5 @@ En Resend, registrar `https://<host de la API>/api/v1/webhooks/resend` con los e
 
 - Mail envía a `POST /internal/email-events` el identificador del evento, su tipo, el `message_id` y la fecha. Nunca la dirección.
 - Si Operational no confirma, Mail responde `503 EVENT_NOT_DELIVERED` y Resend lo repite durante unas 27 horas. Repetirlo no tiene efecto.
-- Un identificador desconocido se acepta sin efecto: es el caso de los avisos internos, el formulario de contacto y los correos de Auth. Si el correo salió hace menos de un minuto, se pide otro intento, porque puede que el envío aún no se haya anotado.
+- Un identificador desconocido se acepta sin efecto: es el caso de los avisos internos y del formulario de contacto. Si el correo salió hace menos de un minuto, se pide otro intento, porque puede que el envío aún no se haya anotado.
 - **Desactivar:** `MAIL_OPERATIONAL_SERVICE_URL=` vacía en `.env` de Compose. Fuera de él, no indicar `OPERATIONAL_SERVICE_URL`. Si se indica, `OPERATIONAL_INTERNAL_TOKEN` es obligatorio.

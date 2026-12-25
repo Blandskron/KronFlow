@@ -126,7 +126,7 @@ def execute(db, action, data, settings):
     if action in {"snapshot", "load", "clear"}:
         require(settings.contact_mode == "paused", 503)
         return transfer(db, action, data)
-    require(settings.contact_mode == "product", 503)
+    require(settings.contact_mode != "paused", 503)
     if action == "submit":
         return submit(db, data, settings)
     if action == "retain":
@@ -176,7 +176,7 @@ def contact(
 
 
 def deliver_contact(factory, settings, transport):
-    if settings.contact_mode != "product" or not settings.contact_notify_to:
+    if settings.contact_mode == "paused" or not settings.contact_notify_to:
         return
     with factory() as db, db.begin():
         item = db.scalar(

@@ -4,7 +4,8 @@ import argparse
 import json
 import sys
 
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, engine
+from app.services import account
 from app.services.privacy_case_service import reapply_erasure_tombstones
 
 
@@ -14,6 +15,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     with SessionLocal() as db:
         result = reapply_erasure_tombstones(db, schema_name=args.schema)
+    if args.schema is None:
+        # People who removed their data, in the tables of the product.
+        result["people"] = account.reapply(engine)
     print(json.dumps(result))
     return 0
 

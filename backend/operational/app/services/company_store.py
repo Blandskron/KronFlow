@@ -18,10 +18,11 @@ from sqlalchemy import BigInteger, Boolean, Column, Float, ForeignKey, Integer, 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.public_models.product_media import ProductMedia
 from app.public_models.tenant_runtime import TenantRuntime
 from app.services import admin_snapshot as s
 from app.services import admin_writer as w
-from app.services.identity_authority import Denied, links
+from app.services.identity_authority import Denied, external_session, links
 from app.services.tenant_provisioning_service import create_system_event
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ invitation_access = Table(
     Column("display_name", String(150)),
     Column("claimed_at", Float),
 )
-# One row, written once: the first administrator of this installation.
+# Who administers this installation. The first one, by their verified email; any other, from the server.
 installation = Table(
     "installation", s.metadata,
     Column("id", Integer, primary_key=True, autoincrement=False),
@@ -239,6 +240,23 @@ def signed_in(engine, person, administrator=""):
                     id=1, issuer=person.issuer, subject=person.subject, claimed_at=time.time(),
                 ))
                 logger.info("installation administrator recorded")
+
+
+def session_of(engine, person):
+    """Who they are and where they may enter, for the session backend."""
+    administrator = is_administrator(engine, person.issuer, person.subject)
+    try:
+        found = external_session(engine, person.issuer, person.subject, person.issued_at)
+    except Denied:
+        # Whoever administers the installation can always undo a suspension, also that of their own company.
+        if not administrator:
+            raise
+        with s.bind(engine).connect() as conn:
+            found = {"actor_id": find_actor(conn, person), "tenants": []}
+    picture = select(ProductMedia.id).where(ProductMedia.kind == "avatar", ProductMedia.owner_id == found["actor_id"])
+    with Session(engine) as db:
+        name = db.scalar(picture) if found["actor_id"] else None
+    return {**found, "administrator": administrator, "avatar_url": f"/media/{name}.webp" if name else ""}
 
 
 def is_administrator(engine, issuer, subject):

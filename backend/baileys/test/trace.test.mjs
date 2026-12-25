@@ -7,7 +7,7 @@ import { tenantIngest } from "../dist/ingest.js";
 import { errorFields, messageCorrelationId, safeTraceId } from "../dist/logger.js";
 
 // The same credential for every caller: who may call what has its own test.
-const callers = token => ({ auth: token, operational: token, operator: token });
+const callers = token => ({ operational: token, operator: token });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const phone = "12025550138";
@@ -100,24 +100,24 @@ test("session metrics are private, count states only and can be disabled", async
 });
 
 test("each caller reaches its own routes only, also during a rotation", async (t) => {
-  const [auth, operational, previous, operator] = ["a", "o", "p", "m"].map(letter => letter.repeat(40));
+  const [operational, previous, operator] = ["o", "p", "m"].map(letter => letter.repeat(40));
   const session = { snapshot: () => ({ status: "disconnected" }), start: async () => {}, stop: async () => {} };
-  const base = await listen(t, createHttpServer(session, { auth, operational: `${operational}\n${previous}`, operator }, () => session, () => []));
+  const base = await listen(t, createHttpServer(session, { operational: `${operational}\n${previous}`, operator }, () => session, () => []));
   const allowed = {
-    "GET /tenants/1/session": [auth, operational, previous], "DELETE /tenants/1/session": [auth, operational, previous],
+    "GET /tenants/1/session": [operational, previous], "DELETE /tenants/1/session": [operational, previous],
     "POST /tenants/1/messages": [operational, previous], "GET /metrics": [operator], "GET /session": [operator],
     "POST /session/start": [operator], "GET /unknown": [operator]
   };
   for (const [route, accepted] of Object.entries(allowed)) {
     const [method, path] = route.split(" ");
     const status = async token => (await fetch(`${base}/internal/baileys${path}`, { method, headers: { Authorization: `Bearer ${token}` } })).status;
-    for (const token of [auth, operational, previous, operator]) {
+    for (const token of [operational, previous, operator]) {
       assert.equal(await status(token) === 403, !accepted.includes(token), `${route} ${token[0]}`);
     }
     for (const token of ["", "x".repeat(40), `${operational} ${previous}`]) assert.equal(await status(token), 401, route);
   }
-  for (const weak of [{ auth: "" }, { operator: "short" }, { operational: `${operational} short` }]) {
-    assert.throws(() => createHttpServer(session, { auth, operational, operator, ...weak }), /at least 32/);
+  for (const weak of [{ operational: "" }, { operator: "short" }, { operational: `${operational} short` }]) {
+    assert.throws(() => createHttpServer(session, { operational, operator, ...weak }), /at least 32/);
   }
 });
 

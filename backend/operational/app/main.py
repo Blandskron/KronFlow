@@ -24,12 +24,14 @@ from app.api.v1.capture import router as capture_router
 from app.api.v1.commerce import router as commerce_router
 from app.api.v1.company import router as company_router
 from app.api.v1.connectors import router as connectors_router
+from app.api.v1.contact import public_router as public_product_router, router as contact_router
 from app.api.v1.contacts import router as contacts_router
 from app.api.v1.conversations import router as conversations_router
 from app.api.v1.domain_events import router as domain_events_router
 from app.api.v1.integrations import router as integrations_router
 from app.api.v1.leads import router as leads_router
 from app.api.v1.mcp import router as mcp_router
+from app.api.v1.me import media_router, router as me_router
 from app.api.v1.mcp_clients import router as mcp_clients_router
 from app.api.v1.opportunities import router as opportunities_router
 from app.api.v1.operational import router as operational_router
@@ -113,6 +115,10 @@ app.include_router(mcp_router)
 app.include_router(mcp_clients_router)
 app.include_router(commerce_router)
 app.include_router(company_router)
+app.include_router(me_router)
+app.include_router(media_router)
+app.include_router(contact_router)
+app.include_router(public_product_router)
 app.include_router(connectors_router)
 app.include_router(voice_router)
 app.include_router(tools_router)

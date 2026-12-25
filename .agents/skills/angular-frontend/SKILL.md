@@ -11,7 +11,7 @@ Use this skill whenever editing `frontend/app` (CRM) or `frontend/landing` (publ
 
 - **Angular 21.2 Zoneless:** Every component must be `standalone: true` and use `ChangeDetectionStrategy.OnPush` with Angular Signals (`signal`, `computed`, `effect`) for reactive state. Never re-introduce Zone.js.
 - **Folder boundaries (`frontend/app`):**
-  - `src/app/core/`: interceptors, guards (UX only), config, cross-cutting services (`ThemeService`, `ToastService`, `NetworkStatusService`) and utils (`http-error.ts`, `token-storage.ts`).
+  - `src/app/core/`: interceptors, guards (UX only), config, cross-cutting services (`ThemeService`, `ToastService`, `NetworkStatusService`) and utils (`http-error.ts`, `download.ts`).
   - `src/app/layouts/`: page frames (`app-shell`, `auth-layout`), alias `@layouts/*`.
   - `src/app/domains/<domain>/`: `domain/` (pure TS models), `application/` (component-provided signal stores, e.g. `WorkspaceOverviewStore`), `data-access/` (typed HTTP services), `features/` (routed pages), `ui/` (presentational components).
   - `src/app/shared/ui/`: domain-free organisms (`kronflow-page-header`, `kronflow-state-view`, `kronflow-empty-state`, `kronflow-alert`, `kronflow-tabs`, `kronflow-dialog`…).
@@ -26,11 +26,11 @@ Use this skill whenever editing `frontend/app` (CRM) or `frontend/landing` (publ
 
 ## 2. API & Security Rules
 
-- **HTTP transport:** All API calls go through `HttpClient` and `auth.interceptor.ts` (adds `X-Correlation-ID`, `Authorization: Bearer`, `X-Tenant-ID`, and single 401 refresh retry).
-- **Envelopes:** Auth and Operational return `ApiResponse<T>` / `ApiError`; unwrap `data` inside `data-access` services, never leak raw envelopes into templates.
-- **Session storage:** Keep existing keys `kronflow.access_token`, `kronflow.refresh_token`, `kronflow.tenant_id`, and `theme`. Never inject untrusted HTML (`innerHTML` bypasses) to avoid XSS token exposure.
+- **HTTP transport:** All API calls go through `HttpClient` and `auth.interceptor.ts` (adds `X-Correlation-ID`, `X-Tenant-ID` and the CSRF header). In the CRM every address is under `/bff/`, in the same origin: the CSP blocks calls to any other.
+- **Envelopes:** The APIs return `ApiResponse<T>` / `ApiError`; unwrap `data` inside `data-access` services, never leak raw envelopes into templates.
+- **Session:** an `HttpOnly` cookie of the BFF. Never store tokens or the tenant in the browser; `localStorage` only keeps `theme`. Never inject untrusted HTML (`innerHTML` bypasses).
 - **No internal routes:** Frontends never call `/internal/*` and never pass `schema_name`.
-- **Landing CSRF:** `frontend/landing` submits contact messages to `POST /api/v1/contact/messages/` with Django CSRF cookie + `X-CSRFToken`.
+- **Landing CSRF:** `frontend/landing` submits contact messages to `/product/api/v1/contact/messages/`, which nginx sends to Operational, with its CSRF cookie and `X-CSRFToken`.
 
 ## 3. Verification Checklist
 

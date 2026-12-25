@@ -1,16 +1,17 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, WritableSignal, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { Observable, finalize } from 'rxjs';
 import { LucideCopy, LucideRefreshCw, LucideSave, LucideSend, LucideTrash2, LucideUpload } from '@lucide/angular';
-import { InviteMemberResponse, Tenant, TenantInvitation, TenantMembership } from '@domains/auth/domain/auth.model';
+import { InviteMemberResponse, Tenant, TenantInvitation, TenantMembership, WorkspaceInfo } from '@domains/auth/domain/auth.model';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { TenantService } from '@domains/auth/data-access/tenant.service';
 import { WorkspaceStateService } from '@core/services/workspace-state.service';
 import { extractHttpErrorMessage } from '@core/utils/http-error';
+import { AccountDataComponent } from '@domains/settings/ui/account-data.component';
 import { PageHeaderComponent } from '@shared/ui';
 
-type SettingsTab = 'company' | 'profile' | 'team';
+type SettingsTab = 'company' | 'profile' | 'team' | 'channels';
 type AlertKind = 'success' | 'error' | 'info';
 
 interface AlertState {
@@ -21,7 +22,7 @@ interface AlertState {
 @Component({
   selector: 'kronflow-settings-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, LucideCopy, LucideRefreshCw, LucideSave, LucideSend, LucideTrash2, LucideUpload, PageHeaderComponent],
+  imports: [AccountDataComponent, ReactiveFormsModule, RouterLink, LucideCopy, LucideRefreshCw, LucideSave, LucideSend, LucideTrash2, LucideUpload, PageHeaderComponent],
   templateUrl: './settings-page.component.html',
   styleUrl: './settings-page.component.css'
 })
@@ -47,10 +48,12 @@ export class SettingsPageComponent implements OnInit {
   readonly inviting = signal(false);
   readonly answering = signal(false);
   readonly pendingRoles = signal<Record<number, string>>({});
-  readonly mfaBusy = signal(false);
-  readonly mfaAlert = signal<AlertState | null>(null);
-  readonly mfaSetupData = signal<{ secret: string; otpauth_uri: string } | null>(null);
-  readonly mfaRecoveryCodes = signal<string[]>([]);
+
+  readonly workspaceInfo = signal<WorkspaceInfo | null>(null);
+  readonly workspaceAlert = signal<AlertState | null>(null);
+  readonly confirmingKey = signal(false);
+  readonly rotatingKey = signal(false);
+  readonly ingestKey = signal('');
 
   readonly profileInitial = computed(() => this.auth.displayName().charAt(0).toUpperCase());
   readonly tenantInitial = computed(() => (this.auth.currentTenant()?.name || 'X').charAt(0).toUpperCase());
@@ -60,7 +63,8 @@ export class SettingsPageComponent implements OnInit {
   readonly tabs: { id: SettingsTab; label: string }[] = [
     { id: 'company', label: 'Empresa' },
     { id: 'profile', label: 'Mi Perfil' },
-    { id: 'team', label: 'Equipo' }
+    { id: 'team', label: 'Equipo' },
+    { id: 'channels', label: 'Canales' }
   ];
 
   readonly isOwner = computed(() => this.auth.hasRole('TENANT_OWNER'));
@@ -89,18 +93,14 @@ export class SettingsPageComponent implements OnInit {
     country: ['CL', [Validators.maxLength(2)]],
     privacy_jurisdiction: ['CL' as 'CL' | 'EU' | 'LATAM', Validators.required],
     dpo_contact_email: ['', Validators.email],
-    privacy_policy_url: [''],
-    logo_url: ['']
+    privacy_policy_url: ['']
   });
 
+  /** Only what belongs to KronFlow: the rest is of KronIAM. */
   readonly profileForm = this.fb.nonNullable.group({
-    display_name: [''],
-    first_name: [''],
-    last_name: [''],
-    phone: [''],
-    timezone: ['America/Santiago'],
-    locale: ['es-CL'],
-    avatar_url: ['']
+    phone: ['', Validators.pattern(/^[0-9+()\-\s]{0,32}$/)],
+    timezone: ['', Validators.required],
+    locale: ['', [Validators.required, Validators.pattern(/^[a-z]{2}(-[A-Z]{2})?$/)]]
   });
 
   readonly inviteForm = this.fb.nonNullable.group({
@@ -108,24 +108,16 @@ export class SettingsPageComponent implements OnInit {
     roleCode: ['VENDEDOR', Validators.required]
   });
 
-  readonly mfaConfirmForm = this.fb.nonNullable.group({
-    code: ['', [Validators.required, Validators.pattern(/^\d{6}$/)]]
-  });
-
   ngOnInit(): void {
     const tab = this.route.snapshot.queryParamMap.get('tab');
-    if (tab === 'company' || tab === 'profile' || tab === 'team') {
-      this.activeTab.set(tab);
+    if (this.tabs.some(({ id }) => id === tab)) {
+      this.setTab(tab as SettingsTab);
     }
 
+    this.profileForm.disable();
     this.patchCompanyForm();
-    this.patchProfileForm();
-    if (this.auth.externalSession()) {
-      this.loadCompany();
-    }
-    if (this.canManageMembers()) {
-      this.loadTeam();
-    }
+    this.loadCompany();
+    this.loadProfile();
   }
 
   /** The form stays closed until it has every field: saving a half one would erase the rest. */
@@ -152,6 +144,12 @@ export class SettingsPageComponent implements OnInit {
 
   setTab(tab: SettingsTab): void {
     this.activeTab.set(tab);
+    // Shown once: leaving the section forgets it.
+    this.ingestKey.set('');
+    this.confirmingKey.set(false);
+    if (tab === 'channels') {
+      this.loadWorkspace();
+    }
     if (tab === 'team' && this.canManageMembers() && !this.members().length) {
       this.loadTeam();
     }
@@ -170,8 +168,7 @@ export class SettingsPageComponent implements OnInit {
 
     this.savingCompany.set(true);
     this.companyAlert.set(null);
-    const { logo_url, ...fields } = this.companyForm.getRawValue();
-    this.tenants.updateTenant(tenant.id, this.auth.externalSession() ? fields : { ...fields, logo_url }).subscribe({
+    this.tenants.updateCompany(this.companyForm.getRawValue()).subscribe({
       next: (updated) => {
         this.updateCurrentTenant(updated);
         this.companyAlert.set({ kind: 'success', text: 'Empresa actualizada.' });
@@ -184,84 +181,95 @@ export class SettingsPageComponent implements OnInit {
     });
   }
 
+  /** Closed until it has what is stored, as the one of the company. */
+  loadProfile(): void {
+    this.profileAlert.set(null);
+    this.auth.getProfile().subscribe({
+      next: (profile) => {
+        this.profileForm.patchValue(profile);
+        this.profileForm.enable();
+      },
+      error: (error) => this.profileAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos cargar tu perfil.') })
+    });
+  }
+
   saveProfile(): void {
     if (this.profileForm.invalid) {
       this.profileForm.markAllAsTouched();
+      this.profileAlert.set({ kind: 'error', text: 'Revisa el teléfono, la zona horaria y el idioma.' });
       return;
     }
+    this.save(this.savingProfile, this.profileAlert, this.auth.updateProfile(this.profileForm.getRawValue()), 'Perfil actualizado.', (profile) =>
+      this.profileForm.patchValue(profile)
+    );
+  }
 
-    this.savingProfile.set(true);
-    this.profileAlert.set(null);
-    this.auth.updateProfile(this.profileForm.getRawValue()).subscribe({
-      next: () => {
-        this.patchProfileForm();
-        this.profileAlert.set({ kind: 'success', text: 'Perfil actualizado.' });
-        this.savingProfile.set(false);
-      },
-      error: () => {
-        this.profileAlert.set({ kind: 'error', text: 'No pudimos actualizar tu perfil.' });
-        this.savingProfile.set(false);
-      }
+  changeAvatar(event: Event | null): void {
+    const file = event && this.fileFromEvent(event);
+    if (!event || file) {
+      this.save(this.uploadingAvatar, this.profileAlert, this.auth.setAvatar(file), file ? 'Foto actualizada.' : 'Foto quitada.');
+    }
+  }
+
+  changeLogo(event: Event | null): void {
+    const file = event && this.fileFromEvent(event);
+    if (!event || file) {
+      this.save(this.uploadingLogo, this.companyAlert, this.tenants.setLogo(file), file ? 'Logo actualizado.' : 'Logo quitado.', (company) =>
+        this.updateCurrentTenant(company)
+      );
+    }
+  }
+
+  loadWorkspace(): void {
+    this.workspaceAlert.set(null);
+    this.tenants.getWorkspace().subscribe({
+      next: (info) => this.workspaceInfo.set(info),
+      error: (error) => this.workspaceAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos cargar los datos de los canales.') })
     });
   }
 
-  uploadCompanyLogo(event: Event): void {
-    const tenant = this.auth.currentTenant();
-    const file = this.fileFromEvent(event);
-    if (!tenant || !file) {
+  /** The second press confirms: the key in use stops working at once. */
+  rotateKey(): void {
+    if (!this.confirmingKey()) {
+      this.confirmingKey.set(true);
       return;
     }
-
-    this.uploadingLogo.set(true);
-    this.companyAlert.set(null);
-    this.tenants.uploadTenantLogo(tenant.id, file).subscribe({
-      next: (updated) => {
-        this.auth.setCurrentTenant(updated);
-        this.patchCompanyForm();
-        this.companyAlert.set({ kind: 'success', text: 'Logo actualizado.' });
-        this.uploadingLogo.set(false);
-      },
-      error: () => {
-        this.companyAlert.set({ kind: 'error', text: 'No pudimos subir el logo.' });
-        this.uploadingLogo.set(false);
-      }
-    });
+    this.confirmingKey.set(false);
+    this.save(this.rotatingKey, this.workspaceAlert, this.tenants.rotateIngestKey(), 'Clave nueva creada. Cópiala ahora: no se vuelve a mostrar.', (made) =>
+      this.ingestKey.set(made.ingest_key)
+    );
   }
 
-  uploadAvatar(event: Event): void {
-    const file = this.fileFromEvent(event);
-    if (!file) {
-      return;
-    }
-
-    this.uploadingAvatar.set(true);
-    this.profileAlert.set(null);
-    this.auth.uploadAvatar(file).subscribe({
-      next: () => {
-        this.patchProfileForm();
-        this.profileAlert.set({ kind: 'success', text: 'Foto actualizada.' });
-        this.uploadingAvatar.set(false);
+  private save<T>(
+    busy: WritableSignal<boolean>,
+    alert: WritableSignal<AlertState | null>,
+    request: Observable<T>,
+    text: string,
+    done?: (value: T) => void
+  ): void {
+    busy.set(true);
+    alert.set(null);
+    request.pipe(finalize(() => busy.set(false))).subscribe({
+      next: (value) => {
+        done?.(value);
+        alert.set({ kind: 'success', text });
       },
-      error: () => {
-        this.profileAlert.set({ kind: 'error', text: 'No pudimos subir la foto.' });
-        this.uploadingAvatar.set(false);
-      }
+      error: (error) => alert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos guardar el cambio.') })
     });
   }
 
   loadTeam(): void {
-    const tenantId = this.auth.getTenantId();
-    if (!tenantId || !this.canManageMembers()) {
+    if (!this.canManageMembers()) {
       return;
     }
 
     this.teamLoading.set(true);
     this.teamAlert.set(null);
-    this.tenants.listMembers(tenantId).subscribe({
+    this.tenants.listMembers().subscribe({
       next: (members) => {
         this.members.set(members);
         this.pendingRoles.set(Object.fromEntries(members.map((member) => [member.id, this.primaryRole(member)])));
-        this.loadInvitations(tenantId);
+        this.loadInvitations();
       },
       error: () => {
         this.teamAlert.set({ kind: 'error', text: 'No pudimos cargar el equipo.' });
@@ -271,8 +279,7 @@ export class SettingsPageComponent implements OnInit {
   }
 
   inviteMember(): void {
-    const tenantId = this.auth.getTenantId();
-    if (!tenantId || this.inviteForm.invalid) {
+    if (this.inviteForm.invalid) {
       this.inviteForm.markAllAsTouched();
       return;
     }
@@ -282,13 +289,13 @@ export class SettingsPageComponent implements OnInit {
     this.teamAlert.set(null);
     this.lastInviteUrl.set('');
     this.tenants
-      .inviteMember(tenantId, {
+      .inviteMember({
         email: value.email,
         role_code: value.roleCode,
         expires_in_days: 7
       })
       .subscribe({
-        next: (result) => this.handleInviteResult(result, tenantId),
+        next: (result) => this.handleInviteResult(result),
         error: (error) => {
           this.teamAlert.set({ kind: 'error', text: extractHttpErrorMessage(error, 'No pudimos crear la invitación.') });
           this.inviting.set(false);
@@ -308,7 +315,7 @@ export class SettingsPageComponent implements OnInit {
       return;
     }
 
-    this.tenants.updateMember(tenantId, member.id, { role_codes: [roleCode] }).subscribe({
+    this.tenants.updateMember(member.id, { role_codes: [roleCode] }).subscribe({
       next: (updated) => {
         this.members.update((members) => members.map((item) => (item.id === updated.id ? updated : item)));
         this.teamAlert.set({ kind: 'success', text: 'Rol actualizado.' });
@@ -318,12 +325,11 @@ export class SettingsPageComponent implements OnInit {
   }
 
   removeMember(member: TenantMembership): void {
-    const tenantId = this.auth.getTenantId();
-    if (!tenantId || this.isCurrentUser(member)) {
+    if (this.isCurrentUser(member)) {
       return;
     }
 
-    this.tenants.removeMember(tenantId, member.id).subscribe({
+    this.tenants.removeMember(member.id).subscribe({
       next: (updated) => {
         this.members.update((members) => members.map((item) => (item.id === updated.id ? updated : item)));
         this.teamAlert.set({ kind: 'success', text: 'Miembro revocado.' });
@@ -356,12 +362,17 @@ export class SettingsPageComponent implements OnInit {
   }
 
   copyInviteUrl(): void {
-    const value = this.lastInviteUrl();
-    if (!value || !navigator.clipboard) {
-      return;
-    }
-    void navigator.clipboard.writeText(value);
+    this.copy(this.lastInviteUrl());
     this.teamAlert.set({ kind: 'info', text: 'Enlace copiado.' });
+  }
+
+  copyKey(): void {
+    this.copy(this.ingestKey());
+    this.workspaceAlert.set({ kind: 'info', text: 'Clave copiada.' });
+  }
+
+  private copy(value: string): void {
+    void navigator.clipboard?.writeText(value);
   }
 
   primaryRole(member: TenantMembership): string {
@@ -380,8 +391,8 @@ export class SettingsPageComponent implements OnInit {
     return member.user === this.auth.currentUser()?.id;
   }
 
-  private loadInvitations(tenantId: number): void {
-    this.tenants.listInvitations(tenantId).subscribe({
+  private loadInvitations(): void {
+    this.tenants.listInvitations().subscribe({
       next: (invitations) => {
         this.invitations.set(invitations);
         this.teamLoading.set(false);
@@ -393,7 +404,7 @@ export class SettingsPageComponent implements OnInit {
     });
   }
 
-  private handleInviteResult(result: InviteMemberResponse, tenantId: number): void {
+  private handleInviteResult(result: InviteMemberResponse): void {
     this.inviteForm.reset({ email: '', roleCode: 'VENDEDOR' });
     this.invitations.update((invitations) => [result.invitation, ...invitations.filter((item) => item.id !== result.invitation.id)]);
     if (result.invite_url) {
@@ -403,7 +414,7 @@ export class SettingsPageComponent implements OnInit {
       this.teamAlert.set({ kind: 'success', text: result.email_sent ? 'Invitación enviada.' : 'Invitación creada.' });
     }
     this.inviting.set(false);
-    this.loadInvitations(tenantId);
+    this.loadInvitations();
   }
 
   private patchCompanyForm(): void {
@@ -418,64 +429,7 @@ export class SettingsPageComponent implements OnInit {
       country: tenant.country || 'CL',
       privacy_jurisdiction: tenant.privacy_jurisdiction || 'CL',
       dpo_contact_email: tenant.dpo_contact_email || '',
-      privacy_policy_url: tenant.privacy_policy_url || '',
-      logo_url: tenant.logo_url || ''
-    });
-  }
-
-  private patchProfileForm(): void {
-    const user = this.auth.currentUser();
-    if (!user) {
-      return;
-    }
-    this.profileForm.patchValue({
-      display_name: user.profile.display_name || '',
-      first_name: user.first_name || '',
-      last_name: user.last_name || '',
-      phone: user.profile.phone || '',
-      timezone: user.profile.timezone || 'America/Santiago',
-      locale: user.profile.locale || 'es-CL',
-      avatar_url: user.profile.avatar_url || ''
-    });
-  }
-
-  startMfaSetup(): void {
-    if (this.mfaBusy()) return;
-    this.mfaBusy.set(true);
-    this.mfaAlert.set(null);
-    this.auth.setupMfa().subscribe({
-      next: (data) => {
-        this.mfaSetupData.set(data);
-        this.mfaRecoveryCodes.set([]);
-        this.mfaBusy.set(false);
-        this.mfaAlert.set({ kind: 'info', text: 'Escanea el secreto en tu app autenticadora y confirma el código.' });
-      },
-      error: () => {
-        this.mfaBusy.set(false);
-        this.mfaAlert.set({ kind: 'error', text: 'No pudimos iniciar la configuración MFA.' });
-      }
-    });
-  }
-
-  confirmMfaSetup(): void {
-    if (this.mfaBusy() || this.mfaConfirmForm.invalid) {
-      this.mfaConfirmForm.markAllAsTouched();
-      return;
-    }
-    this.mfaBusy.set(true);
-    this.mfaAlert.set(null);
-    this.auth.confirmMfa(this.mfaConfirmForm.getRawValue().code.trim()).subscribe({
-      next: (res) => {
-        this.mfaBusy.set(false);
-        this.mfaSetupData.set(null);
-        this.mfaRecoveryCodes.set(res.recovery_codes || []);
-        this.mfaConfirmForm.reset({ code: '' });
-        this.mfaAlert.set({ kind: 'success', text: 'MFA activado. Guarda tus códigos de recuperación en un lugar seguro.' });
-      },
-      error: () => {
-        this.mfaBusy.set(false);
-        this.mfaAlert.set({ kind: 'error', text: 'Código MFA inválido o expirado.' });
-      }
+      privacy_policy_url: tenant.privacy_policy_url || ''
     });
   }
 

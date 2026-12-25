@@ -1,6 +1,6 @@
--- One PostgreSQL role per service (A-03). Runs on every start as the operator, and only
--- changes what is not in place yet. Needs these psql variables: auth_role, auth_password,
--- auth_schema, operational_role, operational_password, operational_schema.
+-- The PostgreSQL role of Operational (A-03). Runs on every start as the operator, and only changes
+-- what is not in place yet. Needs these psql variables: operational_role, operational_password,
+-- operational_schema.
 \set ON_ERROR_STOP on
 \set QUIET on
 \pset tuples_only on
@@ -14,16 +14,15 @@ SET lock_timeout = '60s';
 BEGIN;
 SELECT pg_advisory_xact_lock(127001, 45) IS NULL AS ignored \gset
 
-SELECT format('CREATE ROLE %I', r) FROM unnest(ARRAY[:'auth_role', :'operational_role']) r
+SELECT format('CREATE ROLE %I', r) FROM (VALUES (:'operational_role')) v (r)
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = r) \gexec
-ALTER ROLE :"auth_role" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'auth_password';
 ALTER ROLE :"operational_role" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'operational_password';
 
-CREATE SCHEMA IF NOT EXISTS :"auth_schema";
 CREATE SCHEMA IF NOT EXISTS :"operational_schema";
-REVOKE ALL ON SCHEMA :"auth_schema" FROM PUBLIC, :"operational_role";
-REVOKE ALL ON SCHEMA :"operational_schema" FROM PUBLIC, :"auth_role";
--- Operational creates one schema per tenant and keeps a few tables in public. Auth creates neither.
+REVOKE ALL ON SCHEMA :"operational_schema" FROM PUBLIC;
+-- An installation that had Auth keeps its schema as it was, and nobody signs in as its owner.
+SELECT format('ALTER ROLE %I NOLOGIN', rolname) FROM pg_roles WHERE rolname = 'kronflow_auth_service' AND rolcanlogin \gexec
+-- It creates one schema per tenant and keeps a few tables in public.
 SELECT format('GRANT CREATE ON DATABASE %I TO %I', current_database(), :'operational_role') \gexec
 GRANT USAGE, CREATE ON SCHEMA public TO :"operational_role";
 
@@ -32,8 +31,8 @@ GRANT USAGE, CREATE ON SCHEMA public TO :"operational_role";
 CREATE TEMP TABLE kf_schemas ON COMMIT DROP AS
 SELECT n.oid, n.nspname, n.nspowner, r.oid AS owner, r.rolname, n.nspname = 'public' AS shared
 FROM pg_namespace n
-JOIN pg_roles r ON r.rolname = CASE WHEN n.nspname = :'auth_schema' THEN :'auth_role' ELSE :'operational_role' END
-WHERE n.nspname IN (:'auth_schema', :'operational_schema', 'public') OR starts_with(n.nspname, 'tenant_');
+JOIN pg_roles r ON r.rolname = :'operational_role'
+WHERE n.nspname IN (:'operational_schema', 'public') OR starts_with(n.nspname, 'tenant_');
 
 SELECT format('ALTER SCHEMA %I OWNER TO %I', nspname, rolname)
 FROM pg_temp.kf_schemas WHERE NOT shared AND nspowner <> owner \gexec

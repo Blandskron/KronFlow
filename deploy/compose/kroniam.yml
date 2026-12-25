@@ -1,8 +1,8 @@
 # KronIAM, the identity provider of KronFlow, in its production profile: its own PostgreSQL, secrets in
 # files and the gateway as the only way in. The services wait for its registration (kroniam-clients), not
-# for the server: they start and answer to Auth sessions while it is off. For a remote one, see deploy/README.md.
+# for the server: they start while it is off. For a remote one, see deploy/README.md.
 x-kroniam: &kroniam
-  image: ${KRONIAM_IMAGE:-blandskron/kroniam:latest}
+  image: ${KRONIAM_IMAGE:-blandskron/kroniam:1.1.0}
   # 0 when KronIAM is remote. It does not support more than one.
   scale: ${KRONIAM_REPLICAS:-1}
   read_only: true

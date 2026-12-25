@@ -1,9 +1,7 @@
-# Optional. Publishes the direct ports, on this machine only, to debug or to run Angular with `ng serve`:
+# Optional. Publishes the direct ports, on this machine only, to debug:
 #   docker compose -f compose.yaml -f deploy/compose/diagnostics.yml up --wait
-# The CRM still works through the gateway. Going back completely also needs the previous addresses: deploy/README.md.
+# The CRM still works through the gateway only.
 services:
-  auth:
-    ports: ["127.0.0.1:${AUTH_PORT:-8000}:8000"]
   operational:
     ports: ["127.0.0.1:${OPERATIONAL_PORT:-8001}:8001"]
   agent:

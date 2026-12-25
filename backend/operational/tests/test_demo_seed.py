@@ -25,7 +25,9 @@ class DemoSeedTests(PostgresCase):
                 yield session
 
         app.dependency_overrides[get_db] = _override_db
-        app.dependency_overrides[get_settings] = lambda: Settings(internal_token=self.internal_token)
+        app.dependency_overrides[get_settings] = lambda: Settings(
+            internal_token=self.internal_token, tenant_lifecycle_enabled=False,
+        )
         self.addCleanup(app.dependency_overrides.clear)
 
     def test_demo_seed_populates_all_modules_and_is_idempotent(self) -> None:

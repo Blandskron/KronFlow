@@ -510,6 +510,20 @@ services:
             erase_action: redact
         non_pii_columns: [id, tenant_id, user_id, event, created_at]
 
+      product_media:
+        owner_role: controller
+        contains_pii: true
+        retention_policy: "account_lifetime"
+        pii_columns:
+          content:
+            category: attachment
+            sensitivity: medium
+            legal_basis: contract
+            retention: account_lifetime
+            export_action: summary_only
+            erase_action: delete
+        non_pii_columns: [id, kind, owner_id, created_at]
+
       product_erasures:
         owner_role: controller
         contains_pii: false

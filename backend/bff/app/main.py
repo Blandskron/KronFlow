@@ -48,7 +48,7 @@ REQUEST_HEADERS = ("accept", "accept-language", "content-type", "idempotency-key
 RESPONSE_HEADERS = ("content-type", "content-disposition", "content-language", "etag", "retry-after", "x-correlation-id")
 # Only paths of the CRM. No query, encoding, backslash or second slash that could change the origin.
 # The page of an invitation keeps its token in the browser: it never travels in an address.
-RETURN_PATH = re.compile(r"/app(?:/[A-Za-z0-9_-]+)*|/invitation")
+RETURN_PATH = re.compile(r"/app(?:/[A-Za-z0-9_-]+)*|/invitation|/platform")
 # What Operational says to the person, with the envelope of its errors.
 REFUSAL = re.compile(r"(?:OPERATIONAL_\d{3}_)?([A-Z_]{3,60})")
 # Creating a company also creates its schema.
@@ -309,8 +309,8 @@ class Bff:
             "user": {
                 "id": context["actor_id"], "email": meta["email"], "is_active": True,
                 "profile": {
-                    "display_name": meta["name"], "email_verified_at": None,
-                    "mfa_enabled": meta.get("acr") == "2", "mfa_confirmed_at": None,
+                    "display_name": meta["name"], "avatar_url": context.get("avatar_url", ""), "email_verified": meta.get("email_verified") is True,
+                    "mfa_enabled": meta.get("acr") == "2",
                 },
             },
             "tenant": tenant and {
@@ -319,10 +319,13 @@ class Bff:
                 "plan": plan["plan"], "subscription_status": plan["status"], "subscription": plan,
             },
             "tenants": [{"id": t["tenant_id"], "name": t["name"]} for t in tenants],
-            "membership": None, "roles": tenant["roles"] if tenant else [],
+            # Of the whole installation. The authority decides again with each action.
+            "administrator": context.get("administrator") is True,
+            "roles": tenant["roles"] if tenant else [],
             "permissions": tenant["permissions"] if tenant and not blocked else [],
             "second_factor_required": blocked, "second_factor_url": self.settings.issuer + "/account/second-factor/",
-            "subscription": plan, "onboarding_required": not tenant, "session": None,
+            "account_url": self.settings.issuer + "/account/",
+            "subscription": plan, "onboarding_required": not tenant,
         }
 
     def token(self, session, api, rejected=None):
@@ -377,9 +380,9 @@ class Bff:
 
     # Sign-in
 
-    def authorize(self, api, browser, login, again=False):
+    def authorize(self, api, browser, login, prompt=""):
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
-        url = self.provider.authorization_url(api, state, nonce, verifier, again)
+        url = self.provider.authorization_url(api, state, nonce, verifier, prompt)
         self.store.put_login(
             state, {**login, "api": api, "browser": fingerprint(browser), "nonce": nonce, "verifier": verifier},
             LOGIN_SECONDS,
@@ -532,9 +535,16 @@ class Invitation(BaseModel):
     token: str = Field(min_length=20, max_length=128)
 
 
-class Plan(BaseModel):
+class Order(BaseModel):
+    """What an action of the administration needs. Operational knows each one and checks it."""
+
     model_config = ConfigDict(extra="forbid", strict=True)
-    plan: str = Field(min_length=1, max_length=24)
+    input: dict[str, str | int | None] = Field(default_factory=dict, max_length=10)
+
+
+class Confirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: Literal[True]
 
 
 def shown_tenant(request: Request):
@@ -646,7 +656,7 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
         return {"status": "ok"}
 
     @app.get("/bff/login")
-    def login(request: Request, return_to: str = "", again: bool = False):
+    def login(request: Request, return_to: str = "", again: bool = False, create: bool = False):
         target = return_to if len(return_to) <= 200 and RETURN_PATH.fullmatch(return_to) else "/app/home"
         browser = request.cookies.get(bff.login_cookie) or secrets.token_urlsafe(32)
         try:
@@ -654,7 +664,8 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
                 return RedirectResponse("/login?identity=limited", 303)
             replaces = bff.store.key(request.cookies.get(bff.session_cookie, ""))
             url = bff.authorize(
-                "operational", browser, {"since": time.time(), "return_to": target, "again": again, "replaces": replaces}, again
+                "operational", browser, {"since": time.time(), "return_to": target, "again": again, "replaces": replaces},
+                "login" if again else "create" if create else "",
             )
         except (Unavailable, RedisError):
             return RedirectResponse("/login?identity=unavailable", 303)
@@ -719,13 +730,32 @@ def create_app(settings: Settings | None = None, redis=None, **overrides) -> Fas
         made = bff.act(current, "companies", {"company": body.model_dump()}, COMPANY_SECONDS)
         return {"success": True, "data": bff.entered(current, made["tenant_id"])}
 
-    @app.post("/bff/companies/{tenant_id}/plan")
-    def change_plan(request: Request, tenant_id: int, body: Plan):
-        """For the administrator of the installation, who may belong to no company."""
+    def proven(session):
+        meta = session["meta"]
+        return {"second_factor_at": meta.get("auth_time") if meta.get("acr") == "2" else None}
+
+    @app.post("/bff/platform/{action}")
+    def platform(request: Request, action: str, body: Order):
+        """For who administers the installation, who may belong to no company."""
+        if not re.fullmatch(r"[a-z]{1,20}(-[a-z]{1,20})?", action):
+            raise Failure(404, "NOT_FOUND", "Ruta no encontrada.")
         current = bff.session(request)
-        meta = current["meta"]
-        given = meta.get("auth_time") if meta.get("acr") == "2" else None
-        return {"success": True, "data": bff.act(current, f"companies/{tenant_id}/plan", {**body.model_dump(), "second_factor_at": given})}
+        return {"success": True, "data": bff.act(current, f"platform/{action}", {"input": body.input, **proven(current)}, COMPANY_SECONDS)}
+
+    @app.post("/bff/me/export")
+    def export_me(request: Request):
+        """Also for who left every company: the data is still theirs."""
+        current = bff.session(request)
+        return {"success": True, "data": bff.act(current, "me/export", proven(current), 30)}
+
+    @app.post("/bff/me/erase")
+    def erase_me(request: Request, body: Confirmation):
+        current = bff.session(request)
+        done = bff.act(current, "me/erase", proven(current), 30)
+        bff.close(current, everywhere=True)
+        response = JSONResponse({"success": True, "data": done})
+        cookie(response, bff.session_cookie, "", 0, "strict")
+        return response
 
     @app.post("/bff/invitations/{action}")
     def invitation(request: Request, action: Literal["preview", "accept", "reject"], body: Invitation):

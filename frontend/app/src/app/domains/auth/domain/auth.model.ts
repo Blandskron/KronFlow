@@ -6,69 +6,34 @@ export interface SubscriptionInfo {
   requires_paid_plan: boolean;
 }
 
-export interface OperationalRuntimeInfo {
-  schema_name: string;
-  tenant_code: string;
-  plan: string;
-  status: string;
-  provisioned_at: string | null;
-  suspended_at: string | null;
-  last_sync_at?: string | null;
-  last_error?: string;
-}
-
-export interface AuthTokenResponse {
-  access: string;
-  refresh: string;
-}
-
-export interface AuthOptions {
-  signup_enabled: boolean;
-  google_client_id: string;
-  google_nonce: string;
-}
-
-export interface GoogleLoginRequest {
-  credential: string;
-  nonce: string;
-  mfa_code?: string;
-}
-
-export interface LoginRequest {
-  email: string;
-  password: string;
-  tenant_id?: number;
-  mfa_code?: string;
-}
-
-export interface LoginResponse extends AuthTokenResponse {
-  session_id: number;
-  tenant_id: number | null;
-  roles: string[];
-  permissions: string[];
-  subscription: SubscriptionInfo | null;
-  onboarding_required: boolean;
-}
-
 export interface UserProfile {
   display_name: string;
-  phone?: string;
   avatar_url?: string;
-  timezone?: string;
-  locale?: string;
-  email_verified_at: string | null;
+  /** KronIAM proved that the email is theirs. */
+  email_verified: boolean;
+  /** In this session. */
   mfa_enabled: boolean;
-  mfa_confirmed_at: string | null;
 }
 
 export interface User {
-  id: number;
+  id: number | null;
   email: string;
-  first_name?: string;
-  last_name?: string;
   is_active: boolean;
   profile: UserProfile;
 }
+
+/** What KronFlow keeps of a person, with the name and the email that KronIAM gave. */
+export interface PersonProfile {
+  display_name: string;
+  email: string;
+  email_verified: boolean;
+  avatar_url: string;
+  phone: string;
+  timezone: string;
+  locale: string;
+}
+
+export type ProfileUpdateRequest = Partial<Pick<PersonProfile, 'phone' | 'timezone' | 'locale'>>;
 
 export interface Tenant {
   id: number;
@@ -85,10 +50,15 @@ export interface Tenant {
   plan: string;
   subscription_status: string;
   subscription?: SubscriptionInfo;
-  operational_runtime?: OperationalRuntimeInfo | null;
 }
 
-export type RefreshResponse = AuthTokenResponse;
+/** Where the channels of a company write. The key is another thing, and is only shown once. */
+export interface WorkspaceInfo {
+  tenant_code: string;
+  status: string;
+  plan: string;
+  provisioned_at: string | null;
+}
 
 export interface TenantOnboardingRequest {
   name: string;
@@ -97,22 +67,11 @@ export interface TenantOnboardingRequest {
   country?: string;
 }
 
-export interface TenantOnboardingResponse extends AuthTokenResponse {
-  tenant: Tenant;
-  membership: TenantMembership;
-  onboarding_completed_at: string;
-  session_id: number;
-  tenant_id: number;
-  roles: string[];
-  permissions: string[];
-}
-
 export interface TenantMembership {
   id: number;
   tenant: number;
   user: number;
   user_email: string;
-  /** Only for KronIAM accounts: they proved in KronIAM that the email is theirs. */
   email_verified?: boolean;
   display_name?: string;
   avatar_url?: string;
@@ -151,58 +110,49 @@ export interface InvitationPreview {
 export interface InviteMemberResponse {
   invitation: TenantInvitation;
   email_sent: boolean;
-  token?: string;
   invite_url?: string;
 }
 
-export interface ProfileUpdateRequest {
-  display_name?: string;
-  phone?: string;
-  avatar_url?: string;
-  timezone?: string;
-  locale?: string;
-  first_name?: string;
-  last_name?: string;
-}
+export type TenantUpdateRequest = Partial<
+  Pick<Tenant, 'name' | 'legal_name' | 'tax_id' | 'country' | 'privacy_jurisdiction' | 'dpo_contact_email' | 'privacy_policy_url'>
+>;
 
-export interface TenantUpdateRequest {
-  name?: string;
-  legal_name?: string;
-  tax_id?: string;
-  logo_url?: string;
-  country?: string;
-  privacy_jurisdiction?: 'CL' | 'EU' | 'LATAM';
-  dpo_contact_email?: string;
-  privacy_policy_url?: string;
-}
-
-export interface MeResponse {
+/** Session kept by the server. The browser never sees its tokens. */
+export interface Session {
+  csrf_token: string;
+  expires_at: number;
   user: User;
   tenant: Tenant | null;
-  membership: TenantMembership | null;
+  tenants: { id: number; name: string }[];
   roles: string[];
   permissions: string[];
   subscription: SubscriptionInfo | null;
   onboarding_required: boolean;
-  session: {
-    id: number;
-    status: string;
-    expires_at: string;
-  } | null;
-}
-
-/** Session kept by the server. The browser never sees its tokens. */
-export interface ExternalSession extends MeResponse {
-  csrf_token: string;
-  expires_at: number;
-  tenants: { id: number; name: string }[];
+  /** Of the whole installation. */
+  administrator: boolean;
   /** This tenant is closed until the person signs in with a second factor. */
   second_factor_required: boolean;
   second_factor_url: string;
+  /** Their page in KronIAM: name, email, password and sessions. */
+  account_url: string;
 }
 
 export interface AuthError {
   code: string;
   message: string;
-  details?: unknown;
+}
+
+/** One line of the record of a company or of the installation. */
+export interface RecordedEvent {
+  id: number;
+  event: string;
+  company_id: number | null;
+  created_at: string;
+  actor: string;
+  details: Record<string, unknown>;
+}
+
+export interface Page<T> {
+  items: T[];
+  more: boolean;
 }

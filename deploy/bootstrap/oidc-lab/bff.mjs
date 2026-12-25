@@ -1,4 +1,4 @@
-// The person's side of task 23. The CRM (127.0.0.1, with TLS) and the provider (localhost) are different sites.
+// One person with two companies. The CRM (127.0.0.1, with TLS) and the provider (localhost) are different sites.
 import assert from 'node:assert/strict';
 import { CRM, at, choosePassword, close, config, enter as signIn, failed, identify, invite, issuer, open, operator, person } from './crm.mjs';
 
@@ -83,8 +83,9 @@ try {
 
   step = 'an owner without a second factor';
   await operator('LINK');
-  await page.goto(CRM + '/login?return_to=/app/leads');
-  await enter(page, '/second-factor');
+  // The session that is open learns its companies, without signing in again.
+  await page.goto(CRM + '/app/leads');
+  await at(page, '/second-factor');
   await page.getByRole('heading', { name: 'Protege tu cuenta con un segundo factor' }).waitFor();
   for (const url of ['operational/leads', 'agent/context/status']) assert.equal(await ask(page, url), '403 SECOND_FACTOR_REQUIRED');
   await page.goto(CRM + '/app/leads');
@@ -140,7 +141,7 @@ try {
   }
   const answered = api => calls.filter(c => c.url.startsWith(`${CRM}/bff/api/${api}/`));
   assert(answered('operational').length && answered('agent').length);
-  assert(calls.every(c => !/^http:\/\/127\.0\.0\.1:1809/.test(c.url) || /\/auth\/options\/$/.test(c.url)));
+  assert(calls.every(c => !/^http:\/\/127\.0\.0\.1:1809/.test(c.url)));
   assert(calls.every(c => !c.headers.authorization));
   console.log('OK Operational and Agent are only reached through the session backend');
 
@@ -258,13 +259,13 @@ try {
   await ready(page);
   console.log('OK an expired session asks to enter again and returns to the same page');
 
-  step = 'authority cut';
+  step = 'a block';
   await operator('CUT');
   await page.reload();
   await at(page, '/login');
   assert.equal(await operator('COUNT'), 0);
-  await enter(page, '/app/home');
-  console.log('OK a session from before the cut is closed and a new sign-in works');
+  await enter(page, new URL(page.url()).searchParams.get('return_to'));
+  console.log('OK a session from before a block is closed and a new sign-in works');
 
   step = 'web storage';
   const held = await operator('TOKENS');

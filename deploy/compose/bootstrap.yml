@@ -8,13 +8,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-}
       POSTGRES_DB: ${POSTGRES_DB:-}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-      DATABASE_URL: ${DATABASE_URL:-}
       OPERATIONAL_DATABASE_URL: ${OPERATIONAL_DATABASE_URL:-}
       REDIS_URL: ${REDIS_URL:-}
       JWT_REVOCATION_REDIS_URL: ${JWT_REVOCATION_REDIS_URL:-}
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
-      SIGNING_KEY_ENCRYPTION_KEY: ${SIGNING_KEY_ENCRYPTION_KEY:-}
-      OPERATIONAL_INTERNAL_TOKEN: ${OPERATIONAL_INTERNAL_TOKEN:-}
       BAILEYS_INTERNAL_TOKEN: ${BAILEYS_INTERNAL_TOKEN:-}
       # Return address of the clients of KronIAM, and their identifiers when it is remote.
       BFF_PUBLIC_ORIGIN: ${BFF_PUBLIC_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
@@ -23,7 +19,6 @@ services:
     volumes:
       - ../bootstrap/initialize.py:/initialize.py:ro
       - kronflow-postgres-config:/bootstrap/postgres
-      - kronflow-iam-config:/bootstrap/iam
       - kronflow-operational-config:/bootstrap/operational
       - kronflow-agent-config:/bootstrap/agent
       - kronflow-channel-config:/bootstrap/channel
@@ -36,7 +31,6 @@ services:
 
 volumes:
   kronflow-postgres-config:
-  kronflow-iam-config:
   kronflow-operational-config:
   kronflow-agent-config:
   kronflow-channel-config:

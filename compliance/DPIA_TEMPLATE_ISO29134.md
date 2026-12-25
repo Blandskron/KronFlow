@@ -44,7 +44,7 @@
 
 - **Inventario de datos (RoPA):** `compliance/data_inventory.yaml` + pruebas de paridad CI (`test_pii_inventory_parity.py`, `apps/audit/tests.py`).
 - **Aislamiento multi-tenant:** `schema_translate_map` + `test_tenant_upgrade_matrix.py`.
-- **Derechos ARCOP+B:** `/privacy-cases`, `/export`, `/erase`, `/rectify`, `/restrict`, `/api/v1/auth/me/export/`, `/api/v1/auth/me/erase/`, `/api/v1/contact/messages/dsar/`.
+- **Derechos ARCOP+B:** `/privacy-cases`, `/export`, `/erase`, `/rectify`, `/restrict`, `/bff/me/export`, `/bff/me/erase` y la administración de la instalación (`/platform`) para el formulario público.
 - **Integridad de auditoría:** Cadena SHA-256 verificable en `log_limpiezas` (`/log-limpiezas/verify-chain`) y eventos `privacy.pii.accessed`.
 - **Subencargados:** `tenant_subprocessor_approvals` (`/api/v1/operational/subprocessors`).
 

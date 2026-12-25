@@ -23,14 +23,14 @@ import { AuthLayoutComponent } from '@layouts/auth-layout/auth-layout.component'
               : 'Esta acción es delicada y necesita un segundo factor.' }}
             Configúralo en KronIAM con una aplicación de códigos o una passkey y después continúa aquí.
           </p>
-          <a class="btn btn-secondary" [href]="auth.externalSession()?.second_factor_url" target="_blank" rel="noopener">
+          <a class="btn btn-secondary" [href]="auth.session()?.second_factor_url" target="_blank" rel="noopener">
             Configurar en KronIAM (se abre en otra pestaña)
           </a>
         }
         @if (error()) {
           <p class="error" role="alert">{{ error() }}</p>
         }
-        <button class="btn btn-primary" type="button" (click)="auth.startExternalLogin(return_to() ?? '', true)">
+        <button class="btn btn-primary" type="button" (click)="auth.signIn(return_to(), 'again')">
           {{ hasIt() ? 'Identificarme de nuevo' : 'Ya lo configuré, continuar' }}
         </button>
         @if (required()) {

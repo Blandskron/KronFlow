@@ -12,7 +12,7 @@ const KEY = 'kronflow.invitation';
 
 describe('InvitationPageComponent', () => {
   const calls = {
-    startExternalLogin: vi.fn(),
+    signIn: vi.fn(),
     previewInvitation: vi.fn(),
     acceptInvitation: vi.fn(),
     rejectInvitation: vi.fn(),
@@ -20,7 +20,7 @@ describe('InvitationPageComponent', () => {
     goToLogin: vi.fn()
   };
 
-  function render(options: { signedIn?: boolean; standing?: InvitationPreview['standing']; enabled?: boolean } = {}) {
+  function render(options: { signedIn?: boolean; standing?: InvitationPreview['standing'] } = {}) {
     calls.previewInvitation.mockReturnValue(
       of({ company: 'Café', role_code: 'VENDEDOR', email: 'p***@example.test', expires_at: '2027-01-01T00:00:00+00:00', standing: options.standing ?? 'accept' })
     );
@@ -31,8 +31,7 @@ describe('InvitationPageComponent', () => {
           provide: AuthService,
           useValue: {
             ...calls,
-            externalLoginEnabled: options.enabled ?? true,
-            externalSession: signal(options.signedIn === false ? null : {}),
+            session: signal(options.signedIn === false ? null : {}),
             currentUser: signal({ email: 'me@example.test' })
           }
         }
@@ -67,17 +66,19 @@ describe('InvitationPageComponent', () => {
     expect(page.innerHTML).not.toContain(TOKEN);
     expect(calls.previewInvitation).not.toHaveBeenCalled();
     press('Continuar con KronIAM');
-    expect(calls.startExternalLogin).toHaveBeenCalledWith('/invitation');
+    expect(calls.signIn).toHaveBeenCalledWith('/invitation');
+    press('Crear cuenta');
+    expect(calls.signIn).toHaveBeenLastCalledWith('/invitation', 'create');
     TestBed.resetTestingModule();
     render();
     expect(calls.previewInvitation).toHaveBeenCalledWith(TOKEN);
   });
 
-  it('refuses a link without a valid token, or an installation without KronIAM', () => {
-    for (const [hash, enabled] of [['', true], ['#token=short', true], [`#token=${TOKEN}`, false]] as const) {
+  it('refuses a link without a valid token', () => {
+    for (const hash of ['', '#token=short']) {
       sessionStorage.clear();
       history.replaceState(null, '', `/invitation${hash}`);
-      expect(render({ enabled }).page.textContent).toContain('Este enlace no sirve');
+      expect(render().page.textContent).toContain('Este enlace no sirve');
       expect(sessionStorage.length).toBe(0);
       TestBed.resetTestingModule();
     }

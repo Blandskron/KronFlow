@@ -329,7 +329,7 @@ class SecondFactorTests(IdentityCase):
             ("POST", "/operational/retention/sweep"), ("PUT", "/operational/retention-policy"),
             ("PATCH", "/company/members/{membership_id}"), ("DELETE", "/company/members/{membership_id}"),
             ("POST", "/company/invitations"), ("POST", "/company/invitations/{invitation_id}/approve"),
-            ("POST", "/company/invitations/{invitation_id}/revoke"),
+            ("POST", "/company/invitations/{invitation_id}/revoke"), ("POST", "/company/ingest-key"),
         })
 
 
@@ -467,7 +467,6 @@ class ConfigurationTests(unittest.TestCase):
             {"external_identity_organization": ""},
             {"external_identity_client_secret": ""},
             {"external_identity_client_secret": "internal-example"},
-            {"internal_token": ""},
             {"jwt_revocation_required": False},
             {"jwt_legacy_issuers": [ISSUER]},
         ):

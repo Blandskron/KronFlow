@@ -214,32 +214,6 @@ class PlanTests(CompanyCase):
         self.assertTrue(is_administrator(self.engine, first.issuer, first.subject))
         self.assertFalse(is_administrator(self.engine, second.issuer, second.subject))
 
-    def test_only_the_administrator_with_a_recent_second_factor_changes_a_plan(self):
-        with self.engine.begin() as conn:
-            conn.execute(installation.delete())
-        chief, (owner, _, tenant), recent = someone("jefa"), self.company(), int(time.time())
-        with self.assertRaises(Denied):
-            companies.change_plan(self.engine, owner, recent, tenant, "pro")
-        signed_in(self.engine, chief, chief.email)
-        for given in (None, recent - 3600):
-            self.refused("RECENT_SECOND_FACTOR_REQUIRED", companies.change_plan, chief, given, tenant, "pro")
-        self.refused("COMPANY_NOT_FOUND", companies.change_plan, chief, recent, 5, "pro")
-        for _ in range(2):
-            self.assertEqual(companies.change_plan(self.engine, chief, recent, tenant, "pro"), {"tenant_id": tenant, "plan": "pro", "status": "active"})
-        self.assertEqual(self.session(owner)["tenants"][0]["subscription"]["plan"], "pro")
-        with Session(self.engine) as db:
-            self.assertEqual(db.scalar(select(TenantRuntime.plan).where(TenantRuntime.auth_tenant_id == tenant)), "pro")
-            events = select(func.count()).where(SystemEvent.auth_tenant_id == tenant, SystemEvent.event_type == "company.plan.changed")
-            self.assertEqual(db.scalar(events), 1)
-        # It does not open the company to them.
-        with self.assertRaises(Denied):
-            external_context(self.engine, chief.issuer, chief.subject, tenant, chief.issued_at)
-        with self.engine.begin() as conn:
-            conn.execute(s.tenants.update().where(s.tenants.c.id == tenant).values(status="suspended"))
-        self.refused("COMPANY_NOT_ACTIVE", companies.change_plan, chief, recent, tenant, "free")
-        with self.assertRaises(Denied):
-            external_context(self.engine, owner.issuer, owner.subject, tenant, owner.issued_at)
-
     def test_the_same_roles_and_limits_as_auth(self):
         def constants(path):
             found = {}

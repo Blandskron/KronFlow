@@ -85,14 +85,17 @@ class Provider:
             self._metadata, self._metadata_until = data, time.monotonic() + CACHE_SECONDS
         return self._metadata
 
-    def authorization_url(self, api, state, nonce, verifier, again=False):
-        """`again` makes the person prove who they are, even with an open session in the provider."""
-        client = self.clients[api]
-        return self.metadata()["authorization_endpoint"] + "?" + urlencode({
+    def authorization_url(self, api, state, nonce, verifier, prompt=""):
+        """`login` makes the person prove who they are, even with an open session in the provider. `create` opens
+        its registration page, when it has one: otherwise it is a normal sign-in."""
+        client, metadata = self.clients[api], self.metadata()
+        if prompt == "create" and "create" not in (metadata.get("prompt_values_supported") or []):
+            prompt = ""
+        return metadata["authorization_endpoint"] + "?" + urlencode({
             "response_type": "code", "client_id": client.id, "redirect_uri": self.callback,
             "scope": "openid profile email", "resource": client.resource, "state": state, "nonce": nonce,
             "code_challenge": digest(verifier), "code_challenge_method": "S256",
-            **({"prompt": "login"} if again else {}),
+            **({"prompt": prompt} if prompt else {}),
         })
 
     def _post(self, api, endpoint, **data):

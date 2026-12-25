@@ -1,9 +1,9 @@
-"""Each service reaches only its own schemas, also after upgrading a database owned by the superuser."""
+"""Operational reaches only its own schemas, also after upgrading a database that had Auth in it."""
 
 from pathlib import Path
 
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.core.database import Base
@@ -31,9 +31,8 @@ class DatabaseRoleTests(PostgresCase):
     def assign(self):
         self.pg(
             "psql", "-X", "-d", self.engine.url.set(drivername="postgresql").render_as_string(),
-            "-v", f"auth_role={AUTH}", "-v", f"operational_role={OPERATIONAL}",
-            "-v", "auth_password=synthetic-a'\"%", "-v", "operational_password=synthetic-o",
-            "-v", "auth_schema=auth_", "-v", "operational_schema=operational", "-f", str(SCRIPT),
+            "-v", f"operational_role={OPERATIONAL}", "-v", "operational_password=synthetic-o'\"%",
+            "-v", "operational_schema=operational", "-f", str(SCRIPT),
         )
 
     def connect(self, role):
@@ -55,15 +54,18 @@ class DatabaseRoleTests(PostgresCase):
         with self.engine.begin() as connection:
             for statement in (
                 "CREATE ROLE previous_owner",
-                "CREATE SCHEMA auth_",
+                # What the versions with Auth left.
+                f"CREATE ROLE {AUTH} LOGIN",
+                f"CREATE SCHEMA auth_ AUTHORIZATION {AUTH}",
+                f"SET LOCAL ROLE {AUTH}",
                 "CREATE TABLE auth_.accounts (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email text)",
                 "CREATE TABLE auth_.serial_table (id serial PRIMARY KEY)",
-                "CREATE SEQUENCE auth_.loose",
+                "INSERT INTO auth_.accounts (email) VALUES ('synthetic@example.com')",
+                "RESET ROLE",
                 "CREATE SCHEMA operational",
                 "CREATE TABLE operational.old_table (id int)",
                 "CREATE SCHEMA customer_reports",
                 "CREATE TABLE customer_reports.kept (id int)",
-                "GRANT USAGE ON SCHEMA auth_ TO PUBLIC",
             ):
                 connection.execute(text(statement))
         schemas = {version: self.seed_version(version, version) for version in range(3, 23)}
@@ -75,19 +77,12 @@ class DatabaseRoleTests(PostgresCase):
         self.assertTrue(self.foreign())
         self.assign()
         self.assertEqual(self.foreign(), [])
-        auth, operational = self.connect(AUTH), self.connect(OPERATIONAL)
-
-        with auth.begin() as connection:
-            connection.execute(text("INSERT INTO auth_.accounts (email) VALUES ('synthetic@example.com')"))
-            connection.execute(text("INSERT INTO auth_.serial_table DEFAULT VALUES"))
-            connection.execute(text("ALTER TABLE auth_.accounts ADD COLUMN added int"))
-        for statement in (
-            f"SELECT * FROM {schemas[22]}.clientes", "SELECT * FROM operational.old_table",
-            "SELECT * FROM public.tenant_runtime", "CREATE SCHEMA tenant_forged", "CREATE TABLE public.forged (id int)",
-            f"SET ROLE {OPERATIONAL}", "CREATE ROLE forged", f"DROP SCHEMA {schemas[22]} CASCADE",
-            "SELECT * FROM customer_reports.kept",
-        ):
-            self.denied(auth, statement)
+        operational = self.connect(OPERATIONAL)
+        # Its data stay, and nobody signs in with its role.
+        with self.engine.connect() as connection:
+            self.assertEqual(connection.scalar(text("SELECT count(*) FROM auth_.accounts")), 1)
+        with self.assertRaises(OperationalError):
+            self.connect(AUTH).connect()
         for statement in (
             "SELECT * FROM auth_.accounts", "CREATE TABLE auth_.forged (id int)", "DROP SCHEMA auth_ CASCADE",
             f"SET ROLE {AUTH}", "CREATE ROLE forged", "ALTER ROLE CURRENT_USER SUPERUSER",
@@ -124,8 +119,8 @@ class DatabaseRoleTests(PostgresCase):
             operational = self.connect(OPERATIONAL)
             Base.metadata.create_all(operational, tables=[t for t in Base.metadata.sorted_tables if t.schema in (None, "public")])
             self.assertEqual(self.foreign(), [])
-            with self.assertRaises(DBAPIError), self.connect(AUTH).begin() as connection:
-                connection.execute(text("SELECT * FROM public.tenant_runtime"))
+            with self.engine.connect() as connection:
+                self.assertFalse(connection.scalar(text("SELECT EXISTS (SELECT FROM pg_namespace WHERE nspname = 'auth_')")))
         finally:
             type(self).engine.dispose()
             type(self).engine = previous

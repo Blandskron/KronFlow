@@ -10,7 +10,6 @@ REACH = {
     "gateway": (False, False, True, True, False, True),
     "app": (False, False, True, False, False, False),
     "landing": (False, False, True, False, False, False),
-    "auth": (True, True, True, False, False, True),
     "operational": (True, True, True, True, False, True),
     "operational-worker": (True, True, True, False, False, True),
     "agent": (False, True, True, True, False, True),

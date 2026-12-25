@@ -159,17 +159,32 @@ const connections = [
   { id: 1, channel: 'email', provider: 'resend', sender_address: 'ventas@example.test', display_name: 'Ventas', status: 'active', verified: true, sandbox_only: true, credential_version: 1 }
 ];
 
-const me = {
-  user: { id: 1, email: 'operador@example.test', first_name: 'Camila', last_name: 'Operadora', is_active: true,
-    profile: { display_name: 'Camila', email_verified_at: iso(60 * 24 * 30), mfa_enabled: true, mfa_confirmed_at: iso(60 * 24 * 30), timezone: 'America/Santiago', locale: 'es' } },
-  tenant: { id: 1, slug: 'comercial-andes', name: 'Comercial Andes', status: 'active', plan: 'pro', subscription_status: 'active', country: 'CL', privacy_jurisdiction: 'CL',
-    operational_runtime: { schema_name: 'tenant_demo', tenant_code: 'demo', plan: 'pro', status: 'active', provisioned_at: iso(60 * 24 * 30), suspended_at: null } },
-  membership: { id: 1, tenant: 1, user: 1, user_email: 'operador@example.test', display_name: 'Camila', role_codes: ['owner'], status: 'active', joined_at: iso(60 * 24 * 30), revoked_at: null },
-  roles: ['owner'],
-  permissions: ['users.read', 'users.manage', 'crm.manage', 'tenant.manage', 'agents.manage', 'campaigns.manage', 'audit.read', 'privacy.manage'],
-  subscription: { plan: 'pro', status: 'active', entitlements: [], current_period_end: null, requires_paid_plan: false },
-  onboarding_required: false,
-  session: { id: 1, status: 'active', expires_at: iso(-60 * 8) }
+const session = {
+  csrf_token: 'synthetic', expires_at: 4102444800, administrator: true, onboarding_required: false,
+  second_factor_required: false, second_factor_url: 'https://id.example.test/account/second-factor/', account_url: 'https://id.example.test/account/',
+  user: { id: 1, email: 'operador@example.test', is_active: true, profile: { display_name: 'Camila', email_verified: true, mfa_enabled: true, avatar_url: '' } },
+  tenant: { id: 1, slug: 'comercial-andes', name: 'Comercial Andes', status: 'active', plan: 'pro', subscription_status: 'active', country: 'CL', privacy_jurisdiction: 'CL', logo_url: '' },
+  tenants: [{ id: 1, name: 'Comercial Andes' }, { id: 2, name: 'Comercial Pacífico' }],
+  roles: ['TENANT_OWNER'],
+  permissions: ['users.read', 'users.manage', 'crm.manage', 'tenants.manage', 'members.manage', 'whatsapp.connect', 'agents.manage', 'campaigns.manage', 'audit.read', 'privacy.manage'],
+  subscription: { plan: 'pro', status: 'active', entitlements: [], current_period_end: null, requires_paid_plan: false }
+};
+const members = [
+  { id: 1, tenant: 1, user: 1, user_email: 'operador@example.test', email_verified: true, display_name: 'Camila', role_codes: ['TENANT_OWNER'], status: 'active', joined_at: iso(60 * 24 * 30), revoked_at: null },
+  { id: 2, tenant: 1, user: 2, user_email: 'ventas@example.test', email_verified: false, display_name: 'Diego', role_codes: ['VENDEDOR'], status: 'active', joined_at: iso(60 * 24 * 9), revoked_at: null }
+];
+const record = [
+  { id: 41, event: 'team.member.changed', company_id: 1, created_at: iso(90), actor: 'Camila', details: {} },
+  { id: 40, event: 'company.created', company_id: 1, created_at: iso(60 * 24 * 30), actor: 'Camila', details: {} }
+];
+/** What the administration of the installation answers, by action. */
+const platform = {
+  companies: [
+    { id: 1, name: 'Comercial Andes', slug: 'comercial-andes', country: 'CL', status: 'active', plan: 'pro', created_at: iso(60 * 24 * 30), purge_after: null, people: 2, workspace: 'active' },
+    { id: 2, name: 'Comercial Pacífico', slug: 'comercial-pacifico', country: 'CL', status: 'pending_purge', plan: 'free', created_at: iso(60 * 24 * 60), purge_after: iso(-60 * 24 * 12), people: 1, workspace: 'suspended' }
+  ],
+  messages: [{ id: 'm-1', name: 'Antonia Vargas', email: 'antonia.vargas@example.test', company: 'Taller Sur', phone: '', message: 'Quiero saber cómo conectar WhatsApp.', status: 'new', created_at: iso(200) }],
+  audit: record
 };
 
 const days = Array.from({ length: 14 }, (_, i) => {
@@ -185,12 +200,13 @@ const page = (items) => ({ items, total: items.length, limit: 50, offset: 0 });
 function populated(path, url) {
   const p = path.replace(/\/+$/, '');
   const routes = [
-    [/\/auth\/me$/, () => me],
-    [/\/auth\/options$/, () => ({ signup_enabled: true, google_client_id: '', google_nonce: '' })],
-    [/\/tenants\/\d+\/whatsapp$/, () => ({ status: 'connected', diagnostics: { status_changed_at: iso(60 * 30), last_connected_at: iso(60 * 30), retry_attempts: 0, retry_limit: 5, retry_exhausted: false, next_action: 'none', recent_transitions: [] } })],
-    [/\/tenants\/\d+\/members$/, () => [me.membership]],
-    [/\/tenants\/\d+\/invitations$/, () => []],
-    [/\/tenants\/\d+$/, () => me.tenant],
+    [/\/company\/whatsapp$/, () => ({ status: 'connected', diagnostics: { status_changed_at: iso(60 * 30), last_connected_at: iso(60 * 30), retry_attempts: 0, retry_limit: 5, retry_exhausted: false, next_action: 'none', recent_transitions: [] } })],
+    [/\/company\/members$/, () => members],
+    [/\/company\/invitations$/, () => []],
+    [/\/company\/workspace$/, () => ({ tenant_code: 'comercial-andes-1', status: 'active', plan: 'pro', provisioned_at: iso(60 * 24 * 30) })],
+    [/\/company\/audit$/, () => ({ items: record, more: false })],
+    [/\/company$/, () => session.tenant],
+    [/\/operational\/me$/, () => ({ display_name: 'Camila', email: 'operador@example.test', email_verified: true, avatar_url: '', phone: '+56 9 0000 1000', timezone: 'America/Santiago', locale: 'es-CL' })],
     [/\/analytics\/summary$/, () => ({ total_leads: 128, cold_leads: 41, warm_leads: 52, hot_leads: 35, open_conversations: 23, requires_human: 4, messages_today: 87, messages_last_7_days: 612 })],
     [/\/analytics\/kpis$/, () => ({ as_of: iso(1), pipeline: { open_opportunities: 18, won_opportunities: 9, lost_opportunities: 4, won_amount_by_currency: { CLP: '6420000' }, win_rate: 0.69 }, campaigns: { total_campaigns: 2, recipients_accepted: 42, recipients_delivered: 40, recipients_suppressed: 3, delivery_rate: 0.95 }, events: { total_domain_events: 3184, last_event_id: 3184 }, governance: { open_privacy_cases: 1, pending_ai_proposals: 3, executed_ai_proposals: 27 } })],
     [/\/analytics\/activity$/, () => ({ start_date: days[0].day, end_date: days.at(-1).day, time_zone: url.searchParams.get('time_zone') || 'America/Santiago', as_of: iso(1), partial_day: days.at(-1).day, totals: { contacts_created: sum('contacts_created'), leads_created: sum('leads_created'), inbound_messages: sum('inbound_messages'), outbound_messages: sum('outbound_messages') }, days })],
@@ -237,15 +253,13 @@ function populated(path, url) {
 
 function emptyFor(path) {
   const p = path.replace(/\/+$/, '');
-  if (/\/auth\/me$/.test(p)) return me;
-  if (/\/auth\/options$/.test(p)) return { signup_enabled: true, google_client_id: '', google_nonce: '' };
-  if (/\/tenants\/\d+\/whatsapp$/.test(p)) return { status: 'disconnected', diagnostics: { status_changed_at: iso(5), retry_attempts: 0, retry_limit: 5, retry_exhausted: false, next_action: 'connect' } };
-  if (/\/tenants\/\d+$/.test(p)) return me.tenant;
+  if (/\/company\/whatsapp$/.test(p)) return { status: 'disconnected', diagnostics: { status_changed_at: iso(5), retry_attempts: 0, retry_limit: 5, retry_exhausted: false, next_action: 'connect' } };
+  if (/\/company\/audit$/.test(p)) return { items: [], more: false };
   if (/\/analytics\/summary$/.test(p)) return { total_leads: 0, cold_leads: 0, warm_leads: 0, hot_leads: 0, open_conversations: 0, requires_human: 0, messages_today: 0, messages_last_7_days: 0 };
   if (/\/context\/status$/.test(p)) return { progress_percent: 0, agent_status: 'not_configured', last_updated_at: null, active_documents_count: 0, documents: [] };
   if (/\/opportunities\/stages$/.test(p)) return { items: stages };
   if (/\/conversations\/handoff-history$/.test(p) || /\/audit-events$/.test(p)) return { items: [], next_before_id: null };
-  if (/\/(agents|campaigns|templates|channels\/connections|context\/documents|context\/templates|agent\/rules|tenants\/\d+\/members|tenants\/\d+\/invitations|contacts\/sources)$/.test(p)) return [];
+  if (/\/(agents|campaigns|templates|channels\/connections|context\/documents|context\/templates|agent\/rules|company\/members|company\/invitations|contacts\/sources)$/.test(p)) return [];
   const populatedValue = populated(path, new URL('http://x' + path));
   if (populatedValue && typeof populatedValue === 'object' && 'items' in populatedValue) return { ...populatedValue, items: [], total: 0 };
   return populatedValue === undefined ? undefined : populatedValue;
@@ -257,40 +271,31 @@ function emptyFor(path) {
  * @param {{ scenario?: 'data'|'empty'|'error'|'forbidden', signedIn?: boolean }} options
  */
 export async function installSyntheticApi(target, { scenario = 'data', signedIn = true } = {}) {
-  if (signedIn) {
-    await target.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-visual-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
-  }
-  await target.route(/\/api\/v1\//, async (route) => {
+  await target.route((url) => url.pathname.startsWith('/bff/'), async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const headers = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS'
-    };
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    const isSession = /\/auth\/(me|options)\/?$/.test(url.pathname);
-    if (!isSession && request.method() === 'GET' && (scenario === 'error' || scenario === 'forbidden')) {
-      const status = scenario === 'error' ? 503 : 403;
-      return route.fulfill({ status, headers, json: { success: false, code: status === 403 ? 'FORBIDDEN' : 'SERVICE_UNAVAILABLE', message: 'synthetic' } });
+    if (url.pathname === '/bff/session/watch') return undefined; // The server keeps it open.
+    if (url.pathname === '/bff/session') {
+      return signedIn ? route.fulfill({ json: { success: true, data: session } }) : route.fulfill({ status: 204 });
     }
+    const list = url.pathname.startsWith('/bff/platform/') ? platform[url.pathname.split('/').pop()] : undefined;
+    if ((list || request.method() === 'GET') && (scenario === 'error' || scenario === 'forbidden')) {
+      const status = scenario === 'error' ? 503 : 403;
+      return route.fulfill({ status, json: { success: false, code: status === 403 ? 'FORBIDDEN' : 'SERVICE_UNAVAILABLE', message: 'synthetic' } });
+    }
+    if (list) return route.fulfill({ json: { success: true, data: { items: scenario === 'empty' ? [] : list, more: false } } });
     if (request.method() !== 'GET') {
-      return route.fulfill({ headers, json: { success: true, data: {} } });
+      return route.fulfill({ json: { success: true, data: {} } });
     }
     const data = scenario === 'empty' ? emptyFor(url.pathname) : populated(url.pathname, url);
-    if (data === undefined) return route.fulfill({ headers, json: { success: true, data: page([]) } });
-    return route.fulfill({ headers, json: { success: true, data } });
+    if (data === undefined) return route.fulfill({ json: { success: true, data: page([]) } });
+    return route.fulfill({ json: { success: true, data } });
   });
 }
 
 /** Routes covered by the visual QA sweep (path, short id). */
 export const appRoutes = [
   ['/login', 'login'],
-  ['/registrarse', 'signup'],
-  ['/forgot-password', 'forgot-password'],
   ['/app/home', 'home'],
   ['/app/conversations', 'conversations'],
   ['/app/contacts', 'contacts'],
@@ -309,6 +314,11 @@ export const appRoutes = [
   ['/app/analytics', 'analytics'],
   ['/app/notifications', 'notifications'],
   ['/app/settings', 'settings'],
+  ['/app/settings?tab=profile', 'settings-profile'],
+  ['/app/settings?tab=team', 'settings-team'],
+  ['/app/settings?tab=channels', 'settings-channels'],
+  ['/platform', 'platform'],
+  ['/second-factor', 'second-factor'],
   ['/app/settings/audit-events', 'audit-events'],
   ['/app/settings/privacy', 'privacy']
 ];

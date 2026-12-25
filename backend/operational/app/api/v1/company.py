@@ -1,12 +1,18 @@
 """The company of the session and its team, for people of KronIAM. Those of Auth keep the routes of Auth."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, UploadFile
+from sqlalchemy.orm import Session
 
 from app.api.internal.identity import decide
 from app.core.config import Settings, get_settings
+from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_critical_permission, require_permission
 from app.schemas.company import CompanyUpdate, InvitationCreate, MemberUpdate
-from app.services import companies, team
+from app.services import companies, platform_admin, product_media, team, tenant_lifecycle, whatsapp_session
+from app.services.company_store import Refused
+from app.services.tenant_provisioning_service import create_system_event
 
 router = APIRouter(prefix="/api/v1/company", tags=["Company"])
 
@@ -27,6 +33,18 @@ owner = of_the_product(require_permission("tenants.manage"))
 viewer = of_the_product(require_permission("members.manage"))
 # Giving, changing or taking away access needs a recent second factor.
 manager = of_the_product(require_critical_permission("members.manage"))
+auditor = of_the_product(require_permission("audit.read"))
+connector = of_the_product(require_permission("whatsapp.connect"))
+# The previous key stops working at once, in every channel that uses it.
+key_holder = of_the_product(require_critical_permission("tenants.manage"))
+
+
+def picture(image: UploadFile, kind: str) -> bytes:
+    """One byte more than allowed is enough to refuse it."""
+    try:
+        return product_media.encode(image.file.read(product_media.MAX_BYTES + 1), image.content_type, kind)
+    except Refused as refused:
+        raise HTTPException(refused.status, {"code": refused.code, "message": refused.message}) from None
 
 
 @router.get("")
@@ -38,6 +56,79 @@ def company(principal: CurrentPrincipal = Depends(reader)):
 def update_company(body: CompanyUpdate, principal: CurrentPrincipal = Depends(owner)):
     changes = body.model_dump(exclude_none=True)
     return decide(companies.update_company, int(principal.user_id), principal.tenant_id, changes)
+
+
+@router.put("/logo")
+def set_logo(image: UploadFile, principal: CurrentPrincipal = Depends(owner)):
+    return decide(companies.set_logo, int(principal.user_id), principal.tenant_id, picture(image, "logo"))
+
+
+@router.delete("/logo")
+def remove_logo(principal: CurrentPrincipal = Depends(owner)):
+    return decide(companies.set_logo, int(principal.user_id), principal.tenant_id)
+
+
+@router.get("/audit")
+def audit(before: int | None = None, principal: CurrentPrincipal = Depends(auditor)):
+    return decide(platform_admin.events, principal.tenant_id, before, True)
+
+
+# Where the company works: its identifier for the channels, its key and its WhatsApp.
+
+
+@router.get("/workspace")
+def workspace(principal: CurrentPrincipal = Depends(reader), db: Session = Depends(get_db)):
+    runtime = tenant_lifecycle.runtime_for(db, principal.tenant_id)
+    if runtime is None:
+        raise HTTPException(404, {"code": "WORKSPACE_NOT_FOUND", "message": "La empresa todavía no tiene espacio de trabajo."})
+    return {key: getattr(runtime, key) for key in ("tenant_code", "status", "plan", "provisioned_at")}
+
+
+@router.post("/ingest-key")
+def rotate_ingest_key(
+    response: Response, principal: CurrentPrincipal = Depends(key_holder), db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings), idempotency_key: str | None = Header(default=None, min_length=1, max_length=200),
+):
+    """The new key is shown once. Repeating the same request never changes it again."""
+    response.headers["Cache-Control"] = "no-store"
+    made = tenant_lifecycle.submit(
+        db, settings, principal.tenant_id, idempotency_key or str(uuid4()), tenant_lifecycle.Command(operation="rotate")
+    )
+    create_system_event(db, "company.key.rotated", principal.tenant_id, None, {"company_id": principal.tenant_id, "actor_id": int(principal.user_id)})
+    db.commit()
+    return made
+
+
+def whatsapp(operation, response, principal, db, settings, key=None):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return whatsapp_session.session(db, settings, principal.tenant_id, operation, key or str(uuid4()))
+    except Refused as refused:
+        raise HTTPException(refused.status, {"code": refused.code, "message": refused.message}) from None
+
+
+@router.get("/whatsapp")
+def read_whatsapp(
+    response: Response, principal: CurrentPrincipal = Depends(connector), db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    return whatsapp("read", response, principal, db, settings)
+
+
+@router.post("/whatsapp")
+def start_whatsapp(
+    response: Response, principal: CurrentPrincipal = Depends(connector), db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings), idempotency_key: str | None = Header(default=None, min_length=1, max_length=200),
+):
+    return whatsapp("start", response, principal, db, settings, idempotency_key)
+
+
+@router.delete("/whatsapp")
+def stop_whatsapp(
+    response: Response, principal: CurrentPrincipal = Depends(connector), db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings), idempotency_key: str | None = Header(default=None, min_length=1, max_length=200),
+):
+    return whatsapp("stop", response, principal, db, settings, idempotency_key)
 
 
 @router.get("/members")

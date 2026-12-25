@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import json
 import os
-import runpy
 import secrets
 import subprocess
 import sys
@@ -20,7 +19,7 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[3]
-AUTH, OP, AGENT = (ROOT / "backend" / name for name in ("auth", "operational", "agent"))
+OP, AGENT = (ROOT / "backend" / name for name in ("operational", "agent"))
 PORTS = {"operational": 18092, "agent": 18093}
 PATHS = {"operational": "/api/v1/leads", "agent": "/api/v1/context/status"}
 BINARIES = Path(sorted(glob("/usr/lib/postgresql/*/bin"))[-1])
@@ -49,7 +48,7 @@ def proof(token, level="2", key=None):
 def api(name, token, tenant=None, channel="kroniam", signed=None):
     headers = {"Authorization": f"Bearer {token}"}
     if channel:
-        # What the session backend adds. Without it, only Auth is asked.
+        # What the session backend adds. Without it, no token is worth anything.
         headers["X-KronFlow-Identity"] = channel
         headers["X-KronFlow-Sign-In"] = proof(token) if signed is None else signed
     if tenant is not None:
@@ -63,7 +62,7 @@ def expect(label, actual, wanted):
 
 
 def both(label, wanted, tokens, tenant=None, channel=None):
-    """One token of Auth for both APIs, or the one that KronIAM issued for each."""
+    """The same token for both APIs, or the one that KronIAM issued for each."""
     for name in PORTS:
         token, sent = (tokens, channel) if isinstance(tokens, str) else (tokens[name], channel or "kroniam")
         expect(f"{label} {name}", api(name, token, tenant, sent), wanted)
@@ -138,232 +137,157 @@ def redis(work):
     raise AssertionError("redis did not start")
 
 
-def prepare(config, work, cleanup, both_tenants=False, cases=()):
-    """Auth, Operational and Agent with synthetic accounts. Only Auth asks the administrative pilot."""
+def prepare(config, work, cleanup, cases=()):
+    """Operational and Agent with synthetic companies, each founded by somebody who is not in this run."""
     data = work / "pg"
     quiet = dict(check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([BINARIES / "initdb", "-D", data, "-A", "trust", "-U", "pilot", "--no-locale", "-E", "UTF8"], **quiet)
+    subprocess.run([BINARIES / "initdb", "-D", data, "-A", "trust", "-U", "lab", "--no-locale", "-E", "UTF8"], **quiet)
     subprocess.run([BINARIES / "pg_ctl", "-D", data, "-l", work / "pg.log", "-o", f"-p 55431 -h 127.0.0.1 -k {work}", "-w", "start"], **quiet)
     cleanup.callback(subprocess.run, [BINARIES / "pg_ctl", "-D", data, "-m", "fast", "-w", "stop"], **quiet)
-    for name in ("identity", "runtime"):
-        subprocess.run(["createdb", "-h", "127.0.0.1", "-p", "55431", "-U", "pilot", name], **quiet)
+    subprocess.run(["createdb", "-h", "127.0.0.1", "-p", "55431", "-U", "lab", "product"], **quiet)
     cache = [redis(work)]
     cleanup.callback(lambda: (cache[0].terminate(), cache[0].wait()))
 
-    pilot_token, internal, agent_token, bff_token = (secrets.token_urlsafe() for _ in range(4))
+    agent_token, bff_token = secrets.token_urlsafe(), secrets.token_urlsafe()
     SIGNER["key"] = bff_token
-    os.environ.update(
-        DJANGO_SETTINGS_MODULE="config.settings.base", DJANGO_ALLOWED_HOSTS="testserver", DJANGO_DEBUG="True",
-        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-        JWT_PRIVATE_KEY_PATH=str(work / "private.pem"), JWT_PUBLIC_KEY_PATH=str(work / "public.pem"),
-    )
-    runpy.run_path(str(AUTH / "scripts/generate_jwt_keys.py"))
-    # The same database, as in Compose: the administrative tables have their own schema.
-    stage = "postgresql+psycopg://pilot@127.0.0.1:55431/runtime"
-    start(cleanup, "app.admin_pilot:app", 18091, OP, dict(PRODUCT_ADMIN_DATABASE_URL=stage, ADMIN_PILOT_INTERNAL_TOKEN=pilot_token))
-    common = dict(
-        JWT_PUBLIC_KEY_PATH=str(work / "public.pem"), JWT_REVOCATION_REQUIRED="true",
-        REDIS_URL="redis://127.0.0.1:16379/0", EXTERNAL_IDENTITY_ENABLED="true",
-        EXTERNAL_IDENTITY_ISSUER=config["issuer"],
-        EXTERNAL_IDENTITY_INTROSPECTION_URL=config["issuer"] + "/oauth/introspect",
-        EXTERNAL_IDENTITY_ORGANIZATION=config["organization"],
-    )
+    database = "postgresql+psycopg://lab@127.0.0.1:55431/product"
 
-    def client(name):
-        value = config["clients"][name]["api"]
-        return dict(
+    def service(name, cwd, **env):
+        client = config["clients"][name]["api"]
+        start(cleanup, "app.main:app", PORTS[name], cwd, dict(
+            REDIS_URL="redis://127.0.0.1:16379/0", JWT_REVOCATION_REQUIRED="true", EXTERNAL_IDENTITY_ENABLED="true",
+            EXTERNAL_IDENTITY_ISSUER=config["issuer"], EXTERNAL_IDENTITY_ORGANIZATION=config["organization"],
+            EXTERNAL_IDENTITY_INTROSPECTION_URL=config["issuer"] + "/oauth/introspect",
             EXTERNAL_IDENTITY_RESOURCE=config["resources"][name],
-            EXTERNAL_IDENTITY_CLIENT_ID=value["id"], EXTERNAL_IDENTITY_CLIENT_SECRET=value["secret"],
-        )
+            EXTERNAL_IDENTITY_CLIENT_ID=client["id"], EXTERNAL_IDENTITY_CLIENT_SECRET=client["secret"], **env,
+        ))
 
-    start(cleanup, "app.main:app", PORTS["operational"], OP, {
-        **common, **client("operational"), "INTERNAL_TOKEN": internal, "AGENT_CALLER_TOKEN": agent_token,
-        "BFF_CALLER_TOKEN": bff_token, "TENANT_LIFECYCLE_ENABLED": "true",
-        "APP_PUBLIC_URL": "https://127.0.0.1:8802", "INITIAL_ADMIN_EMAIL": "owner@example.com",
-        "DATABASE_URL": stage,
-    })
-    start(cleanup, "app.main:app", PORTS["agent"], AGENT, {
-        **common, **client("agent"), "INTERNAL_TOKEN": agent_token, "OPERATIONAL_SERVICE_URL": f"http://127.0.0.1:{PORTS['operational']}",
-        "CHAT_PROVIDER": "local", "DATABASE_URL": f"sqlite:///{work}/agent.db",
-    })
-
-    sys.path[:0] = [str(AUTH), str(OP)]
-    os.environ.update(
-        DATABASE_URL="postgresql://pilot@127.0.0.1:55431/identity", REDIS_URL="redis://127.0.0.1:16379/0",
-        TENANT_LIFECYCLE_ENABLED="true", OPERATIONAL_SERVICE_URL=f"http://127.0.0.1:{PORTS['operational']}",
-        OPERATIONAL_INTERNAL_TOKEN=internal, ADMIN_PILOT_URL="http://127.0.0.1:18091",
-        ADMIN_PILOT_INTERNAL_TOKEN=pilot_token, IDENTITY_AUTHORITY_ENFORCED="true",
-    )
-    import django
-
-    django.setup()
-    import logging
-
-    logging.disable(logging.CRITICAL)
-    from app.services import identity_authority as identity
-    from app.services.admin_migrations import migrate
-    from app.services.admin_snapshot import import_snapshot
-    from apps.rbac.models import MembershipRole
-    from apps.tenants.admin_export import export_admin
-    from apps.tenants.models import TenantMembership
-    from apps.tenants.services import create_owned_tenant, provision_operational_runtime
-    from django.contrib.auth import get_user_model
-    from django.core.management import call_command
-    from django.utils import timezone
-    from rest_framework.test import APIClient
-    from sqlalchemy import create_engine
-
-    call_command("migrate", verbosity=0, interactive=False)
-    password = secrets.token_urlsafe(24)
-
-    def person(name):
-        user = get_user_model().objects.create_user(username=name, email=f"{name}@example.com", password=password)
-        user.profile.email_verified_at = timezone.now()
-        user.profile.save()
-        return user
-
-    owner, colleague = person("owner"), person("colleague")
-    tenant, first = create_owned_tenant(colleague, "First")
-    foreign, _ = create_owned_tenant(colleague, "Foreign")
-    member = TenantMembership.objects.create(tenant=tenant, user=owner, status="active")
-    MembershipRole.objects.create(membership=member, role=tenant.roles.get(code="TENANT_OWNER"))
+    service("operational", OP, AGENT_CALLER_TOKEN=agent_token, BFF_CALLER_TOKEN=bff_token, DATABASE_URL=database,
+            APP_PUBLIC_URL="https://127.0.0.1:8802", INITIAL_ADMIN_EMAIL="owner@example.com")
+    service("agent", AGENT, INTERNAL_TOKEN=agent_token, OPERATIONAL_SERVICE_URL=f"http://127.0.0.1:{PORTS['operational']}",
+            CHAT_PROVIDER="local", DATABASE_URL=f"sqlite:///{work}/agent.db")
     wait("http://127.0.0.1:%d/readyz" % PORTS["operational"])
     wait("http://127.0.0.1:%d/ready" % PORTS["agent"])
-    for item in (tenant, foreign):
-        provision_operational_runtime(item)
-    if both_tenants:
-        second = TenantMembership.objects.create(tenant=foreign, user=owner, status="active")
-        MembershipRole.objects.create(membership=second, role=foreign.roles.get(code="TENANT_OWNER"))
-    team = {}
-    for case in cases:
-        # Each one in their own company, so that its plan or its suspension is only theirs.
-        company, _ = create_owned_tenant(colleague, "Case " + case)
-        provision_operational_runtime(company)
-        worker = person(case)
-        seat = TenantMembership.objects.create(tenant=company, user=worker, status="active")
-        MembershipRole.objects.create(membership=seat, role=company.roles.get(code="VENDEDOR"))
-        team[case] = SimpleNamespace(actor=worker.pk, tenant=company.pk, seat=seat.pk, viewer=company.roles.get(code="VIEWER").pk)
-    export_admin(work / "admin.json")
-    engine = create_engine(stage)
+
+    # The operator's side, with the code of the product.
+    os.environ.update(DATABASE_URL=database)
+    sys.path.insert(0, str(OP))
+    from app.core.database import engine
+    from app.services import admin_migrations, admin_snapshot, companies, company_store, identity_authority, team
+    from sqlalchemy import select
+
     cleanup.callback(engine.dispose)
-    migrate(engine)
-    import_snapshot(engine, (work / "admin.json").read_bytes())
-    wait("http://127.0.0.1:18091/internal/admin/v1/status", "POST")
-    for action in ("arm", "freeze", "sync", "activate"):
-        with open(os.devnull, "w") as sink:
-            call_command("admin_writer", action, stdout=sink)
+    admin_migrations.migrate(engine)
+
+    def person(name, subject=None):
+        return company_store.Person(config["issuer"], subject or "synthetic-" + name, time.time(), name + "@example.com", True, name)
+
+    def found(name):
+        form = SimpleNamespace(name=name, legal_name="", tax_id="", country="CL")
+        founder = person("founder-" + name.lower().replace(" ", "-"))
+        return companies.create_company(engine, founder, form)["tenant_id"]
+
+    def hire(name, subject, tenant, role):
+        """What accepting an invitation leaves: the person, known by their subject, with one role."""
+        who = person(name, subject)
+        with company_store.changing(engine, who.scope) as change:
+            actor = company_store.ensure_actor(change, who)
+            change.hold(f"t:{tenant}")
+            seat, stamp = change.new_id(), company_store.now()
+            change.add((admin_snapshot.memberships, {
+                "id": seat, "tenant_id": tenant, "user_id": actor, "status": "active", "invited_by_id": None,
+                "joined_at": stamp, "revoked_at": None, "created_at": stamp, "updated_at": stamp,
+            }))
+            team.set_roles(change, tenant, seat, [team.roles_of(change.conn, tenant)[role][0]])
+        return SimpleNamespace(actor=actor, tenant=tenant, seat=seat)
+
+    def move(actor, *states):
+        """The operator blocks a person, or lets them in again with a new sign-in."""
+        links = identity_authority.links
+        for state in states:
+            with admin_snapshot.bind(engine).connect() as conn:
+                generation = conn.scalar(select(links.c.generation).where(links.c.actor_id == actor))
+            identity_authority.transition(engine, actor, state, generation)
+
     return SimpleNamespace(
-        APIClient=APIClient, identity=identity, engine=engine, cache=cache, password=password, bff_token=bff_token,
-        owner=owner, colleague=colleague, tenant=tenant, foreign=foreign, member=member, team=team,
+        engine=engine, cache=cache, bff_token=bff_token, rows=admin_snapshot, team=team, hire=hire, move=move,
+        first=found("First"), foreign=found("Foreign"), cases={case: found("Case " + case) for case in cases},
     )
 
 
 def exercise(config, work, cleanup):
     provider = Provider(config)
     lab = prepare(config, work, cleanup)
-    APIClient, identity, cache, password = lab.APIClient, lab.identity, lab.cache, lab.password
-    owner, colleague, tenant, foreign, member = lab.owner, lab.colleague, lab.tenant, lab.foreign, lab.member
-
-    def login(user):
-        response = APIClient().post(
-            "/api/v1/auth/login/", {"email": user.email, "password": password, "tenant_id": tenant.pk}, format="json"
-        )
-        return response.status_code, (response.data.get("data") if response.status_code == 200 else None)
-
-    def me(token):
-        return APIClient().get("/api/v1/auth/me/", HTTP_AUTHORIZATION=f"Bearer {token}").status_code
-
-    # Auth is the only authority until a link is activated.
-    (_, session), (_, peer) = login(owner), login(colleague)
-    both("legacy before link", 200, session["access"])
-    both("external without link", 403, provider.access(), tenant.pk)
-    actor, subject = owner.pk, provider.tokens["operational"]["sub"]
-    identity.transition(lab.engine, actor, "linking", 0, config["issuer"], subject)
-    both("legacy while linking", 200, session["access"])
-    both("external while linking", 403, provider.access(), tenant.pk)
-    print("OK Auth is the only authority before the cut", flush=True)
-
-    identity.transition(lab.engine, actor, "external", 1)
-    both("token issued before the cut", 403, provider.access(), tenant.pk)
-    time.sleep(1.1)
-    access = provider.renew()
-    both("external", 200, access, tenant.pk)
+    tenant, access = lab.first, provider.access()
+    both("nobody without a company", 403, access, tenant)
+    seat = lab.hire("owner", provider.tokens["operational"]["sub"], tenant, "TENANT_OWNER")
+    both("the owner", 200, access, tenant)
     for signed in ("", proof(access["operational"], "1"), proof(access["operational"], key="synthetic-other-key"), proof(access["agent"])):
-        expect("owner without a proof of the second factor", api("operational", access["operational"], tenant.pk, signed=signed), 403)
-    both("KronIAM token without its channel", 401, access["operational"], tenant.pk)
-    both("Auth token in the channel of KronIAM", 401, peer["access"], tenant.pk, channel="kroniam")
-    both("unknown channel", 401, access, tenant.pk, channel="auth")
-    both("legacy after the cut", 401, session["access"])
-    expect("Auth access after the cut", me(session["access"]), 401)
-    expect("Auth login after the cut", login(owner)[0], 403)
-    refreshed = APIClient().post("/api/v1/auth/refresh/", {"refresh": session["refresh"]}, format="json")
-    expect("Auth refresh after the cut", refreshed.status_code, 401)
-    both("other person keeps Auth", 200, peer["access"])
-    print("OK one authority per actor, and no owner without a signed second factor", flush=True)
+        expect("owner without a proof of the second factor", api("operational", access["operational"], tenant, signed=signed), 403)
+    print("OK a person enters by their subject, and no owner without a signed second factor", flush=True)
 
-    both("crossed audience", 401, {"operational": access["agent"], "agent": access["operational"]}, tenant.pk)
+    both("token without its channel", 401, access["operational"], tenant)
+    # Shaped as the ones that KronFlow issued by itself until KronIAM.
+    own = ".".join(base64.urlsafe_b64encode(json.dumps(part).encode()).decode().rstrip("=") for part in (
+        {"alg": "RS256", "typ": "JWT"}, {"iss": "kronflow-auth", "aud": "kronflow", "sub": str(seat.actor), "tenant_id": tenant}, "synthetic",
+    ))
+    both("token of KronFlow itself", 401, own, tenant)
+    both("token of KronFlow itself in the channel of KronIAM", 401, own, tenant, channel="kroniam")
+    both("unknown channel", 401, access, tenant, channel="auth")
+    both("crossed audience", 401, {"operational": access["agent"], "agent": access["operational"]}, tenant)
     for kind in ("id_token", "refresh"):
-        both(kind, 401, {name: value[kind] for name, value in provider.tokens.items()}, tenant.pk)
-    header, body, signature = peer["access"].split(".")
-    both("invalid signature", 401, ".".join((header, body, signature[::-1])))
-    both("unknown opaque token", 401, "synthetic-unknown-access-token", tenant.pk, channel="kroniam")
-    both("foreign tenant", 403, access, foreign.pk)
+        both(kind, 401, {name: value[kind] for name, value in provider.tokens.items()}, tenant)
+    both("unknown opaque token", 401, "synthetic-unknown-access-token", tenant, channel="kroniam")
+    both("foreign tenant", 403, access, lab.foreign)
     both("missing tenant", 403, access)
-    print("OK crossed audience, ID and refresh tokens, signature and foreign tenant", flush=True)
+    print("OK only KronIAM, through its channel, for its audience and for the companies of the person", flush=True)
 
     signal("ROTATE")
     access = provider.renew()
-    both("after key rotation", 200, access, tenant.pk)
+    both("after key rotation", 200, access, tenant)
     provider.renew(provider.revocable)
     revoked = {name: token["access"] for name, token in provider.revocable.items()}
-    both("before revocation", 200, revoked, tenant.pk)
+    both("before revocation", 200, revoked, tenant)
     for name, token in revoked.items():
         expect("revoke " + name, provider.post(name, "/oauth/revoke", token=token, token_type_hint="access_token")[0], 200)
-    both("revoked token", 401, revoked, tenant.pk)
+    both("revoked token", 401, revoked, tenant)
     for name, token in provider.revocable.items():
         expect("refresh after revocation " + name, provider.refresh(name, token)[0], 400)
-    both("other session", 200, access, tenant.pk)
+    both("other session", 200, access, tenant)
     print("OK key rotation, refresh and immediate revocation", flush=True)
 
-    admin = APIClient()
-    admin.credentials(HTTP_AUTHORIZATION="Bearer " + peer["access"])
-    route = f"/api/v1/tenants/{tenant.pk}/members/{member.pk}/"
-    expect("role change", admin.patch(route, {"role_codes": ["VIEWER"]}, format="json").status_code, 200)
-    expect("viewer reads CRM", api("operational", access["operational"], tenant.pk), 200)
-    expect("viewer needs no second factor", api("operational", access["operational"], tenant.pk, signed=""), 200)
-    expect("viewer cannot manage agents", api("agent", access["agent"], tenant.pk), 403)
-    expect("suspension", admin.patch(route, {"status": "suspended"}, format="json").status_code, 200)
-    both("suspended membership", 403, access, tenant.pk)
-    restored = admin.patch(route, {"status": "active", "role_codes": ["TENANT_OWNER"]}, format="json")
-    expect("restored membership", restored.status_code, 200)
-    both("restored membership", 200, access, tenant.pk)
+    # Another owner changes them: nobody can leave a company without one.
+    peer = lab.hire("peer", None, tenant, "TENANT_OWNER")
+
+    def change(**values):
+        lab.team.change_member(lab.engine, peer.actor, tenant, seat.seat, **values)
+
+    change(role_codes=["VIEWER"])
+    expect("viewer reads CRM", api("operational", access["operational"], tenant), 200)
+    expect("viewer needs no second factor", api("operational", access["operational"], tenant, signed=""), 200)
+    expect("viewer cannot manage agents", api("agent", access["agent"], tenant), 403)
+    change(status="suspended")
+    both("suspended membership", 403, access, tenant)
+    change(status="active", role_codes=["TENANT_OWNER"])
+    both("restored membership", 200, access, tenant)
     print("OK live roles and suspension from the product", flush=True)
 
-    cache[0].terminate()
-    cache[0].wait()
-    both("Redis down, Auth token", 401, peer["access"])
-    both("Redis down, external token", 200, access, tenant.pk)
-    cache[0] = redis(work)
-    both("Redis back", 200, peer["access"])
-
-    # Rollback R: block, then return to Auth with a new sign-in.
-    identity.transition(lab.engine, actor, "blocked", 2)
-    both("blocked external", 403, access, tenant.pk)
-    both("blocked legacy", 401, session["access"])
-    expect("blocked login", login(owner)[0], 403)
-    identity.transition(lab.engine, actor, "legacy", 3)
-    both("old session stays closed", 401, session["access"])
-    both("external after rollback", 403, provider.renew(), tenant.pk)
+    lab.cache[0].terminate()
+    lab.cache[0].wait()
+    both("Redis down", 200, access, tenant)
+    lab.cache[0] = redis(work)
+    lab.move(seat.actor, "blocked")
+    both("blocked person", 403, access, tenant)
+    lab.move(seat.actor, "external")
+    both("token from before the block", 403, access, tenant)
     time.sleep(1.1)
-    status, session = login(owner)
-    expect("new sign-in", status, 200)
-    both("Auth after rollback", 200, session["access"])
-    print("OK Redis outage and rollback without reviving sessions", flush=True)
+    access = provider.renew()
+    both("token from after the block", 200, access, tenant)
+    print("OK Redis outage, and a block that no old token survives", flush=True)
 
     signal("PROVIDER_DOWN")
-    both("provider down", 503, access, tenant.pk)
-    both("provider down, Auth token", 200, session["access"])
-    print("OK provider outage denies external tokens and keeps Auth working", flush=True)
+    both("provider down", 503, access, tenant)
+    print("OK a provider outage denies every token", flush=True)
 
 
 def main(run):

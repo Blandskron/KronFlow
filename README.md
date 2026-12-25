@@ -30,7 +30,7 @@ Capturas reales de los builds de producción con datos sintéticos (1440 × 900)
 | Landing Pública · Modo Oscuro | Cambio de Tema · Modo Claro |
 | :---: | :---: |
 | ![Landing Pública de KronFlow en modo oscuro](docs/screenshots/01-landing-dark.png) | ![Landing Pública de KronFlow en modo claro](docs/screenshots/02-landing-light.png) |
-| **Inicio de Sesión · Auth IAM (JWT RS256)** | **Inicio del Workspace** |
+| **Inicio de Sesión (versión 2.0)** | **Inicio del Workspace** |
 | ![Inicio de sesión de KronFlow CRM](docs/screenshots/03-crm-login.png) | ![Inicio del workspace de KronFlow CRM](docs/screenshots/04-crm-home.png) |
 | **Directorio de Contactos y Consentimiento** | **Pipeline de Oportunidades** |
 | ![Directorio de contactos en KronFlow CRM](docs/screenshots/05-crm-contacts.png) | ![Pipeline de oportunidades en KronFlow CRM](docs/screenshots/06-crm-pipeline.png) |
@@ -50,9 +50,10 @@ Capturas reales de los builds de producción con datos sintéticos (1440 × 900)
 ```text
 KronFlow/
 ├── backend/
-│   ├── auth/                  # IAM, JWT RS256, tenants, membresías y RBAC (Django)
-│   ├── operational/           # CRM multi-schema PG18, inbox HITL, pipeline, campañas y privacidad (FastAPI)
+│   ├── auth/                  # Sin uso: sustituido por KronIAM y Operational, pendiente de borrar
+│   ├── operational/           # CRM multi-schema PG18, empresas, equipos, planes, inbox HITL, campañas y privacidad (FastAPI)
 │   ├── agent/                 # Runtime conversacional omnicanal, RAG y simulador IA (FastAPI)
+│   ├── bff/                   # Sesión del navegador con KronIAM, sin tokens en el CRM (FastAPI)
 │   ├── mail/                  # Gateway HTTP de correo transaccional e idempotencia Redis (FastAPI)
 │   └── baileys/               # Conector WhatsApp QR por tenant con ingestión de consentimiento (Node/TS)
 ├── frontend/
@@ -85,11 +86,18 @@ Un checkout limpio arranca sin `.env`: el servicio `init` genera credenciales pe
 | Webhooks, formularios, webchat y MCP | https://api.kronflow.localhost:8443 |
 | Consola de KronIAM, las cuentas con las que se entra al CRM | https://id.kronflow.localhost:8443 |
 
-Todo entra por un [gateway HTTPS](deploy/README.md#gateway) con un certificado propio de tu equipo: el navegador avisará la primera vez en cada dirección. Los demás servicios no publican puertos. Para depurar, [ábrelos en tu equipo](deploy/README.md#diagnóstico-y-vuelta-atrás) con un archivo opcional. Si ya usabas `localhost:8081`, lee [cómo actualizar](deploy/README.md#actualizar-desde-los-puertos-directos).
+Todo entra por un [gateway HTTPS](deploy/README.md#gateway) con un certificado propio de tu equipo: el navegador avisará la primera vez en cada dirección. Los demás servicios no publican puertos. Para depurar, [ábrelos en tu equipo](deploy/README.md#diagnóstico) con un archivo opcional. Si ya usabas KronFlow, lee antes [cómo actualizar](deploy/README.md#actualizar-desde-una-versión-con-auth): las cuentas anteriores no se trasladan.
 
 ### Arranque estándar (desde cero)
 
-Abre la landing o el CRM, registra y verifica tu cuenta y crea tu empresa. KronFlow provisiona el esquema PostgreSQL aislado de la empresa durante el onboarding sin exigir selección de plan. Este modo arranca limpio, sin superusuario ni empresa demo precargada.
+1. Pide el enlace para fijar la contraseña del propietario, `admin@example.com` si no cambiaste `KRONIAM_OWNER_EMAIL`. Vale 15 minutos y un solo uso:
+
+   ```sh
+   docker compose exec kroniam kroniam recover owner --email admin@example.com
+   ```
+
+2. Entra en el CRM con esa cuenta y crea tu empresa. KronFlow prepara su esquema PostgreSQL aislado sin pedir que elijas un plan.
+3. Para que otras personas creen su cuenta o recuperen su contraseña, configura el [correo de KronIAM](deploy/README.md#correo-de-kroniam).
 
 ### Arranque demo
 
@@ -99,40 +107,32 @@ Ejecútalo de forma independiente al despliegue estándar (comparten puertos loc
 docker compose -f compose.demo.yaml up --build --wait
 ```
 
-En el primer inicio, la demo crea el superusuario verificado `admin@example.com` como propietario de **BLANDSKRON** y carga un contexto empresarial genérico para el agente. Inicia sesión en [KronFlow CRM](https://crm.kronflow.localhost:8443/login) y consulta la contraseña generada desde tu terminal privada:
+Se entra igual, con `docker compose -f compose.demo.yaml exec …` en el primer paso. Cada empresa nueva nace con contactos, conversaciones y un contexto empresarial de ejemplo.
 
-```sh
-docker compose -f compose.demo.yaml exec -T auth cat /run/kronflow/bootstrap_admin_password
-```
+Las respuestas locales del agente y el conector de WhatsApp operan sin credenciales externas. Consulta la [guía de despliegue](deploy/README.md) para puertos, persistencia y diagnóstico.
 
-El correo de consola en desarrollo, las respuestas locales del agente y el conector de WhatsApp operan sin credenciales externas. Consulta la [guía de despliegue](deploy/README.md) para puertos, persistencia y diagnóstico.
+## Cuentas y Google Sign-In
 
-## Registro de cuentas y Google Sign-In
+Las cuentas, contraseñas, segundos factores y accesos con Google, Microsoft o GitHub son de [KronIAM](https://github.com/Blandskron/KronIAM/blob/v1.1.0/docs/guias/acceso.md) y se activan en su consola. KronFlow decide a qué empresa pertenece cada persona, con qué rol y con qué plan.
 
-KronFlow CRM admite registro por correo electrónico y acceso con Google Identity Services:
-
-- Configura `GOOGLE_OAUTH_CLIENT_ID` en tu `.env` privado con el Client ID de una **aplicación web** de Google OAuth (vacío oculta el botón).
-- En Google Cloud, registra el origen HTTPS exacto del CRM en **Authorized JavaScript origins**. Google no admite `*.localhost`: para probarlo en tu equipo, usa `GATEWAY_CRM_HOST=localhost` y registra `https://localhost:8443`. Deja **Authorized redirect URIs** vacío para el callback popup dedicado.
-- Define `AUTH_SELF_SIGNUP_ENABLED=False` si la instancia debe aceptar solo usuarios existentes e invitaciones.
-- Para dominios propios, configura los [hosts del gateway](deploy/README.md#gateway) y su certificado.
+- **Registro abierto:** se activa en KronIAM junto con su correo. Sin él, solo entra quien añada el propietario.
+- **Segundo factor:** obligatorio para gestionar la empresa o el equipo, y para administrar la instalación.
+- **Dominios propios:** configura los [hosts del gateway](deploy/README.md#gateway) y su certificado **antes del primer arranque**: la dirección de KronIAM no se puede cambiar después.
 
 ## Correo transaccional
 
-El servicio incluido [KronFlow Mail Service](backend/mail/README.md) envía mediante la API HTTPS de Resend. Configura tu `.env` privado con:
+El servicio incluido [KronFlow Mail Service](backend/mail/README.md) envía invitaciones, campañas y avisos mediante la API HTTPS de Resend. Los correos de las cuentas los envía [KronIAM](deploy/README.md#correo-de-kroniam). Configura tu `.env` privado con:
 
 ```dotenv
-EMAIL_BACKEND=apps.shared.email_backend.EmailGatewayBackend
 MAIL_GATEWAY_URL=http://mail:8000
 MAIL_INTERNAL_API_KEY=replace-with-a-generated-client-secret
-OPERATIONAL_MAIL_INTERNAL_API_KEY=replace-with-another-generated-client-secret
 MAIL_SENDER_KEY=kronflow
-EMAIL_TIMEOUT=25
 RESEND_API_KEY=
 EMAIL_SENDERS_JSON='{"kronflow":{"from":"KronFlow <no-reply@example.com>"}}'
-INTERNAL_CLIENTS_JSON='{"iam":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["kronflow"]},"operational":{"api_key":"replace-with-another-generated-client-secret","allowed_senders":["kronflow"]}}'
+INTERNAL_CLIENTS_JSON='{"operational":{"api_key":"replace-with-a-generated-client-secret","allowed_senders":["kronflow"]}}'
 ```
 
-Consulta `/health` para liveness y `/ready` para verificar configuración completa del proveedor y remitentes. También puede utilizarse un backend SMTP Django explícito o una URL HTTPS externa en `MAIL_GATEWAY_URL`.
+Consulta `/health` para liveness y `/ready` para verificar configuración completa del proveedor y remitentes. `MAIL_GATEWAY_URL` admite también una URL HTTPS externa.
 
 ## Canales y proveedor IA
 
@@ -146,7 +146,7 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Protocolo Agents-First](AGENTS.md) | Mapa operativo del monorepo, invariantes, comandos de validación y skills (`.agents/skills/`) |
 | [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo, fronteras de contratos HTTP/eventos y [roadmap de migración a KronIAM](ARCHITECTURE.md#roadmap-de-migración-a-kroniam) |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
-| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
+| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [bff](backend/bff/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
 | Auditorías backend | Un informe por servicio (hallazgos, endpoints, integraciones, pruebas y pendientes): [auth](backend/auth/AUDIT.md) · [operational](backend/operational/AUDIT.md) · [agent](backend/agent/AUDIT.md) · [mail](backend/mail/AUDIT.md) · [baileys](backend/baileys/AUDIT.md) |
 | [Frontends Angular 21](frontend/app/README.md) | Guías por SPA: [CRM App](frontend/app/README.md) · [Landing Pública](frontend/landing/README.md) |
 | [Design System](frontend/design-system/DESIGN_SYSTEM.md) | [Tokens](frontend/design-system/DESIGN_TOKENS.md) · [Atomic Design](frontend/design-system/ATOMIC_DESIGN.md) · [Catálogo](frontend/design-system/COMPONENT_CATALOG.md) · [Marca](frontend/design-system/BRAND_GUIDELINES.md) · [UX/UI](frontend/design-system/UX_UI_GUIDELINES.md) |

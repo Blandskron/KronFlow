@@ -30,7 +30,6 @@ try {
   await operator('VERIFY ' + owner.email);
   const desk = await fresh();
   await desk.goto(CRM + '/login');
-  // Auth has another person with this email, who owns two companies. It gives nothing.
   await enter(desk, owner, '/onboarding/company');
   await desk.getByLabel('Nombre de empresa').fill('Cafetería Ñandú');
   await desk.getByRole('button', { name: 'Crear empresa y continuar' }).click();
@@ -122,9 +121,9 @@ try {
   console.log('OK a role and a removal reach an open tab');
 
   step = 'plan';
-  const plan = `/bff/companies/${company.tenant.id}/plan`;
-  assert.deepEqual(await post(unknown, plan, { plan: 'pro' }), [403, 'IDENTITY_DENIED']);
-  assert.deepEqual(await post(desk, plan, { plan: 'pro' }), [200, { tenant_id: company.tenant.id, plan: 'pro', status: 'active' }]);
+  const plan = p => post(p, '/bff/platform/plan', { input: { tenant_id: company.tenant.id, plan: 'pro' } });
+  assert.deepEqual(await plan(unknown), [403, 'IDENTITY_DENIED']);
+  assert.deepEqual(await plan(desk), [200, { tenant_id: company.tenant.id, plan: 'pro', status: 'active' }]);
   assert.equal((await session(desk)).subscription.plan, 'pro');
   console.log('OK only the first administrator changes a plan');
 

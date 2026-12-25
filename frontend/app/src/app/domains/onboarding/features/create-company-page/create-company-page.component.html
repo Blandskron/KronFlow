@@ -3,12 +3,10 @@
     <div class="status">Primer acceso</div>
     <h1>Crea tu empresa</h1>
     <p class="muted">Será tu espacio de trabajo y quedarás como propietario.</p>
-    @if (auth.externalSession()) {
-      <p class="muted">
-        Ingresaste con KronIAM como {{ auth.currentUser()?.email }}. ¿Vas a trabajar en una empresa que ya usa KronFlow? No crees otra: pide una
-        invitación a quien la administra.
-      </p>
-    }
+    <p class="muted">
+      Ingresaste como {{ auth.currentUser()?.email }}. ¿Vas a trabajar en una empresa que ya usa KronFlow? No crees otra: pide una invitación a quien
+      la administra.
+    </p>
 
     <label for="company-name">Nombre de empresa</label>
     <input id="company-name" class="field" formControlName="name" placeholder="Acme SpA">
@@ -33,4 +31,8 @@
       Cerrar sesión
     </button>
   </form>
+  @if (auth.isAdministrator()) {
+    <a class="btn btn-secondary" routerLink="/platform">Administrar la instalación</a>
+  }
+  <kronflow-account-data />
 </kronflow-auth-layout>

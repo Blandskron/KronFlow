@@ -2,7 +2,7 @@
 
 Sesión del navegador para KronIAM (FastAPI). El CRM solo recibe una cookie opaca `HttpOnly`: los tokens quedan cifrados en Redis y cada uno se envía únicamente a la API para la que se emitió. No tiene base de datos, reglas de negocio ni código de Operational.
 
-> **Activo en Compose, junto a Auth.** Cada persona entra con una de las dos cuentas y nunca se unen por el correo. Auth se retira en el bloque 5 del [roadmap](../../ARCHITECTURE.md#solo-kroniam-sin-convivencia).
+> **Es la única forma de entrar al CRM.** Quien no tiene cuenta la crea en KronIAM.
 
 ```text
 navegador ─ cookie ─> gateway ─ /bff/ ─> bff ─ token de cada API ─> operational, agent
@@ -15,21 +15,22 @@ navegador ─ cookie ─> gateway ─ /bff/ ─> bff ─ token de cada API ─> 
 | Método | Ruta | Uso | Errores propios |
 | --- | --- | --- | --- |
 | GET | `/bff/health` | Proceso vivo y Redis disponible | `503 IDENTITY_UNAVAILABLE` |
-| GET | `/bff/login?return_to=/app/...` | Redirige a KronIAM con PKCE, `state` y `nonce`. Con `again=true`, KronIAM vuelve a pedir contraseña y código | Vuelve a `/login?identity=limited` o `unavailable` |
+| GET | `/bff/login?return_to=/app/...` | Redirige a KronIAM con PKCE, `state` y `nonce`. Con `again=true`, KronIAM vuelve a pedir contraseña y código. Con `create=true`, abre su registro si está activo | Vuelve a `/login?identity=limited` o `unavailable` |
 | GET | `/bff/callback` | Canjea el código, comprueba a la persona en Operational y crea la sesión | Vuelve a `/login?identity=failed`, `denied` o `unavailable` |
 | GET | `/bff/session` | Persona, tenants y token CSRF. `204` sin sesión | `401 SESSION_ENDED` |
 | GET | `/bff/session/watch` | Espera 20 segundos, vuelve a comprobar a la persona en KronIAM y en Operational y responde lo mismo que `/bff/session`. No cuenta como actividad | `401 SESSION_ENDED`, `503 IDENTITY_UNAVAILABLE` |
 | POST | `/bff/tenant` | `{"tenant_id": 1}`. Guarda el tenant elegido | `403 TENANT_DENIED` |
 | POST | `/bff/logout` | `{"everywhere": false}`. Cierra esta sesión o todas y revoca sus tokens | — |
 | POST | `/bff/companies` | Crea la empresa de quien no tiene ninguna. Repetirlo devuelve la misma | `409 COMPANY_ALREADY_EXISTS` o `COMPANY_LIMIT`, `429 TOO_MANY_REQUESTS` |
-| POST | `/bff/companies/{id}/plan` | `{"plan": "pro"}`. Solo el administrador de la instalación, con segundo factor reciente | `403 IDENTITY_DENIED` o `RECENT_SECOND_FACTOR_REQUIRED` |
+| POST | `/bff/platform/{acción}` | `{"input": {…}}`. [Administración de la instalación](../operational/README.md#administración-de-la-instalación), con segundo factor | `403 IDENTITY_DENIED`, `SECOND_FACTOR_REQUIRED` o `RECENT_SECOND_FACTOR_REQUIRED` |
+| POST | `/bff/me/export`, `/bff/me/erase` | Datos que KronFlow guarda de la persona, también si ya no tiene empresa. Borrarlos pide `{"confirmed": true}` y cierra todas sus sesiones. La cuenta sigue en KronIAM | `403 RECENT_SECOND_FACTOR_REQUIRED`, `409` si es la única propietaria de una empresa |
 | POST | `/bff/invitations/{preview\|accept\|reject}` | `{"token"}`, siempre en el cuerpo. Aceptar da la membresía, o deja la petición a la espera si el correo no está verificado | `403 INVITATION_EMAIL_MISMATCH`, `409` si venció o ya se usó, `429 TOO_MANY_REQUESTS` |
 | GET, POST, PUT, PATCH, DELETE | `/bff/api/{operational\|agent}/{ruta}` | Reenvía a `/api/v1/{ruta}` de esa API. Exige `X-Tenant-ID` | `403 COMPANY_REQUIRED`, `TENANT_REQUIRED` o `SECOND_FACTOR_REQUIRED`, `400 INVALID_PATH`, `413 BODY_TOO_LARGE`, `502 API_REJECTED`, `503 API_UNAVAILABLE` |
 
 - Toda escritura necesita el origen del CRM y la cabecera `X-KronFlow-CSRF` de `/bff/session`. Si no, `403 ORIGIN_DENIED` o `CSRF_FAILED`.
 - Los errores propios usan `{"success": false, "code", "message", "details"}`. Las respuestas de las API pasan sin cambios.
 - El permiso lo decide siempre la API. El BFF no lo concede ni lo adelanta.
-- **Persona sin empresa:** entra con una sesión limitada (`tenant: null`, `onboarding_required: true`). Ninguna llamada a las API sale con ella: solo puede crear una empresa, responder a una invitación o salir.
+- **Persona sin empresa:** entra con una sesión limitada (`tenant: null`, `onboarding_required: true`). Ninguna llamada a las API sale con ella: solo puede crear una empresa, responder a una invitación, llevarse o borrar sus datos, o salir.
 - **Límite de entradas:** 30 por minuto y dirección, común a todas las réplicas. No afecta a las sesiones abiertas. Crear empresas admite 10 por hora, y las invitaciones 30 consultas por minuto, también por dirección.
 - **Acceso retirado:** cada petición pregunta a Operational antes de reenviarse. El CRM mantiene abierta `/bff/session/watch` y las respuestas largas se comprueban cada 20 segundos. Si la persona pierde el acceso, o cambian su rol o su plan, la respuesta en curso se corta. Cerrar la sesión en la página de KronIAM no retira los tokens ya emitidos: para eso está «cerrar en todos los dispositivos» del CRM.
 - **Segundo factor:** quien puede gestionar la empresa, el equipo, las personas o los roles necesita haber entrado con él. El BFF firma cómo y cuándo entró la persona en `X-KronFlow-Sign-In`, atado a ese token, y solo Operational lo verifica. El gateway borra esa cabecera si llega de fuera.
@@ -56,10 +57,9 @@ No arranca si falta un valor. Cada variable puede venir de un archivo con su nom
 
 ## Compose
 
-Arranca con el resto y no hay nada que rellenar: `init` y `kroniam-clients` le dan sus [dos clientes](../../deploy/README.md#clientes-de-kronflow), la organización de KronIAM y la credencial hacia Operational. El CRM se construye con `BFF_PUBLIC_PATH=/bff`, que muestra «Continuar con KronIAM». El recorrido completo se prueba en su [laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+Arranca con el resto y no hay nada que rellenar: `init` y `kroniam-clients` le dan sus [dos clientes](../../deploy/README.md#clientes-de-kronflow), la organización de KronIAM y la credencial hacia Operational. El CRM solo llama a `/bff`. El recorrido completo se prueba en su [laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
 
 - **Rotar la clave de sesión:** en el archivo `bff_session_keys` del volumen `kronflow-bff-config`, poner la nueva delante, una coma y la anterior. Reiniciar `bff` y retirar la anterior pasadas ocho horas.
-- **Desactivar:** [volver a usar solo Auth](../../deploy/README.md#desactivar-la-entrada-con-kroniam). Las claves `kronflow:bff:*` caducan solas.
 
 ## Desarrollo y pruebas
 
@@ -69,6 +69,6 @@ python -m unittest discover -s tests
 uvicorn --factory app.main:create_app --port 8003 --no-access-log
 ```
 
-Las 53 pruebas usan un KronIAM y un Redis simulados. El smoke estándar arranca la imagen con su usuario real de Redis y su credencial.
+Las pruebas usan un KronIAM y un Redis simulados. El smoke estándar arranca la imagen con su usuario real de Redis y su credencial.
 
 Las direcciones de retorno llevan códigos: ningún proxy debe registrarlas. El gateway no escribe direcciones ni consultas.

@@ -4,8 +4,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { EMPTY, catchError, exhaustMap, finalize, map, timer } from 'rxjs';
-import { API_BASE_URL } from '@core/config/api.config';
-import { AuthService } from '@domains/auth/data-access/auth-api.service';
+import { OPERATIONAL_API_BASE_URL } from '@core/config/api.config';
 import { ApiResponse } from '@shared/types/api.types';
 
 type ConnectionStatus = 'disconnected' | 'connecting' | 'qr_pending' | 'connected' | 'pairing_required';
@@ -41,18 +40,13 @@ interface WhatsAppSession {
 }
 
 /**
- * Messages for the IAM error codes of `/tenants/{id}/whatsapp/`. IAM prefixes codes (`AUTH_409_…`), so
+ * Messages for the error codes of the connector. Operational prefixes them (`OPERATIONAL_409_…`), so
  * they are matched by suffix. `stopPolling` marks states a retry in a few seconds cannot fix.
  */
 const errorMessages: { code: string; message: string; stopPolling?: boolean }[] = [
   {
     code: 'WHATSAPP_DISABLED',
     message: 'WhatsApp no está habilitado en esta instalación. Contacta a quien administra la plataforma.',
-    stopPolling: true
-  },
-  {
-    code: 'WORKSPACE_INACTIVE',
-    message: 'Tu espacio de trabajo está inactivo. Reactívalo para vincular WhatsApp.',
     stopPolling: true
   },
   {
@@ -78,7 +72,6 @@ const statusLabels: Record<ConnectionStatus, string> = {
 })
 export class WhatsAppPageComponent implements OnInit {
   private readonly http = inject(HttpClient);
-  private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   readonly session = signal<WhatsAppSession | null>(null);
   readonly busy = signal(false);
@@ -149,8 +142,7 @@ export class WhatsAppPageComponent implements OnInit {
   }
 
   private request(method: 'GET' | 'POST' | 'DELETE') {
-    const url = `${API_BASE_URL}/tenants/${this.auth.getTenantId()}/whatsapp/`;
-    return this.http.request<ApiResponse<WhatsAppSession>>(method, url).pipe(map((response) => response.data));
+    return this.http.request<ApiResponse<WhatsAppSession>>(method, `${OPERATIONAL_API_BASE_URL}/company/whatsapp`).pipe(map((response) => response.data));
   }
 
   private reportError(error: unknown, fromPoll: boolean): void {

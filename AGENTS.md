@@ -13,13 +13,13 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Dominio | Ruta | Stack | Puerto | Documentación |
 | --- | --- | --- | --- | --- |
 | Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
-| IAM & Tenants | `backend/auth` | Django 5 / DRF / PG / Redis | `8000` (interno) | [backend/auth/README.md](backend/auth/README.md) |
-| CRM & Operaciones | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` (interno) | [backend/operational/README.md](backend/operational/README.md) |
+| IAM anterior, **sin uso** | `backend/auth` | Django 5. Ningún Compose lo arranca. Pendiente de borrar en F9-04: no añadir nada | — | [backend/auth/README.md](backend/auth/README.md) |
+| CRM, empresas, equipos y planes | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` (interno) | [backend/operational/README.md](backend/operational/README.md) |
 | Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` (interno) | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
 | Sesión de KronIAM | `backend/bff` | FastAPI / Redis; sin base de datos | `8003` (interno) | [backend/bff/README.md](backend/bff/README.md) |
-| KronIAM (en transición) | `deploy/compose/kroniam.yml` | Imagen externa `blandskron/kroniam`, con PostgreSQL propio y detrás del gateway. Sus personas y empresas las guarda `operational`; Auth conserva las suyas hasta retirarse | `8000` (interno) | [deploy/README.md](deploy/README.md#kroniam) |
+| KronIAM | `deploy/compose/kroniam.yml` | Único proveedor de identidad. Imagen externa `blandskron/kroniam:1.1.0`, con PostgreSQL propio y detrás del gateway | `8000` (interno) | [deploy/README.md](deploy/README.md#kroniam) |
 | Gateway | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas. Única entrada: el resto no publica puertos | `8443` | [deploy/README.md](deploy/README.md#gateway) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
@@ -31,16 +31,17 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 ## 2. Invariantes críticas (no romper)
 
 1. **Aislamiento multi-tenant (`schema_translate_map`):**
-   - Nunca aceptar `schema_name` desde requests públicos o del frontend; `operational` resuelve el schema desde el JWT validado y `TenantRuntime` activo.
+   - Nunca aceptar `schema_name` desde requests públicos o del frontend; `operational` resuelve el schema desde la membresía de la persona y `TenantRuntime` activo.
    - Nunca interpolar identificadores SQL sin `sanitize_schema_name` y quoting seguro.
    - Toda mutación sobre modelos tenant debe mantener migraciones repetibles `v3–v22` (o incrementar `TENANT_MIGRATION_VERSION` con prueba en `test_tenant_upgrade_matrix.py`).
 2. **Tres fronteras estrictas de autenticación:**
-   - **Browser → APIs:** `Authorization: Bearer <JWT RS256>` (nunca aceptar refresh tokens como access tokens).
+   - **Browser → APIs:** cookie de sesión del BFF, en `/bff/` y en el mismo origen. El BFF añade el token de KronIAM y `X-KronFlow-Identity`; el navegador nunca recibe tokens. La persona es `(iss, sub)`, nunca un correo.
    - **Ingesta de canales → Operational:** `X-Tenant-Code` + `X-Ingest-Key` (o firma HMAC-SHA256 verificada por ruta de webhook).
    - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` con [una credencial por pareja de servicios](deploy/README.md#credenciales-entre-servicios); jamás expuesto a clientes públicos ni invocado desde Angular.
-3. **Compatibilidad criptográfica y de sesión:**
-   - Preservar defaults `JWT_ISSUER=kronflow-auth`, `JWT_AUDIENCE=kronflow`, `SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`, montajes `/run/kronflow` y claves `localStorage` (`kronflow.access_token`, `kronflow.refresh_token`, `kronflow.tenant_id`, `theme`).
-   - Ventana de transición del renombrado *Flowkron* → *KronFlow*: los valores heredados (`flowkron-auth-service`, `flowkron`, prefijo Redis `flowkron:jwt_revoked:`, cabeceras `X-Flowkron-*`, claves `flowkron.*`) se **aceptan pero nunca se emiten** (`JWT_LEGACY_ISSUERS`, `JWT_LEGACY_AUDIENCES`, `SIGNING_KEY_ENCRYPTION_LEGACY_SALTS`). Su retiro está planificado en `backend/auth/apps/shared/legacy.py`.
+3. **Un solo emisor:**
+   - Solo KronIAM da acceso. Compose no configura ninguna clave JWT, y sin ella Operational y Agent rechazan todo JWT de versiones anteriores. No volver a montarla.
+   - El código que validaba esos JWT (`JWT_*`, `JWT_LEGACY_*`, prefijos `flowkron`) sigue en el repositorio, sin uso, hasta F9-04. No ampliarlo.
+   - Preservar los montajes `/run/kronflow` y la clave `localStorage['theme']`. El CRM no guarda nada de la sesión en `localStorage`.
 4. **Efectos durables y gobernanza HITL:**
    - Envíos salientes, campañas, webhooks y notificaciones pasan por `action_outbox_jobs` y el worker durable (`worker.py` + `outbox_dispatcher.py`).
    - Propuestas IA se ejecutan `at-most-once`; la toma humana (`CAS`) y las bajas (`consent_ledger` / `contact_suppressions`) bloquean salidas automáticas.

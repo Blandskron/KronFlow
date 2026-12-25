@@ -64,7 +64,7 @@ export const LANDING_STEPS = [
 
 export const LANDING_GUARANTEES = [
   { title: 'Aislamiento por empresa', text: 'Cada empresa opera en su propio esquema de PostgreSQL, resuelto desde la sesión y nunca desde la petición.' },
-  { title: 'Sesiones firmadas y revocables', text: 'JWT RS256 con revocación propagada a todos los servicios y MFA con códigos de recuperación.' },
+  { title: 'Acceso retirable y segundo factor', text: 'El navegador nunca guarda tokens, un acceso retirado se corta en menos de un minuto y gestionar la empresa exige segundo factor.' },
   { title: 'Auditoría encadenada', text: 'Los eventos de auditoría se encadenan por hash para detectar alteraciones.' },
   { title: 'Privacidad operable', text: 'Solicitudes de exportación y borrado, retención automática y registro de consentimientos.' },
   { title: 'Envíos durables', text: 'Mensajes, campañas y webhooks salen por una cola transaccional con reintentos controlados.' },

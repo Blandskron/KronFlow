@@ -12,8 +12,12 @@ from app.core.external_identity import validate_settings
 
 class Settings(BaseSettings):
     product_privacy_token: str = ""
-    contact_mode: str = "auth"
+    # "paused" refuses new messages while the operator restores or moves them.
+    contact_mode: str = "product"
     contact_notify_to: str = ""
+    contact_retention_days: int = Field(default=180, ge=1)
+    # Messages of the public site per client address and minute.
+    contact_rate_limit_per_minute: int = Field(default=5, ge=1)
     contact_internal_token: str = ""
     app_name: str = "KronFlow Operational Service"
     environment: str = "local"
@@ -84,7 +88,7 @@ class Settings(BaseSettings):
     mail_sender_key: str = "kronflow"
     baileys_service_url: str = ""
     tenant_lifecycle_purge_token: str = ""
-    tenant_lifecycle_enabled: bool = False
+    tenant_lifecycle_enabled: bool = True
     tenant_lifecycle_paused: bool = False
     tenant_lifecycle_demo: bool = False
     worker_poll_interval_seconds: float = 2.0

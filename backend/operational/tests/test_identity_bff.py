@@ -64,9 +64,10 @@ class DeploymentTests(unittest.TestCase):
         root = BACKEND.parent
         service = (root / "deploy/compose/bff.yml").read_text(encoding="utf8")
         self.assertNotRegex(service, r"profiles|postgres|DATABASE")
-        self.assertIn("BFF_PUBLIC_PATH: /bff\n", (root / "deploy/compose/frontend.yml").read_text(encoding="utf8"))
-        # Outside Compose the CRM does not assume it.
-        self.assertIn("bffUrl: ''", (root / "frontend/app/src/environments/environment.ts").read_text(encoding="utf8"))
+        # The CRM calls nothing else.
+        config = (root / "frontend/app/src/app/core/config/api.config.ts").read_text(encoding="utf8")
+        self.assertIn("BFF_BASE_URL = '/bff';", config)
+        self.assertEqual(config.count("API_BASE_URL = `${BFF_BASE_URL}/"), 2)
 
 
 class ContextTests(IdentityCase):
@@ -131,11 +132,13 @@ class RouteTests(IdentityCase):
         body = {"issuer": ISSUER, "subject": SUBJECT, "issued_at": time.time(), **changes}
         return self.client.post("/internal/identity/v1/session", json=body, headers={"X-Internal-Token": token})
 
+    NOBODY = {"actor_id": None, "tenants": [], "administrator": False, "avatar_url": ""}
+
     def test_only_the_bff_asks(self):
         with patch.object(route, "engine", self.db):
             for token in ("", "auth-example", "agent-example", "operator-example"):
                 self.assertIn(self.ask(token).status_code, (401, 403, 422))
-            self.assertEqual(self.ask().json()["data"], {"actor_id": None, "tenants": []})
+            self.assertEqual(self.ask().json()["data"], self.NOBODY)
             self.assertEqual(self.ask(tenant_id=1).status_code, 422)
 
     def test_the_context_is_only_for_the_other_api(self):
@@ -157,7 +160,7 @@ class RouteTests(IdentityCase):
     def test_denied_and_unavailable_are_different(self):
         with patch.object(route, "engine", self.db):
             for error, status in ((identity.Denied(), 403), (SnapshotError("x"), 503), (OperationalError("a", {}, Exception()), 503)):
-                with patch.object(route, "external_session", side_effect=error):
+                with patch.object(route, "session_of", side_effect=error):
                     self.assertEqual(self.ask().status_code, status)
 
     def test_the_tables_are_created_on_the_first_question_and_a_failure_is_not_remembered(self):
@@ -166,7 +169,7 @@ class RouteTests(IdentityCase):
         with patch.object(route, "engine", empty):
             with patch.object(route, "migrate", side_effect=OperationalError("a", {}, Exception())):
                 self.assertEqual(self.ask().status_code, 503)
-            self.assertEqual(self.ask().json()["data"], {"actor_id": None, "tenants": []})
+            self.assertEqual(self.ask().json()["data"], self.NOBODY)
 
 
 if __name__ == "__main__":

@@ -2,39 +2,21 @@
 
 import argparse
 import json
-import re
-import secrets
+import os
 import subprocess
 import time
-from functools import partial
-from urllib.parse import unquote_plus
 
-from gateway_smoke import CRM, Gateway, check_bff, check_gateway
+from gateway_smoke import Gateway, check_gateway, check_session_backend
 from identity_smoke import check_identity, check_sign_in
 from network_smoke import check_networks
+from person_smoke import Person
 
-# Django Admin has no route in the gateway, so it is opened from inside its container.
-ADMIN_SIGN_IN = """
-import re
-from http.cookiejar import CookieJar
-from pathlib import Path
-from urllib.parse import urlencode
-from urllib.request import HTTPCookieProcessor, Request, build_opener
-
-site, opener = "http://127.0.0.1:8000", build_opener(HTTPCookieProcessor(CookieJar()))
-page = opener.open(site + "/admin/login/", timeout=20).read().decode()
-form = {
-    "username": "admin@example.com", "password": Path("/run/kronflow/bootstrap_admin_password").read_text(),
-    "csrfmiddlewaretoken": re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page)[1], "next": "/admin/auth/user/",
-}
-opener.open(Request(site + "/admin/login/", urlencode(form).encode(), {"Referer": site + "/admin/login/"}), timeout=20)
-users = opener.open(site + "/admin/auth/user/", timeout=20).read().decode()
-assert 'id="changelist"' in users and "admin@example.com" in users
-"""
+# Who administers KronIAM and, once this email is proved, KronFlow.
+OWNER = os.getenv("KRONIAM_OWNER_EMAIL") or "admin@example.com"
 
 
 def check_database_roles(project, standard):
-    """Each service connects with its own role and is refused in the other one's schemas."""
+    """The services connect with the role of Operational, which administers nothing."""
     compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project, "exec", "-T", "postgres"]
 
     def psql(role, statement):
@@ -42,16 +24,13 @@ def check_database_roles(project, standard):
         login = 'psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -At -d "$(cat /run/kronflow/database)" -U "$1" -c "$2"'
         return subprocess.run(compose + ["sh", "-c", login, "sh", role, statement], capture_output=True, text=True, encoding="utf-8")
 
-    auth, operational = "kronflow_auth_service", "kronflow_operational_service"
-    sessions = psql(auth, "SELECT DISTINCT usename FROM pg_stat_activity WHERE client_addr IS NOT NULL AND client_addr <> '127.0.0.1'")
-    assert set(sessions.stdout.split()) <= {auth, operational}, "A service still connects as another role"
-    for role, allowed, refused in (
-        (auth, "auth_.django_migrations", "operational.tenant_runtime"),
-        (operational, "operational.tenant_runtime", "auth_.django_migrations"),
-    ):
-        assert psql(role, f"SELECT count(*) FROM {allowed}").returncode == 0, (role, allowed)
-        denied = psql(role, f"SELECT count(*) FROM {refused}")
-        assert denied.returncode and "permission denied" in denied.stderr, (role, refused)
+    operational = "kronflow_operational_service"
+    sessions = psql(operational, "SELECT DISTINCT usename FROM pg_stat_activity WHERE client_addr IS NOT NULL AND client_addr <> '127.0.0.1'")
+    assert set(sessions.stdout.split()) <= {operational}, "A service still connects as another role"
+    assert psql(operational, "SELECT count(*) FROM operational.tenant_runtime").returncode == 0
+    for refused in ("CREATE ROLE forged", "ALTER ROLE CURRENT_USER SUPERUSER", "SELECT count(*) FROM pg_authid"):
+        denied = psql(operational, refused)
+        assert denied.returncode and "permission denied" in denied.stderr, refused
 
 
 def check_redis_users(project, standard):
@@ -60,14 +39,15 @@ def check_redis_users(project, standard):
 
     assert "NOAUTH" in subprocess.run(compose + ["redis-cli", "get", "x"], capture_output=True, text=True, check=True).stdout
     owners = {
-        "auth": (":1:smoke", "kronflow:jwt_revoked:smoke", "flowkron:jwt_revoked:smoke"),
+        # Nobody writes them since Auth is gone.
+        "": (":1:smoke", "kronflow:jwt_revoked:smoke", "flowkron:jwt_revoked:smoke"),
         "operational": ("kronflow:ingest_rl:smoke",),
         "mail": ("email-gateway:smoke",),
         "bff": ("kronflow:bff:smoke",),
     }
     writes = ("set {} 1", "del {}", "zadd {} 1 a", "expire {} 1", "eval x 1 {}")
     expected = {}
-    for user in ("auth", "operational", "agent", "mail", "bff"):
+    for user in ("operational", "agent", "mail", "bff"):
         for owner, keys in owners.items():
             for key in keys:
                 expected[f"{user} get {key}"] = user == owner or ("jwt_revoked" in key and user in ("operational", "agent"))
@@ -91,8 +71,6 @@ def check_service_pairs(project, standard):
         return subprocess.run([*compose, service, "cat", f"/run/kronflow/{name}"], capture_output=True, text=True, check=True).stdout
 
     tokens = {
-        "auth>operational": secret("auth", "operational_internal_token"),
-        "auth>baileys": secret("auth", "baileys_internal_token"),
         "agent>operational": secret("agent", "internal_token"),
         "operational>agent": secret("operational", "agent_service_token"),
         "operational>baileys": secret("operational", "baileys_service_token"),
@@ -109,19 +87,21 @@ def check_service_pairs(project, standard):
     missing = 999999999  # No such workspace: an accepted call changes nothing.
     operational, agent, baileys = "http://operational:8001", "http://agent:8002", "http://baileys:3001/internal/baileys"
     routes = [
-        (f"{operational}/internal/tenants/{missing}/lifecycle/session", "X-Internal-Token", None, ["auth>operational"]),
-        (f"{operational}/internal/tenants/{missing}/runtime", "X-Internal-Token", None, ["auth>operational", "agent>operational"]),
+        (f"{operational}/internal/tenants/{missing}/lifecycle/session", "X-Internal-Token", None, []),
+        (f"{operational}/internal/tenants/{missing}/runtime", "X-Internal-Token", None, ["agent>operational"]),
         (f"{operational}/internal/tenants/{missing}/context/status", "X-Internal-Token", None, ["agent>operational"]),
         (f"{operational}/internal/email-events", "X-Internal-Token", event, ["mail>operational"]),
         (f"{operational}/internal/identity/v1/session", "X-Internal-Token", person, ["bff>operational"]),
         (f"{operational}/internal/identity/v1/companies", "X-Internal-Token", {}, ["bff>operational"]),
         (f"{operational}/internal/identity/v1/auth", "X-Internal-Token", {"actor_id": missing}, ["agent>operational"]),
+        (f"{operational}/api/v1/leads", "Authorization", None, []),
+        (f"{agent}/api/v1/context/status", "Authorization", None, []),
         (f"{operational}/internal/metrics", "X-Internal-Token", None, ["operator>operational"]),
         (f"{operational}/api/v1/ingest/whatsapp/runtime-ready", "X-Baileys-Token", None, ["baileys>operational"]),
         (f"{agent}/api/v1/agent/internal/tenants/{missing}/messages", "X-Internal-Token", {**turn, "channel": "webchat"}, ["operational>agent"]),
         (f"{agent}/api/v1/agent/internal/whatsapp/{missing}", "X-Baileys-Token", {**turn, "channel": "whatsapp"}, ["baileys>agent"]),
         (f"{agent}/internal/metrics", "X-Internal-Token", None, ["operator>agent"]),
-        (f"{baileys}/tenants/{missing}/session", "Authorization", None, ["auth>baileys", "operational>baileys"]),
+        (f"{baileys}/tenants/{missing}/session", "Authorization", None, ["operational>baileys"]),
         (f"{baileys}/tenants/{missing}/messages", "Authorization", {}, ["operational>baileys"]),
         (f"{baileys}/metrics", "Authorization", None, ["operator>baileys"]),
     ]
@@ -148,114 +128,74 @@ for url, headers, payload in json.load(sys.stdin):
     assert len(statuses) == len(expected) and not wrong, wrong
 
 
+def check_workspace(person, standard):
+    """The CRM and the agent of a company that has just been created. In the demo it has synthetic data."""
+    leads = person.json("/bff/api/operational/leads")
+    assert bool(leads["items"]) != standard, "Only the demo creates data"
+    assert person.json("/bff/api/operational/company/whatsapp")["status"] == "disconnected"
+    documents = "/bff/api/agent/context/documents"
+    assert ("agente-demo-blandskron.txt" in json.dumps(person.json(documents))) != standard
+    person.json(documents + "/upload", "POST", {
+        "title": "Compose smoke test", "filename": "compose-smoke.md", "status": "active",
+        "content": "La palabra de prueba del despliegue es orquidea.",
+    })
+    simulation = person.json("/bff/api/agent/agent/simulate", "POST", {
+        "channel": "webchat", "conversation_id": "compose-smoke", "customer": {"external_id": "synthetic"},
+        "message": {"content": "¿Cuál es la palabra de prueba del despliegue?"},
+    })
+    assert simulation["sources"] and "orquidea" in simulation["reply"]["content"].lower()
+
+
+def check_administration(person, tenant):
+    """Who administers the installation suspends a company and gives it back, and nobody works in it meanwhile."""
+    def order(action, **given):
+        return person.json("/bff/platform/" + action, "POST", {"input": given})
+
+    assert [item["id"] for item in order("companies")["items"]] == [tenant]
+    assert order("messages")["items"], "The message of the public site is not there"
+    assert order("status", tenant_id=tenant, status="suspended")["status"] == "suspended"
+    assert person.session()["tenants"] == []
+    for path in ("/bff/api/operational/leads", "/bff/api/agent/context/documents"):
+        assert person.call(path, headers={"X-Tenant-ID": str(tenant)})[0].status == 403, path
+    assert order("status", tenant_id=tenant, status="active")["status"] == "active"
+    deadline = time.monotonic() + 30
+    while person.call("/bff/api/operational/leads", headers={"X-Tenant-ID": str(tenant)})[0].status != 200:
+        assert time.monotonic() < deadline, "The company did not come back"
+        time.sleep(0.5)
+    assert {"company.status.changed", "company.created"} <= {item["event"] for item in order("audit")["items"]}
+
+
 def main(project, standard=False):
-    compose = ["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project]
-    gateway = Gateway(compose)
-    # The three APIs, as the browser calls them.
-    fetch = partial(gateway.json, CRM)
-
-    def expect_rejected(code, path, headers):
-        response, body = gateway.request(CRM, path, headers=headers)
-        assert response.status == code, (path, response.status, body[:200])
-
-    if not standard:
-        check_networks(project)
+    gateway = Gateway(["docker", "compose", *([] if standard else ["-f", "compose.demo.yaml"]), "-p", project])
+    check_networks(project)
     check_database_roles(project, standard)
     check_redis_users(project, standard)
     check_service_pairs(project, standard)
+    check_session_backend(gateway, check_sign_in)
 
-    if standard:
-        check = "from django.contrib.auth import get_user_model; assert not get_user_model().objects.filter(is_superuser=True).exists()"
-        subprocess.run(compose + ["exec", "-T", "auth", "python", "manage.py", "shell", "-c", check], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        email = f"smoke-{secrets.token_hex(5)}@example.com"
-        password = f"Synthetic-{secrets.token_urlsafe(24)}"
-        assert fetch("/auth/api/v1/auth/signup/", "POST", {"email": email})["accepted"]
-        # Console mail in this disposable instance only. Never print tokens or logs.
-        mail = subprocess.check_output(compose + ["logs", "--no-color", "--tail", "80", "auth"], text=True, encoding="utf-8", errors="replace")
-        match = re.search(re.escape(f"{gateway.origin(CRM)}/registrarse#token=") + r"([^\s]+)", mail)
-        assert match, "No test verification mail was emitted"
-        assert fetch("/auth/api/v1/auth/signup/complete/", "POST", {"token": unquote_plus(match.group(1)), "password": password})["created"]
-        session = fetch("/auth/api/v1/auth/login/", "POST", {"email": email, "password": password})
-        assert session["onboarding_required"]
-        workspace = {"name": "Synthetic Open Workspace"}
-        onboarded = fetch("/auth/api/v1/tenants/onboarding/", "POST", workspace, {"Authorization": f"Bearer {session['access']}"})
-        headers = {"Authorization": f"Bearer {onboarded['access']}", "X-Tenant-ID": str(onboarded["tenant_id"])}
-        assert "TENANT_OWNER" in onboarded["roles"]
-        assert isinstance(fetch("/operational/api/v1/leads", headers=headers), dict)
-        check_gateway(gateway, headers)
-        check_identity(gateway, headers)
-        check_bff(gateway, check_sign_in)
-        check_networks(project)
-        print("Verified clean standard stack, networks, no superuser, account verification, first workspace, its Operational data, the gateway, KronIAM, its session and a company created with it.")
-        return
+    person = Person(gateway, OWNER)
+    person.choose_password()
+    person.verify_email()
+    assert person.sign_in() == "/app/home"
+    session = person.session()
+    assert (session["tenants"], session["administrator"]) == ([], True)
+    assert person.call("/bff/api/operational/leads")[0].status == 403, "There is no company yet"
+    tenant = person.json("/bff/companies", "POST", {"name": "Synthetic Open Workspace"})["tenant"]["id"]
+    response, body = person.call("/bff/api/operational/leads")
+    assert response.status == 403 and b"SECOND_FACTOR_REQUIRED" in body, (response.status, body[:300])
+    person.protect()
+    assert person.sign_in("/bff/login?again=true") == "/app/home"
+    assert person.session()["roles"] == ["TENANT_OWNER"]
 
-    password = subprocess.check_output(compose + ["exec", "-T", "auth", "cat", "/run/kronflow/bootstrap_admin_password"], text=True).strip()
-    login = {"email": "admin@example.com", "password": password}
-    session = fetch("/auth/api/v1/auth/login/", "POST", login)
-    assert session["tenant_id"] and not session["subscription"]["requires_paid_plan"]
-    headers = {
-        "Authorization": f"Bearer {session['access']}",
-        "X-Tenant-ID": str(session["tenant_id"]),
-    }
-    me = fetch("/auth/api/v1/auth/me/", headers=headers)
-    assert me["tenant"]["name"] == "BLANDSKRON"
-    assert "TENANT_OWNER" in me["roles"] and "crm.manage" in me["permissions"]
-    assert me["user"]["profile"]["email_verified_at"]
-
-    subprocess.run(compose + ["exec", "-T", "auth", "python", "-"], input=ADMIN_SIGN_IN, text=True, check=True)
-    assert isinstance(fetch("/operational/api/v1/leads", headers=headers), dict)
-    tenant = f"/auth/api/v1/tenants/{session['tenant_id']}"
-    assert fetch(tenant + "/whatsapp/", headers=headers)["status"] == "disconnected"
-    documents = "/agent/api/v1/context/documents"
-    assert "agente-demo-blandskron.txt" in json.dumps(fetch(documents, headers=headers))
-    refresh_headers = {**headers, "Authorization": f"Bearer {session['refresh']}"}
-    expect_rejected(401, "/operational/api/v1/leads", refresh_headers)
-    expect_rejected(401, documents, refresh_headers)
-    fetch(
-        documents + "/upload",
-        "POST",
-        {
-            "title": "Compose smoke test",
-            "filename": "compose-smoke.md",
-            "content": "La palabra de prueba del despliegue es orquidea.",
-            "status": "active",
-        },
-        headers,
+    check_workspace(person, standard)
+    check_gateway(gateway, person)
+    check_identity(gateway, person)
+    check_administration(person, tenant)
+    check_networks(project)
+    print(
+        "Verified networks, database and Redis users, credentials between services, KronIAM and its session, a new company with a "
+        "second factor, its CRM and agent, the gateway, KronIAM switched off and the administration of the installation."
     )
-    simulation = fetch(
-        "/agent/api/v1/agent/simulate",
-        "POST",
-        {
-            "channel": "webchat",
-            "conversation_id": "compose-smoke",
-            "customer": {"external_id": "synthetic"},
-            "message": {"content": "¿Cuál es la palabra de prueba del despliegue?"},
-        },
-        headers,
-    )
-    assert simulation["sources"] and "orquidea" in simulation["reply"]["content"].lower()
-
-    check_gateway(gateway, headers)
-    check_identity(gateway, headers)
-    check_bff(gateway, check_sign_in)
-
-    assert fetch(tenant + "/suspend/", "POST", {}, headers)["status"] == "suspended"
-    # Suspension revokes every token already issued for the workspace, in all services.
-    expect_rejected(401, "/auth/api/v1/auth/me/", headers)
-    expect_rejected(401, "/operational/api/v1/leads", headers)
-    expect_rejected(401, documents, headers)
-    time.sleep(1.1)  # revocation epochs cover tokens issued in the same second
-    suspended = fetch("/auth/api/v1/auth/login/", "POST", login)
-    assert suspended["tenant_id"] is None, "A suspended workspace must not be selected at sign in."
-    headers["Authorization"] = f"Bearer {suspended['access']}"
-    expect_rejected(401, "/operational/api/v1/leads", headers)
-    expect_rejected(401, documents, headers)
-    assert fetch(tenant + "/activate/", "POST", {}, headers)["status"] == "active"
-    session = fetch("/auth/api/v1/auth/login/", "POST", login)
-    headers = {"Authorization": f"Bearer {session['access']}", "X-Tenant-ID": str(session["tenant_id"])}
-    assert isinstance(fetch("/operational/api/v1/leads", headers=headers), dict)
-    fetch(documents, headers=headers)  # raises unless 2xx
-    print("Verified networks, landing, sign in, admin, tenant data, agent simulation, contact, refresh rejection, the gateway, KronIAM and workspace suspension/reactivation.")
 
 
 if __name__ == "__main__":

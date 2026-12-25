@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.schemas.identity import ExternalSession
 from app.services.contact_points import normalize_email
@@ -80,10 +80,59 @@ class NewCompany(ExternalPerson):
     company: CompanyCreate
 
 
-class NewPlan(ExternalPerson):
-    plan: Plan
+class ProvenPerson(ExternalPerson):
     # When they last gave a second factor. The session backend answers for it, as for the rest.
     second_factor_at: int | None = None
+
+
+class PlatformCall(ProvenPerson):
+    input: dict = Field(default_factory=dict, max_length=10)
+
+
+class Which(Strict):
+    tenant_id: int = Field(gt=0, lt=2**63)
+
+
+class NewPlan(Which):
+    plan: Plan
+
+
+class NewStatus(Which):
+    status: Literal["active", "suspended", "pending_purge"]
+
+
+class Purge(Which):
+    slug: line(120, 1)
+
+
+class CompanySearch(Strict):
+    search: line(100) = ""
+    before: int | None = Field(default=None, gt=0, lt=2**63)
+
+
+class EventSearch(Strict):
+    tenant_id: int | None = Field(default=None, gt=0, lt=2**63)
+    before: int | None = Field(default=None, gt=0, lt=2**63)
+
+
+class MessageSearch(Strict):
+    status: Literal["new", "reviewed", "archived"] | None = None
+    before: AwareDatetime | None = None
+
+
+class MessageReview(Strict):
+    message_id: Annotated[str, StringConstraints(pattern=r"^[0-9]{1,18}$")]
+    status: Literal["new", "reviewed", "archived"]
+
+
+class ContactPerson(Strict):
+    email: Annotated[str, Field(min_length=3, max_length=254), AfterValidator(valid_email)]
+
+
+class ProfileUpdate(Strict):
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9+()\-\s]{0,32}$")] | None = None
+    timezone: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_+/-]{1,64}$")] | None = None
+    locale: Annotated[str, StringConstraints(pattern=r"^[a-z]{2}(-[A-Z]{2})?$")] | None = None
 
 
 class Invited(ExternalPerson):

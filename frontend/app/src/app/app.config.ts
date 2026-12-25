@@ -17,7 +17,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withInterceptors([authInterceptor])),
     provideAppInitializer(() => {
       const auth = inject(AuthService);
-      return auth.restoreExternalSession().pipe(tap(() => auth.watchExternalSession()));
+      return auth.restoreSession().pipe(tap(() => auth.watchSession()));
     }),
     provideRouter(routes, withComponentInputBinding())
   ]

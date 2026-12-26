@@ -1,10 +1,8 @@
 """F5-03 to F5-05 on PostgreSQL: what replaces the facades of Auth and Django Admin, for people of KronIAM."""
 
-import base64
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -27,7 +25,7 @@ from app.public_models.product_media import ProductMedia
 from app.public_models.product_privacy import ProductErasure, ProductProfile
 from app.public_models.system_event import SystemEvent
 from app.public_models.tenant_runtime import TenantRuntime
-from app.services import account, admin_snapshot as s, companies, platform_admin, product_media, team, tenant_lifecycle
+from app.services import account, admin_snapshot as s, companies, platform_admin, product_media, tenant_lifecycle
 from app.services.audit_event_catalog import EVENTS
 from app.services.company_store import Refused, installation, invitation_access, is_administrator, people, session_of, signed_in
 from app.services.identity_authority import Denied, external_context, links
@@ -251,7 +249,7 @@ class AccountTests(PlatformCase):
 
     def write(self, email):
         with self.factory.begin() as db:
-            contact.landing.execute(db, "submit", {"key": str(uuid4()), "form": {
+            contact.landing_messages.execute(db, "submit", {"key": str(uuid4()), "form": {
                 "name": "Ana", "email": email, "message": "Hola", "accept_terms": True, "privacy_notice_version": "v1"}}, self.settings)
 
     def test_leaving_removes_the_person_and_not_the_company(self):
@@ -500,22 +498,6 @@ class DemoTests(PlatformCase):
             made = [self.client().post("/internal/identity/v1/companies", json=body, headers={"X-Internal-Token": "synthetic-bff"}).json()["data"] for _ in range(2)]
         self.assertEqual([m["created"] for m in made], [True, False])
         self.assertEqual(submit.call_count, 1)
-
-
-class AuthIsOverTests(unittest.TestCase):
-    def test_a_token_of_auth_is_not_valid_without_its_key(self):
-        settings = Settings(_env_file=None, jwt_public_key="", jwt_public_key_path="")
-        settings.external_identity_enabled = True
-        app.dependency_overrides = {get_settings: lambda: settings}
-        self.addCleanup(app.dependency_overrides.clear)
-        token = base64.urlsafe_b64encode(b"{}").decode()
-        found = TestClient(app).get("/api/v1/leads", headers={"Authorization": f"Bearer {token}.{token}.x"})
-        self.assertEqual(found.status_code, 401)
-
-    def test_nothing_new_depends_on_auth(self):
-        root = Path(__file__).resolve().parents[1] / "app"
-        for name in ("services/account.py", "services/platform_admin.py", "services/product_media.py", "api/v1/me.py", "api/v1/contact.py"):
-            self.assertNotIn('internal_caller("auth")', (root / name).read_text(encoding="utf8"))
 
 
 if __name__ == "__main__":

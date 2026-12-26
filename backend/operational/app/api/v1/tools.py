@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.tool_hub import (
     ToolCreateIn,
     ToolInvocationCreateIn,
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/v1", tags=["Tools Hub"])
 
 @router.get("/tools", response_model=list[ToolOut])
 def list_tools_endpoint(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_tools(db, tenant)
@@ -75,7 +75,7 @@ def invoke_tool_endpoint(
 def list_tool_invocations_endpoint(
     tool_key: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=50, ge=1, le=100),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_tool_invocations(db, tenant, tool_key=tool_key, limit=limit)

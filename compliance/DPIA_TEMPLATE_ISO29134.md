@@ -23,7 +23,7 @@
 - **Bases de licitud:** Consentimiento explícito (recibos `ISO/IEC TS 27560:2023`), ejecución de contrato, obligación legal e interés legítimo registrados por finalidad en `contact_consent_decisions.legal_basis`.
 - **Minimización:** `clientes.rut` es opcional (`nullable=True`); cuando se recopila, se protege con cifrado autenticado (`rut_encrypted`) y búsqueda exacta por índice ciego HMAC-SHA256 (`rut_blind_index`).
 - **Privacy by Default:** `allow_external_ai_transfer=False` y `memory_auto_capture=False` por defecto en todo tenant nuevo.
-- **Plazos de conservación:** Configurables por tenant (`tenant_retention_policies`) con barrido automático en `operational-worker`, soporte de `legal_hold`, retención IAM (`run_iam_retention`) y *tombstones* post-restore (`privacy_erasure_tombstones`).
+- **Plazos de conservación:** Configurables por tenant (`tenant_retention_policies`) con barrido automático en `operational-worker`, soporte de `legal_hold`, retención de los registros de administración y de los mensajes del sitio (`forget_old_records`) y *tombstones* post-restore (`privacy_erasure_tombstones`).
 
 ---
 
@@ -35,14 +35,14 @@
 | Ingesta espontánea de datos sensibles o de menores | Media | Alto | `detect_sensitive_data` (salud, menores, tarjetas) deriva inmediatamente a humano (`sensitive_data_detected`) sin pasar por LLM externo | Bajo |
 | Fuga de PII residual tras supresión (`/erase`) | Alta | Crítico | Anonimización completa multi-tabla (incl. RUT), supresión omnicanal (`email` + `whatsapp`), *tombstones* post-restore y prueba negativa de cero residuos | Bajo |
 | Falta de transparencia IA (EU AI Act Art. 50) | Alta | Alto | Divulgación explícita `ai_disclosure` en Webchat y saludos/respuestas de `agent-core` + política por capas `ISO/IEC 29184:2020` | Bajo |
-| Secuestro de sesión o acceso post-revocación | Media | Alto | CSP estricta sin `unsafe-eval` + HSTS en Nginx, revocación inmediata JWT vía Redis (`jti`/sesión/usuario/tenant) y soporte cookie `HttpOnly; SameSite=Lax` | Bajo |
+| Secuestro de sesión o acceso post-revocación | Media | Alto | CSP estricta sin `unsafe-eval` + HSTS en Nginx, consulta a KronIAM en cada petición (un cierre o una suspensión valen en la siguiente), sesión solo en el BFF con cookie `HttpOnly` y segundo factor para administrar | Bajo |
 | Incumplimiento de notificación de brechas (3h/72h) | Media | Crítico | Registro `public.security_incidents` con cálculo automático de SLA (+3h CSIRT Ley 21.663 / +72h GDPR-Ley 21.719) y runbook en `SECURITY.md` | Bajo (requiere simulacro organizacional) |
 
 ---
 
 ## 4. Índice de Evidencias PIMS (`ISO/IEC 27701:2025`)
 
-- **Inventario de datos (RoPA):** `compliance/data_inventory.yaml` + pruebas de paridad CI (`test_pii_inventory_parity.py`, `apps/audit/tests.py`).
+- **Inventario de datos (RoPA):** `compliance/data_inventory.yaml` + pruebas de paridad CI (`test_pii_inventory_parity.py`).
 - **Aislamiento multi-tenant:** `schema_translate_map` + `test_tenant_upgrade_matrix.py`.
 - **Derechos ARCOP+B:** `/privacy-cases`, `/export`, `/erase`, `/rectify`, `/restrict`, `/bff/me/export`, `/bff/me/erase` y la administración de la instalación (`/platform`) para el formulario público.
 - **Integridad de auditoría:** Cadena SHA-256 verificable en `log_limpiezas` (`/log-limpiezas/verify-chain`) y eventos `privacy.pii.accessed`.

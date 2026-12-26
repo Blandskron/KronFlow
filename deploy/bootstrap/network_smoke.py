@@ -12,7 +12,7 @@ REACH = {
     "landing": (False, False, True, False, False, False),
     "operational": (True, True, True, True, False, True),
     "operational-worker": (True, True, True, False, False, True),
-    "agent": (False, True, True, True, False, True),
+    "agent": (False, False, True, True, False, True),
     "mail": (False, True, True, False, False, True),
     "baileys": (False, False, True, False, False, True),
     "bff": (False, True, True, True, False, True),

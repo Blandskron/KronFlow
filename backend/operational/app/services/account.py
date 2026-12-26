@@ -10,13 +10,12 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.internal import product_privacy as privacy
 from app.core.security import RECENT_SECOND_FACTOR_SECONDS
 from app.public_models.landing_message import LandingMessage
 from app.public_models.product_privacy import ProductErasure, ProductProfile
 from app.public_models.system_event import SystemEvent
 from app.services import admin_snapshot as s
-from app.services import product_media, team
+from app.services import product_media, product_profile, team
 from app.services.company_store import Refused, changing, find_actor, installation, invitation_access, now, people
 from app.services.identity_authority import links
 
@@ -41,7 +40,7 @@ def update_profile(engine, actor, changes):
         row = db.get(ProductProfile, actor)
         fields = changes if row else {"display_name": "", **PREFERENCES, **changes}
         try:
-            privacy.execute(db, "write", {"user_id": actor, "revision": row.revision if row else 0, "fields": fields})
+            product_profile.write(db, actor, row.revision if row else 0, fields)
         except HTTPException:
             raise Refused(409, "PROFILE_CHANGED", "Tu perfil cambió en otra pestaña. Recarga la página.") from None
     return profile(engine, actor)
@@ -127,7 +126,7 @@ def scrub(change, actor):
     conn.execute(people.update().where(people.c.actor_id == actor).values(email="", email_verified=False, display_name=""))
     conn.execute(s.invitations.update().where(s.invitations.c.accepted_by_id == actor).values(email=""))
     with change.session() as db:
-        privacy.erase(db, actor)
+        product_profile.erase(db, actor)
         product_media.replace(db, "avatar", actor)
 
 

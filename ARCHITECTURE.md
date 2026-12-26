@@ -13,7 +13,6 @@ See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READI
 | Browser (CRM) | [frontend/app](frontend/app/README.md) | Angular 21 Zoneless SPA (`core/`, `layouts/`, `shared/`, `domains/<x>/{domain,application,data-access,features,ui}`): auth and tenant context, HITL inbox, contacts, opportunities pipeline, AI proposals review, campaigns, consolidated KPIs, privacy workflows, agent setup, company and team, administration of the installation. Only talks to the BFF |
 | Browser (Landing) | [frontend/landing](frontend/landing/README.md) | Angular 21 Zoneless SPA: public portal that describes verified capabilities with real screenshots, and a CSRF-protected contact form |
 | Design System | [frontend/design-system](frontend/design-system/DESIGN_SYSTEM.md) | `--kf-*` tokens (light/dark), base styles and shared Angular pieces, copied into both SPAs by `npm run ds:sync`; no runtime coupling between apps |
-| Retired IAM | [backend/auth](backend/auth/README.md) | Unused: no Compose starts it and the APIs refuse its tokens. Its code waits for the approval of [F9-04](#fase-9-cambio-de-autoridad-y-retirada-de-auth) |
 | Operational | [backend/operational](backend/operational/README.md) | FastAPI + PostgreSQL 18: companies, teams, roles, invitations, plans and the administration of the installation, tenant provisioning (`tenant_schema_v22`, repeatable `v3–v22`), durable action outbox + worker, consent ledger (ISO/IEC TS 27560), HITL control, opportunities, AI proposals, multi-agent platform, DAG workflows, Tool Hub + bidirectional MCP, webchat, Meta/Shopify/Mercado Pago/Twilio + outbound connectors, contact points/forms/credentials, domain events, campaigns/channels, KPIs, ARCOP-B privacy/retention/tombstones, subprocessor governance, hash-chained audit logs, security incidents (3h/72h SLAs), webhooks, private attachments and scheduling |
 | Agent | [backend/agent](backend/agent/README.md) | FastAPI: channel-agnostic conversational runtime, business context extraction/RAG, simulation and optional Groq LLM calls |
 | Email | [backend/mail](backend/mail/README.md) | FastAPI + Redis, for the email of the product: Bearer authentication, scoped sender keys, idempotency using Redis, delivery through Resend, and bounces and complaints handed to Operational |
@@ -63,7 +62,7 @@ Services never share internal ORM models, SQL queries or domain repositories; ev
    - **Service-to-service internal routes (`/internal/*`):** One `X-Internal-Token` per pair of services (`bff` → `operational` identity and companies; `agent` → `operational` context persistence; `mail` → `operational` email events); never exposed to public clients.
 3. **Standard response & error semantics:** Responses follow standard JSON envelopes (`success`, `data`, optional `meta`/`links` and stable pagination), `snake_case` backend payloads, ISO 8601 UTC timestamps and domain-prefixed error codes (`AUTH_*`, `OPERATIONAL_*`, `AI_*`, `TENANT_*`, `WHATSAPP_*`, `PLATFORM_*`).
 4. **AI metadata & versioned events:** Conversational AI responses expose model confidence, retrieval `sources`, prepared typed `actions` and `requires_human` handoff state for HITL approval (`at-most-once` execution). Domain events and webhook envelopes carry `event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `tenant_id` and `correlation_id`.
-5. **One issuer:** KronIAM. Compose configures no JWT key, so `operational` and `agent` refuse every token of `backend/auth` and of *Flowkron*. The code that validated them is unused until [F9-04](#fase-9-cambio-de-autoridad-y-retirada-de-auth). The `/run/kronflow` mounts are kept.
+5. **One issuer:** KronIAM. `operational` and `agent` only accept what the session backend sends, and check every token with KronIAM. They validate no JWT of their own. The `/run/kronflow` mounts are kept.
 
 KronFlow signs no identity token. PostgreSQL hosts the schemas of `operational` and KronIAM has its own cluster, while Redis keeps encrypted sessions, limits and mail idempotency. Only local development use is documented for the included Compose configuration.
 
@@ -110,7 +109,7 @@ La [topología](#service-topology--monorepo-boundaries) muestra las piezas y sus
 | H12 | Mail registraba rebotes y quejas, pero no los comunicaba. **Resuelto** | [email_event_service.py](backend/operational/app/services/email_event_service.py) | Se podía seguir escribiendo a direcciones que fallan | A-10 |
 | H13 | Baileys generaba un `X-Request-ID` nuevo por salto. El webchat y el worker no enviaban ninguno. No había métricas y el worker no tenía sonda. **Resuelto** | [json_logs.py](backend/operational/app/core/json_logs.py), [metrics_service.py](backend/operational/app/services/metrics_service.py) | Un mensaje no se podía seguir de punta a punta y un worker parado no se notaba | A-02 |
 | H14 | Cada integración saliente tenía su propio cliente HTTP y sus comprobaciones. **Resuelto** | [outbound.py](backend/operational/app/core/outbound.py) | Políticas de destino, tiempo y tamaño desiguales | A-01 |
-| H15 | Celery está configurado en Auth sin ninguna tarea | [celery.py](backend/auth/config/celery.py) | Dependencia sin uso. Se va con Auth | F9-04 |
+| H15 | Celery está configurado en Auth sin ninguna tarea | [celery.py](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/config/celery.py) | Dependencia sin uso. Se va con Auth | F9-04 |
 
 ### Qué merece ser un servicio
 
@@ -187,7 +186,7 @@ flowchart TB
   K --> KP[("PostgreSQL de KronIAM, red propia")]
 ```
 
-Auth no aparece: Compose ya no lo arranca y su código espera [F9-04](#fase-9-cambio-de-autoridad-y-retirada-de-auth).
+Auth no aparece: [se borró](#fase-9-cambio-de-autoridad-y-retirada-de-auth) el 26 de diciembre de 2026.
 
 #### Responsabilidades y límites
 
@@ -433,7 +432,7 @@ El 24 de diciembre de 2026 el propietario pidió hacer lo mismo que en KronDocs:
 | 2. Empresa y equipo (hecho) | F4-03, F5-01, F5-02 | Operational crea empresas, invita y reparte roles. Sirve él mismo el contexto de identidad, con el perfil de KronIAM activo en Compose |
 | 3. Resto del producto (hecho) | F5-03, F5-04, F5-05 | WhatsApp, contacto, privacidad, auditoría y administración de plataforma sin Django |
 | 4. Interfaces (hecho) | F6-01 a F6-04, A-13 | CRM y landing sin rutas de Auth. Un solo botón de entrada |
-| 5. Retirada | F9-02 y F9-03 (hechas) · F9-04, espera aprobación | Instalación limpia, CI y smoke solo con KronIAM. Falta borrar `backend/auth` y publicar una versión mayor |
+| 5. Retirada (hecho) | F9-02, F9-03, F9-04 | Instalación limpia, CI y smoke solo con KronIAM. El código de Auth ya no existe. Falta publicar una versión mayor |
 
 - **Qué se simplifica:** las tareas F5 no conservan la fachada de Auth ni ensayan la vuelta a ella. Su reversión es la versión anterior con su copia. F8-04 se reduce a instalar desde cero, actualizar y volver a la versión anterior.
 - **Qué no se simplifica:** F8-01, F8-02, F8-03 y A-14 siguen siendo obligatorias antes de la primera persona real.
@@ -526,8 +525,8 @@ Complejidad: **B** baja, **M** media, **A** alta.
 #### Etapa 7. Corte y retirada
 
 - **Objetivo y alcance:** Cambiar de autoridad de una vez y retirar Auth.
-- **Tareas:** F9-02 (hecha) · F9-03 (hecha) · F9-04 A · F9-05 M
-- **Orden:** El de su numeración. F9-04 y F9-05 necesitan aprobación propia.
+- **Tareas:** F9-02 (hecha) · F9-03 (hecha) · F9-04 (hecha) · F9-05 M
+- **Orden:** El de su numeración. F9-05 necesita aprobación propia.
 - **Dependencias:** Los [bloques 3 y 4](#solo-kroniam-sin-convivencia). La etapa 6 sigue siendo obligatoria antes de la primera persona real.
 - **Prioridad:** P0. F9-03 es P1, y F9-04 y F9-05, P2
 - **Riesgos:** La destrucción final es irreversible. Si antes del corte aparecen usuarios reales, vuelven las tareas de migración.
@@ -825,7 +824,7 @@ Complejidad: **B** baja, **M** media, **A** alta.
 
 **Objetivo.** Adoptar KronIAM (`blandskron/kroniam:1.1.0`) como proveedor de identidad y retirar `backend/auth` por completo, sin perder capacidades de KronFlow y usando solo interfaces públicas y documentadas de KronIAM.
 
-**Estado del 24 de diciembre de 2026.** KronIAM 1.1.0 es el único emisor: Compose no arranca Auth y las API rechazan sus tokens. No queda ninguna capacidad de KronFlow que dependa de `backend/auth`, y no se ha encontrado ninguna carencia de KronIAM que impida borrarlo. **Falta la aprobación de F9-04**, porque es un cambio incompatible, y después F9-05 para los datos antiguos. El [diagnóstico inicial](#fase-1-auditoría-y-diagnóstico) es del 22 de diciembre, sobre `e8b9212`.
+**Estado del 26 de diciembre de 2026.** KronIAM 1.1.0 es el único emisor y `backend/auth` ya no existe: el propietario aprobó F9-04. Queda F9-05, los datos y claves que Auth dejó en instalaciones anteriores, y necesita su propia aprobación. El [diagnóstico inicial](#fase-1-auditoría-y-diagnóstico) es del 22 de diciembre, sobre `e8b9212`.
 
 **Cómo leerlo.** [Capacidades y brechas](#kroniam-100-capacidades-y-brechas) · [Inventario de Auth](#inventario-y-destino) · [Decisiones](#decisiones-de-arquitectura) · [Contrato objetivo](#contrato-objetivo-y-coexistencia) · [Fases](#fases-y-tareas) · [Criterios obligatorios](#criterios-obligatorios-y-dónde-se-validan) · [Historial](#historial-tareas-01-a-23)
 
@@ -897,15 +896,15 @@ Fuente: documentación de la etiqueta [`v1.0.0`](https://github.com/Blandskron/K
 
 ### Inventario y destino
 
-Rutas de Auth relativas a `/api/v1/`, antes de retirarlo: 62 rutas, 75 operaciones y 20 modelos ([inventario](deploy/bootstrap/iam_baseline.json)). El destino final de cada una está en F6-01. La tabla es el plan con el que se empezó y describe el código de entonces.
+Rutas de Auth relativas a `/api/v1/`, antes de retirarlo: 62 rutas, 75 operaciones y 20 modelos ([inventario](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/iam_baseline.json)). El destino final de cada una está en F6-01. La tabla es el plan con el que se empezó y describe el código de entonces.
 
 | Superficie de entonces | Destino y condición de paridad |
 | --- | --- |
-| [Auth](backend/auth/README.md) · `auth/options, signup, signup/complete, login, google, email/*, password/*, mfa/*` | KronIAM controla credenciales, verificación, recuperación, federación y factores. La 1.0.0 documenta todo el ciclo, sin verificar aquí. Separar el registro personal del onboarding comercial. Mantener los flujos de Auth hasta F9-02. **F3, F4-02, F5-01** |
+| [Auth](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md) · `auth/options, signup, signup/complete, login, google, email/*, password/*, mfa/*` | KronIAM controla credenciales, verificación, recuperación, federación y factores. La 1.0.0 documenta todo el ciclo, sin verificar aquí. Separar el registro personal del onboarding comercial. Mantener los flujos de Auth hasta F9-02. **F3, F4-02, F5-01** |
 | `auth/refresh, verify, jwks, logout, logout-all`, `sessions/`, `security/signing-keys/` | KronIAM gestiona sesiones de identidad y claves propias. Probado en laboratorio ([tarea 22](#tarea-22-validación-por-perfil-y-autoridad-única)), sin habilitar. KronFlow conserva invalidación de acceso al producto. No transferir SigningKey, UserSession, refresh, enlaces de verificación/reset ni semillas MFA. **F3-02 a F3-04** |
 | `auth/me, profile, profile/avatar, me/export, me/erase`, `audit/` | Identidad personal y auditoría IAM en el proveedor. Preferencias CRM, medios de UserProfile, AuditLog histórico, derechos sobre datos del producto y evidencias de borrado en KronFlow. Coordinar solicitudes por ámbito sin borrar una identidad compartida al salir de un tenant. **F5-04** |
-| [Tenants](backend/auth/apps/tenants/models.py) · `tenants/`, onboarding, invitaciones, perfil público de privacidad, `rbac/permissions, roles, membership-roles` | Módulo de administración de KronFlow en Operational. Preservar Tenant, plan, estado y referencias de suscripción, TenantMembership, TenantInvitation, TenantRole, Permission, RolePermission y MembershipRole. Una organización IAM no implica pertenencia a un tenant. **F4-03, F4-04, F5-01, F5-02** |
-| [Servicios de tenant](backend/auth/apps/tenants/services.py), TenantOperationalRuntime | Reconciliar con TenantRuntime de Operational. Trasladar provisión, ciclo de vida, rotación de ingesta, purga, semilla demo y gestión de sesión [Baileys](backend/baileys/README.md). Conservar contratos internos y efectos durables. **F5-03** |
+| [Tenants](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/apps/tenants/models.py) · `tenants/`, onboarding, invitaciones, perfil público de privacidad, `rbac/permissions, roles, membership-roles` | Módulo de administración de KronFlow en Operational. Preservar Tenant, plan, estado y referencias de suscripción, TenantMembership, TenantInvitation, TenantRole, Permission, RolePermission y MembershipRole. Una organización IAM no implica pertenencia a un tenant. **F4-03, F4-04, F5-01, F5-02** |
+| [Servicios de tenant](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/apps/tenants/services.py), TenantOperationalRuntime | Reconciliar con TenantRuntime de Operational. Trasladar provisión, ciclo de vida, rotación de ingesta, purga, semilla demo y gestión de sesión [Baileys](backend/baileys/README.md). Conservar contratos internos y efectos durables. **F5-03** |
 | `auth/client-credentials, introspect`, `security/service-accounts, api-keys` | **Retiradas**, sin sustituto: ningún servicio las aceptaba. KronFlow conserva claves de ingesta, credenciales con alcance de Operational y firmas de canales. **F7-01, F7-02** |
 | [Landing](frontend/landing/README.md) · `contact/csrf, messages, messages/dsar` | ContactMessage, consentimiento, retención y atención de derechos pasan al producto. Conservar cookie CSRF, X-CSRFToken, límites y protección frente a abuso. [Mail](backend/mail/README.md) mantiene envíos de producto e idempotencia. El IAM configura su correo independientemente. **F5-04, F6-03, F6-04** |
 | [Angular](frontend/app/src/app/core/interceptors/auth.interceptor.ts) | Usaba bearer, X-Tenant-ID y reintento de refresh en 401. Mantener ApiResponse/ApiError y almacenamiento heredado solo para sesiones antiguas. Adaptar guards, perfil, administración, selector y mocks visuales. **F6-02** |
@@ -1032,7 +1031,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Aceptación:** Informe repetible. Consta el último uso de cada credencial de máquina y cuántas personas necesitan trato manual.
 - **Pruebas:** Fixture sintético con cada caso. Dos ejecuciones iguales y sin escrituras.
 - **Reversión:** No cambia datos. Retirar la orden.
-- **Evidencia, 22 de diciembre de 2026:** la orden [`auth_usage_report`](backend/auth/README.md#informe-de-uso-antes-de-migrar) no escribe y solo da totales, más el identificador interno y el último uso de cada credencial. En PostgreSQL 18 corre en una transacción de solo lectura, que rechazó una escritura de prueba. [Seis pruebas](backend/auth/apps/security/test_usage_report.py) cubren cada caso, dos ejecuciones iguales y la ausencia de datos personales. Auth pasó 119 pruebas en SQLite, con una omitida por ser exclusiva de PostgreSQL. La referencia mantiene 70 rutas, 91 operaciones y 20 modelos, y suma esta orden.
+- **Evidencia, 22 de diciembre de 2026:** la orden [`auth_usage_report`](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md#informe-de-uso-antes-de-migrar) no escribe y solo da totales, más el identificador interno y el último uso de cada credencial. En PostgreSQL 18 corre en una transacción de solo lectura, que rechazó una escritura de prueba. [Seis pruebas](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/apps/security/test_usage_report.py) cubren cada caso, dos ejecuciones iguales y la ausencia de datos personales. Auth pasó 119 pruebas en SQLite, con una omitida por ser exclusiva de PostgreSQL. La referencia mantiene 70 rutas, 91 operaciones y 20 modelos, y suma esta orden.
 - **Límite:** La confirmación es del propietario, no de una medición. Si hay dudas sobre una instalación, ejecutar la orden en ella. Auth no registra el uso de las claves de API.
 
 ##### F1-03 · Decisiones del propietario
@@ -1253,9 +1252,9 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Aceptación:** Mismos ID. Cero diferencias de permisos efectivos frente a Auth. Retirar un rol rige en la petición siguiente. Siempre queda un propietario por tenant.
 - **Pruebas:** Comparación en sombra, concurrencia, interrupción, volumen definido con F1-02 y matriz de actualización.
 - **Reversión:** Congelar, conciliar el delta inverso y devolver la escritura a Auth.
-- **Resultado:** schema `product_admin` con [migraciones propias](backend/operational/app/services/admin_migrations.py) y [escritor por filas](backend/operational/app/services/admin_writer.py). Cada cambio compara la versión anterior de sus filas y reserva solo sus tenants y personas. La [fachada de Auth](backend/auth/apps/tenants/admin_facade.py) ya no copia ni compara todo en cada petición.
+- **Resultado:** schema `product_admin` con [migraciones propias](backend/operational/app/services/admin_migrations.py) y [escritor por filas](backend/operational/app/services/admin_writer.py). Cada cambio compara la versión anterior de sus filas y reserva solo sus tenants y personas. La [fachada de Auth](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/apps/tenants/admin_facade.py) ya no copia ni compara todo en cada petición.
 - **Evidencia, 22 de diciembre de 2026:**
-  - El [ensayo de corte](deploy/bootstrap/admin_cutover_smoke.py) terminó con paridad completa en ida y vuelta. Cubre pérdida de respuesta, confirmación perdida, un tenant lento que no frena a otro, dos propietarios que se degradan a la vez, alta de empresa, purga y borrado de una persona.
+  - El [ensayo de corte](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/admin_cutover_smoke.py) terminó con paridad completa en ida y vuelta. Cubre pérdida de respuesta, confirmación perdida, un tenant lento que no frena a otro, dos propietarios que se degradan a la vez, alta de empresa, purga y borrado de una persona.
   - Las variantes de privacidad y contacto y los laboratorios de [APIs](deploy/bootstrap/oidc-lab/apis_smoke.py) y de [navegador](deploy/bootstrap/oidc-lab/bff_smoke.py) siguen pasando sobre el nuevo almacén.
   - Volumen sintético en un portátil, con 1.000 tenants, 10.000 personas y 14.990 membresías, una empresa con unas 5.000: consulta de 10 ms y cambio confirmado de 27 ms de mediana en Operational, sin contar la red ni Auth. Quitar un permiso a un rol de esa empresa tardó 0,5 s. La comparación completa del operador, 2,2 s.
 - **Límites:** el volumen se eligió sin medidas reales: repetir la prueba si F1-02 da cifras mayores. Compose no incluye el proceso privado. Las tablas de `product_admin` guardan correos de invitación y figuran en el inventario de datos desde F5-04.
@@ -1327,7 +1326,7 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 - **Prioridad y estado:** P1 · `Hecha` el 24 de diciembre de 2026
 - **Objetivo y alcance:** Que cada operación de Auth tenga sustituto o una retirada justificada.
-- **Aceptación:** Cumplida para las 75 del [inventario](deploy/bootstrap/iam_baseline.json):
+- **Aceptación:** Cumplida para las 75 del [inventario](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/iam_baseline.json):
 
 | Operaciones de Auth | Cuántas | Destino |
 | --- | --- | --- |
@@ -1386,8 +1385,8 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 - **Diseño:** Se borran 8 rutas con 16 operaciones y los permisos `api_keys.manage` y `service_accounts.manage`. Una migración desactiva las credenciales que hubiera. Las tablas quedan como historial hasta F9-04.
 - **Riesgos y mitigación:** Un consumidor externo no visible en el repositorio: comprobar antes el último uso con la orden de F1-02. Si aparece uno, usa las credenciales con alcance de Operational.
 - **Aceptación:** Cumplida. Ninguna credencial activa ni ruta que las emita.
-- **Pruebas:** Búsqueda de consumidores en el repositorio, sin resultados. Ensayo sobre una instalación de la versión anterior: al actualizar se desactivan sus dos cuentas y su clave, los demás permisos no cambian y la sesión abierta sigue. Volver atrás devuelve los permisos, las credenciales siguen desactivadas y una cuenta vuelve a servir con un secreto nuevo. Al actualizar otra vez, esa cuenta y los dos permisos siguen en la base, sin ruta que los use, hasta [repetir la limpieza](backend/auth/README.md#capacidades-implementadas).
-- **Límites:** Una instalación ajena podría usarlas sin que el repositorio lo muestre: antes de actualizar, [la orden de F1-02](backend/auth/README.md) indica el último uso.
+- **Pruebas:** Búsqueda de consumidores en el repositorio, sin resultados. Ensayo sobre una instalación de la versión anterior: al actualizar se desactivan sus dos cuentas y su clave, los demás permisos no cambian y la sesión abierta sigue. Volver atrás devuelve los permisos, las credenciales siguen desactivadas y una cuenta vuelve a servir con un secreto nuevo. Al actualizar otra vez, esa cuenta y los dos permisos siguen en la base, sin ruta que los use, hasta [repetir la limpieza](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md#capacidades-implementadas).
+- **Límites:** Una instalación ajena podría usarlas sin que el repositorio lo muestre: antes de actualizar, [la orden de F1-02](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md) indica el último uso.
 - **Reversión:** Reactivar la cuenta concreta con un secreto nuevo.
 
 ##### F7-02 · Comunicación entre servicios y canales
@@ -1500,13 +1499,27 @@ Las fases agrupan por tema. **El orden de ejecución, los riesgos por etapa y la
 
 ##### F9-04 · Retirada del código y la configuración
 
-- **Prioridad y estado:** P2 · `Decisión`. Nada en KronFlow usa ya Auth: solo falta que el propietario apruebe el cambio incompatible
-- **Objetivo y alcance:** Eliminar `backend/auth` y todo lo exclusivo: validación JWT y *Flowkron* en las API, marcadores de revocación, `/run/kronflow` de Auth, variables, alias, montajes y rutas. También los guiones que solo sirven a Auth (`iam_baseline`, `export_admin_v1` y los tres `*_cutover_smoke`), las rutas `/internal/tenants` y la parte de Auth del E2E de Mail. Actualizar las invariantes 2 y 3 de `AGENTS.md`, documentos, inventario PII y CI. Publicar como versión mayor.
-- **Dependencias:** F9-03 y aprobación del cambio incompatible.
-- **Componentes:** Todo el repositorio.
-- **Riesgos y mitigación:** Borrar algo compartido: Redis, Mail, credenciales internas y volúmenes aún usados se conservan. Reducir cobertura: cada prueba retirada consta con su sustituta.
-- **Aceptación:** Búsqueda sin referencias activas a `JWT_*`, `jwt_public`, `jwt_revoked`, `flowkron`, `SIGNING_KEY_*`, `auth:8000` ni `backend/auth`, salvo historial. CI y smoke verdes.
-- **Pruebas:** CI completa, instalación limpia, actualización y comprobación de enlaces.
+- **Prioridad y estado:** P2 · `Hecha` el 26 de diciembre de 2026, con la aprobación del propietario y sin publicar en `main`
+- **Objetivo y alcance:** Eliminar `backend/auth` y todo lo que solo existía por él.
+- **Retirado:** la validación de JWT y de *Flowkron* en las dos API, las marcas de revocación y el usuario de Redis de Agent, las rutas `/internal/tenants` (salvo `runtime` y `context`), `/internal/landing`, `/internal/product-privacy` e `/internal/identity/v1/auth`, el servicio administrativo privado y el importador, los guiones `iam_baseline`, `export_admin_v1` y los tres `*_cutover_smoke`, la parte de Auth del E2E de Mail, sus tablas del inventario PII y sus pasos de CI.
+- **Lo que cambia de regla:** una operación crítica se deniega si la sesión no trae segundo factor. Antes, una sesión de Auth quedaba exenta.
+- **Pruebas retiradas y su sustituta:**
+
+  | Retirada | Sustituta |
+  | --- | --- |
+  | Suite de Auth: registro, claves, MFA y sesiones | Son de KronIAM. `person_smoke.py` y los laboratorios recorren entrada, segundo factor y salida reales |
+  | Suite de Auth: empresas, equipo, roles y administración | `test_companies.py`, `test_platform.py` |
+  | Importación y cambio de escritor, con sus tres ensayos de corte | `test_admin_store.py`: schema propio, límites entre empresas, migración repetible y rechazo de datos cambiados |
+  | Validación y revocación de JWT | `test_external_identity.py` de Operational y de Agent: canal, audiencia, organización, bloqueo y caída |
+  | Paridad PII de Auth | Ninguna: sus tablas ya no tienen código. Quien las conserve las tiene descritas en [`5067af1`](https://github.com/Blandskron/KronFlow/blob/5067af1/compliance/data_inventory.yaml) |
+
+- **Se conserva, porque no es de Auth o porque avisa del pasado:** los alias `flowkron` de red, cabeceras y webhooks, aceptados hasta el 31 de enero de 2027; el nombre de la base `kronflow_auth`; `flowkron_admin` en volúmenes antiguos; la limpieza de claves antiguas del navegador; y el paso que impide conectarse al rol de Auth.
+- **Aceptación:** Cumplida. Sin referencias activas a `JWT_*`, `jwt_public`, `SIGNING_KEY_*`, `auth:8000` ni `backend/auth`, salvo historial, avisos de actualización y las excepciones anteriores.
+- **Pruebas**, el 26 de diciembre de 2026 y con datos sintéticos:
+  - Operational 342 (una omitida), Agent 75, Mail 96, BFF 56, CRM 84 y landing 14. En la tanda completa falló una de Operational por su servidor falso, que cerraba la conexión sin leer la petición. Corregido, pasó tres veces seguidas; la tanda completa no se repitió en local.
+  - Correo de extremo a extremo, 20 de 20. Los cinco laboratorios con KronIAM 1.1.0: la peor retirada de acceso tardó 33,7 segundos.
+  - Smoke estándar y de demo desde cero.
+  - Actualizar desde la versión con Auth, volver a ella y actualizar otra vez: la cuenta antigua, las 35 tablas de `auth_` y la empresa nueva se conservan, y el rol de Auth ya no puede entrar.
 - **Reversión:** Volver a la versión anterior con KronIAM como autoridad.
 
 ##### F9-05 · Destrucción de datos y claves de Auth
@@ -1568,7 +1581,7 @@ Las tareas 21 a 23 se probaron primero con una versión previa de KronIAM. Sus e
 | 02 · Verificada | Restauración de Auth y dos pruebas FK-15 de Operational dentro del objetivo acordado. Se descartaron las bases de prueba. |
 | 03 · Verificada | Compose estándar, demo y laboratorio pasaron config --quiet. Sin perfil IAM, los dos stacks arrancaron y pasaron deploy/bootstrap/smoke.py. El demo `kfzerodemoa71` reutilizó las imágenes del build estándar con sus propios volúmenes y verificó login, administración, datos de tenant, simulación, contacto, rechazo de renovación y suspensión/reactivación. Ambos proyectos se desmontaron sin borrar volúmenes. |
 
-**01 · Contratos.** El [inventario generado](deploy/bootstrap/iam_baseline.json) conserva la huella SHA-256 de OpenAPI (70 paths), 91 operaciones DRF, 13 campos del access token antes de firmar, 7 roles con permisos, 8 comandos y 20 modelos con columnas y relaciones. Cada operación indica dominio de destino, consumidor previsto y vista actual. El [ensayo](deploy/bootstrap/iam_baseline.py) resolvió las rutas con parámetros sintéticos, comprobó los métodos declarados y la ausencia de TRACE y contrastó una segunda generación con la referencia. Prueba HTTP de `auth/me/` anónima y autenticada. Son comprobaciones de contrato por ruta, no cobertura funcional individual de cada combinación de permisos. El generador advierte sobre SessionBoundJWTAuthentication y colisiones de nombres de enums. Conservar la matriz de rutas junto al esquema.
+**01 · Contratos.** El [inventario generado](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/iam_baseline.json) conserva la huella SHA-256 de OpenAPI (70 paths), 91 operaciones DRF, 13 campos del access token antes de firmar, 7 roles con permisos, 8 comandos y 20 modelos con columnas y relaciones. Cada operación indica dominio de destino, consumidor previsto y vista actual. El [ensayo](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/iam_baseline.py) resolvió las rutas con parámetros sintéticos, comprobó los métodos declarados y la ausencia de TRACE y contrastó una segunda generación con la referencia. Prueba HTTP de `auth/me/` anónima y autenticada. Son comprobaciones de contrato por ruta, no cobertura funcional individual de cada combinación de permisos. El generador advierte sobre SessionBoundJWTAuthentication y colisiones de nombres de enums. Conservar la matriz de rutas junto al esquema.
 
 Cada operación pasó también una prueba de despacho DRF. El método esperado figura en Allow y TRACE se rechaza con 401, 403 o 405. El smoke estándar de `kfzeroa71` pasó sin superusuario, con registro, verificación, alta de workspace, rol propietario y lectura de datos de Operational. Ambos entornos mantienen RS256, issuer y audiencia actuales. Google, proveedores externos de correo y WhatsApp real quedan fuera de los ensayos sintéticos. La retención de auditoría y cuentas sigue bajo `run_iam_retention` y el [inventario de privacidad](compliance/data_inventory.yaml).
 
@@ -1580,52 +1593,52 @@ Las dos [pruebas FK-15](backend/operational/tests/test_operational_restore.py) p
 
 ### Evidencias de fase 1
 
-**11 · Administración en preparación, 21 de diciembre de 2026.** [Procedimiento y reversión](backend/operational/README.md#ensayo-administrativo-de-migración-tarea-11). La [exportación Django](deploy/bootstrap/export_admin_v1.py) genera `kronflow-admin/v1` con campos explícitos. El [importador de Operational](backend/operational/scripts/import_admin_v1.py) trabaja sin conexión al origen. Sus [tablas de preparación](backend/operational/app/services/admin_snapshot.py) tienen metadatos independientes, ocho tablas de datos y un manifiesto. Sin ejecución durante el arranque, sin cambios en Auth, JWT, runtime, schemas tenant ni consultas de autorización. El mapa conserva el ID de usuario como ID de actor y vincula únicamente al emisor canónico de Auth.
+**11 · Administración en preparación, 21 de diciembre de 2026.** [Procedimiento y reversión](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/operational/README.md#ensayo-administrativo-de-migración-tarea-11). La [exportación Django](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/export_admin_v1.py) genera `kronflow-admin/v1` con campos explícitos. El [importador de Operational](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/operational/scripts/import_admin_v1.py) trabaja sin conexión al origen. Sus [tablas de preparación](backend/operational/app/services/admin_snapshot.py) tienen metadatos independientes, ocho tablas de datos y un manifiesto. Sin ejecución durante el arranque, sin cambios en Auth, JWT, runtime, schemas tenant ni consultas de autorización. El mapa conserva el ID de usuario como ID de actor y vincula únicamente al emisor canónico de Auth.
 
 | Verificación | Resultado |
 | --- | --- |
 | Origen sintético | Django en SQLite en memoria, dos tenants, un usuario activo y otro inactivo. Se comprobó la exclusión de contraseña, nombre de usuario y hash de invitación. |
 | Dos cargas consecutivas del mismo archivo | PostgreSQL 18 descartable, informes idénticos y comparación de todas las columnas por ID. Dos actores y 15 permisos globales. Por tenant, dos membresías (una revocada), una invitación, siete roles, dos asignaciones de rol y 33 relaciones rol-permiso. |
-| Reanudación y errores | [Pruebas del importador](backend/operational/tests/test_admin_snapshot.py) con interrupción durante el segundo tenant, repetición desde el primero confirmado, duplicados, referencias inexistentes, claves ajenas, estados de baja, archivo cambiado y divergencia en destino. |
+| Reanudación y errores | [Pruebas del importador](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/operational/tests/test_admin_snapshot.py) con interrupción durante el segundo tenant, repetición desde el primero confirmado, duplicados, referencias inexistentes, claves ajenas, estados de baja, archivo cambiado y divergencia en destino. |
 | Regresión | Ruff sin errores en los archivos nuevos y selección de CI en Operational. OpenAPI generado con 205 rutas. Suite de Operational con PostgreSQL 17 descartable, 202 pruebas en 374,018 s, 201 aprobadas y una omitida (benchmark opcional del inbox). Pasaron las cinco pruebas nuevas, incluida la FK compuesta que deniega asignar un rol de otro tenant directamente en SQL. |
 | Reversión | La interrupción del segundo tenant revirtió sus escrituras y dejó intacto el primero. Reanudación y repetición sin diferencias. Se detuvo el PostgreSQL 18 descartable tras el ensayo. Ningún servicio depende del importador. |
 | Límites | Ensayo de una copia completa, con fechas y referencias originales. El manifiesto no acepta una actualización incremental distinta. La reconciliación de deltas, el canje de invitaciones y el cambio de escritor quedan para la tarea 12. Auth sigue siendo la única autoridad. |
 
 #### Tarea 12. Corte administrativo
 
-**Piloto optativo validado el 21 de diciembre de 2026.** Auth conserva la identidad, las sesiones, MFA y la firma de JWT en todos los estados. La [fachada DRF](backend/auth/README.md#piloto-administrativo-de-la-tarea-12) mantiene el contrato del navegador y una proyección local. En product, el [escritor de Operational](backend/operational/README.md#escritor-administrativo-aislado) valida y aplica el delta administrativo con revisión exclusiva. La proyección se confirma solo tras aceptar la propuesta. El servicio privado no se monta en la aplicación pública. Sin configuración de piloto, Auth sigue siendo también el escritor administrativo.
+**Piloto optativo validado el 21 de diciembre de 2026.** Auth conserva la identidad, las sesiones, MFA y la firma de JWT en todos los estados. La [fachada DRF](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md#piloto-administrativo-de-la-tarea-12) mantiene el contrato del navegador y una proyección local. En product, el [escritor de Operational](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/operational/README.md#escritor-administrativo-aislado) valida y aplica el delta administrativo con revisión exclusiva. La proyección se confirma solo tras aceptar la propuesta. El servicio privado no se monta en la aplicación pública. Sin configuración de piloto, Auth sigue siendo también el escritor administrativo.
 
-| Evidencia del [ensayo aislado](deploy/bootstrap/admin_cutover_smoke.py) | Resultado |
+| Evidencia del [ensayo aislado](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/admin_cutover_smoke.py) | Resultado |
 | --- | --- |
 | Dos clústeres PostgreSQL 17, Redis y HTTP interno en loopback, sin red externa | Comparación inicial idéntica. Una modificación en sombra produjo una discrepancia detectable. La barrera rechazó SQL ajeno a la fachada y la pausa devolvió 503 ante escritura. |
 | Delta, cambio de escritor y pérdida de confirmación | Cero diferencias en filas, permisos y planes antes de activar product (revisión 3). Al simular pérdida de la respuesta después de preparar un cambio, el siguiente acceso compensó la operación y recuperó la igualdad (revisión 5). |
 | Acceso e invitaciones | Se rechazó degradar al único TENANT_OWNER. Un JWT del primer tenant no permitió actuar en el segundo. Un nuevo login en el segundo sí permitió el acceso. El token anterior a la retirada del rol recibió 401. La invitación se aceptó una vez y el segundo intento recibió 400. |
 | Plan y reversión | Se denegó el cambio de plan al propietario sin autoridad de plataforma. Con administrador y MFA simulados se aceptó pro. La proyección inversa conservó el plan, el rol reducido y la invitación consumida. Pausa en revisión 14, retorno a Auth en revisión 15 con igualdad completa y barrera retirada. |
-| Regresión | Django check y 104 pruebas de Auth aprobadas. Operational generó 205 rutas públicas y registró 206 pruebas, 205 aprobadas y un benchmark opcional omitido. Agent pasó 92 pruebas. Ruff y configuración Compose estándar y demo sin errores. El [inventario](deploy/bootstrap/iam_baseline.json) añade el comando admin_writer y conserva las huellas previas de OpenAPI por plataforma, que difieren solo en prefijos de operationId y una etiqueta. |
+| Regresión | Django check y 104 pruebas de Auth aprobadas. Operational generó 205 rutas públicas y registró 206 pruebas, 205 aprobadas y un benchmark opcional omitido. Agent pasó 92 pruebas. Ruff y configuración Compose estándar y demo sin errores. El [inventario](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/iam_baseline.json) añade el comando admin_writer y conserva las huellas previas de OpenAPI por plataforma, que difieren solo en prefijos de operationId y una etiqueta. |
 
 **Límites del ensayo.** Transferencia completa para una instalación pequeña, con serialización global y dos copias de datos administrativos. El piloto requiere un destino exclusivo, red privada y revocación estricta. No se hizo un corte real ni se conectó KronIAM. El envío de correo y la provisión del runtime al cambiar de plan se simularon. La tarea 13 conserva la responsabilidad de trasladar estos efectos de runtime y probar sus reintentos.
 
 #### Tarea 13. Ciclo de vida
 
-**Piloto validado el 22 de diciembre de 2026, desactivado por defecto.** Auth conserva identidad, MFA, sesiones, JWT y la [fachada](backend/auth/README.md#fachada-de-ciclo-de-vida). Operational coordina las operaciones del producto. Los recibos SQL se confirman en la transacción del efecto. La cola de Baileys queda fuera de los schemas CRM para sobrevivir a una suspensión. No se requiere una función nueva de KronIAM.
+**Piloto validado el 22 de diciembre de 2026, desactivado por defecto.** Auth conserva identidad, MFA, sesiones, JWT y la [fachada](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md#fachada-de-ciclo-de-vida). Operational coordina las operaciones del producto. Los recibos SQL se confirman en la transacción del efecto. La cola de Baileys queda fuera de los schemas CRM para sobrevivir a una suspensión. No se requiere una función nueva de KronIAM.
 
 | Evidencia reproducible | Resultado |
 | --- | --- |
 | [Pruebas del módulo](backend/operational/tests/test_tenant_lifecycle.py) en PostgreSQL 17 temporal | Seis casos. Dos provisiones concurrentes con la misma clave entregaron una sola clave de ingesta. Un fallo antes de confirmar revirtió el runtime y el recibo. Se rechazaron un schema entrante, un comando sin autorización y las mutaciones antiguas durante el piloto. |
-| Demo, aislamiento y retención | Repetir la demo no duplicó la siembra. Suspender bloqueó inicio, rotación y demo. Se rechazó la purga anticipada. La purga sintética repetida eliminó solo A, conservó el schema B e impidió recrear A. La [fachada](backend/auth/apps/tenants/test_lifecycle.py) conservó el expediente ante un recibo de otro tenant. |
+| Demo, aislamiento y retención | Repetir la demo no duplicó la siembra. Suspender bloqueó inicio, rotación y demo. Se rechazó la purga anticipada. La purga sintética repetida eliminó solo A, conservó el schema B e impidió recrear A. La [fachada](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/apps/tenants/test_lifecycle.py) conservó el expediente ante un recibo de otro tenant. |
 | Baileys simulado | Tras perder la respuesta de inicio, el worker consultó el estado sin repetir el POST. Una suspensión anuló un inicio pendiente. La pausa evitó despachos y al reanudar se emitió una sola desconexión. |
-| [Ensayo HTTP](deploy/bootstrap/admin_cutover_smoke.py) sin red externa | Tres clústeres PostgreSQL, Redis y dos procesos Operational. En modo product, el plan pro creó el runtime activo. La rotación devolvió 200 sin caché y 409 al repetir. La reversión devolvió la administración a Auth con paridad en revisión 15. |
+| [Ensayo HTTP](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/admin_cutover_smoke.py) sin red externa | Tres clústeres PostgreSQL, Redis y dos procesos Operational. En modo product, el plan pro creó el runtime activo. La rotación devolvió 200 sin caché y 409 al repetir. La reversión devolvió la administración a Auth con paridad en revisión 15. |
 | Regresión | Operational ejecutó 212 pruebas, 211 aprobadas y una prueba opcional de volumen omitida. Pasaron la [matriz v3–v22](backend/operational/tests/test_tenant_upgrade_matrix.py), el inventario de datos y OpenAPI con 207 rutas. Auth pasó el chequeo Django y 107 pruebas. Ruff y Compose estándar y demo sin errores. |
 
 **Límite y reversión.** El piloto exige conservar la misma clave entre reintentos. Las confirmaciones de Auth, Operational y el conector son independientes. Congelar entradas, pausar, conciliar recibos y drenar antes de devolver la coordinación según el [procedimiento operativo](https://github.com/Blandskron/KronFlow/blob/a5148f6/backend/operational/README.md#pausa-y-reversión). Una purga física es irreversible. Sin datos reales, conexión a WhatsApp, despliegue de KronIAM ni cambio de autoridad.
 
 #### Tarea 14. Contacto y DSAR
 
-**Piloto optativo validado el 22 de diciembre de 2026.** Auth sigue siendo la única autoridad de identidad. La [fachada](backend/auth/README.md#piloto-de-contacto-y-dsar) conserva permisos de personal, rutas, consentimiento y CSRF. En modo product [Operational](backend/operational/README.md#contacto-de-la-landing) guarda las consultas fuera de los schemas CRM y ejecuta exportación, borrado y retención. El modo predeterminado sigue siendo auth. No se necesitan cambios en KronIAM.
+**Piloto optativo validado el 22 de diciembre de 2026.** Auth sigue siendo la única autoridad de identidad. La [fachada](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md#piloto-de-contacto-y-dsar) conserva permisos de personal, rutas, consentimiento y CSRF. En modo product [Operational](backend/operational/README.md#contacto-de-la-landing) guarda las consultas fuera de los schemas CRM y ejecuta exportación, borrado y retención. El modo predeterminado sigue siendo auth. No se necesitan cambios en KronIAM.
 
 | Evidencia | Resultado |
 | --- | --- |
-| [Ensayo HTTP de ida y vuelta](deploy/bootstrap/contact_cutover_smoke.py) con PostgreSQL 17 aislado | Dos filas transferidas con igualdad de campos. Una nueva solicitud repetida conservó el recibo. Se rechazaron cambios de contenido para la misma clave, falta de consentimiento, exceso de longitud y el sexto intento por minuto. Durante la pausa el alta devolvió 503. |
+| [Ensayo HTTP de ida y vuelta](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/contact_cutover_smoke.py) con PostgreSQL 17 aislado | Dos filas transferidas con igualdad de campos. Una nueva solicitud repetida conservó el recibo. Se rechazaron cambios de contenido para la misma clave, falta de consentimiento, exceso de longitud y el sexto intento por minuto. Durante la pausa el alta devolvió 503. |
 | Privacidad y reversión | Se rechazaron el acceso anónimo, el borrado sin permisos y la consulta interna sin autorización adicional. La exportación por correo devolvió dos filas sin IP ni agente de usuario. Retención retiró una y DSAR la otra. Al revertir se recuperó exclusivamente el mensaje ajeno a ambas bajas, con su ID original. |
 | Landing y correo | Nginx 1.27 y Django en red interna descartable devolvieron 200 al pedir CSRF, 403 sin token y 201 con token. El [worker con transporte simulado](backend/operational/tests/test_landing.py) emitió un solo aviso ante duplicados y dejó una respuesta incierta para conciliación. No hubo correo real. |
 | Regresión | Auth pasó 110 pruebas y la referencia de 70 rutas, 91 operaciones y 20 modelos. Operational pasó 212 pruebas con una de volumen opcional omitida, inventario PII y OpenAPI de 207 rutas. Landing pasó lint, 14 pruebas y build. Ruff y Compose estándar y demo conformes. |
@@ -1634,11 +1647,11 @@ Las dos [pruebas FK-15](backend/operational/tests/test_operational_restore.py) p
 
 #### Tarea 15. Privacidad de producto
 
-**Piloto optativo validado el 22 de diciembre de 2026.** Auth continúa como única autoridad de identidad. La [fachada](backend/auth/README.md#privacidad-de-producto) mantiene las rutas, autorizaciones y una proyección local. En product, [Operational](backend/operational/README.md#privacidad-de-producto) conserva alias, teléfono de contacto, zona horaria, idioma, avatar WebP y auditoría de administración del producto. La auditoría de seguridad y las sesiones permanecen en Auth. No se cruzan credenciales, claves ni bases de datos con KronIAM.
+**Piloto optativo validado el 22 de diciembre de 2026.** Auth continúa como única autoridad de identidad. La [fachada](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/README.md#privacidad-de-producto) mantiene las rutas, autorizaciones y una proyección local. En product, [Operational](backend/operational/README.md#privacidad-de-producto) conserva alias, teléfono de contacto, zona horaria, idioma, avatar WebP y auditoría de administración del producto. La auditoría de seguridad y las sesiones permanecen en Auth. No se cruzan credenciales, claves ni bases de datos con KronIAM.
 
 | Evidencia | Resultado |
 | --- | --- |
-| [Ensayo aislado](deploy/bootstrap/privacy_cutover_smoke.py) con tres clústeres PostgreSQL, Redis y HTTP interno | Tres perfiles verificados. Pausa con 503 y exportación anónima con 401. Se actualizaron preferencias y avatar, se comparó SHA-256 de la imagen exportada y se comprobó igualdad de bytes al reconstruir el archivo. |
+| [Ensayo aislado](https://github.com/Blandskron/KronFlow/blob/5067af1/deploy/bootstrap/privacy_cutover_smoke.py) con tres clústeres PostgreSQL, Redis y HTTP interno | Tres perfiles verificados. Pausa con 503 y exportación anónima con 401. Se actualizaron preferencias y avatar, se comparó SHA-256 de la imagen exportada y se comprobó igualdad de bytes al reconstruir el archivo. |
 | Alcance y retención | Auditoría de otro tenant rechazada con 403. La vista autorizada omitió correo e IP y conservó la acción. Se retiró un evento sintético de 366 días. La baja del último propietario devolvió 409. La del miembro eliminó el avatar y desvinculó sus eventos. |
 | [Restauración y fallos](backend/operational/tests/test_product_privacy.py) | Tras reintroducir un teléfono obsoleto se ejecutó la reversión dos veces. En ambas se verificaron dos perfiles supervivientes. La baja impidió reimportar los datos anteriores. Se rechazaron huellas incorrectas, revisiones obsoletas, campos de identidad y credenciales internas insuficientes. |
 | Regresión | Auth pasó 110 pruebas. Operational ejecutó 216, con 215 aprobadas y una de volumen opcional omitida. Pasaron inventario PII, Ruff, OpenAPI de Operational con 207 rutas, referencia de Auth con 70 rutas, 91 operaciones y 20 modelos, y configuración Compose estándar, demo y laboratorio. |
@@ -1668,7 +1681,7 @@ La validación habilita el trabajo de integración posterior. No se habilitó co
 | [Perfil externo](backend/operational/app/core/external_identity.py), idéntico en Operational y Agent | KronIAM emite access tokens opacos. Cada API los valida por introspección con su propio cliente y exige `active`, emisor, audiencia exacta, sujeto y vigencia. Las URL salen de la configuración, nunca del token. Los JWT siguen el perfil de Auth. Un fallo no prueba el otro emisor. Sin caché, la revocación rige en la petición siguiente. |
 | [Contexto común](backend/operational/app/services/identity_authority.py) | El proceso privado de la tarea 12 resuelve `(iss, sub) → actor_id`, autoridad y membresía activa. X-Tenant-ID solo selecciona. Roles, permisos y plan salen del producto. Se ignoran `roles` y `organization` del proveedor. |
 | Autoridad por persona | Estados `legacy → linking → external → blocked`, con generación comparada en cada cambio y vínculo único. Los tokens anteriores al último corte no se recuperan. Los cambios de estado no tienen ruta HTTP. |
-| [Control en Auth](backend/auth/apps/shared/authority.py) | Con `IDENTITY_AUTHORITY_ENFORCED`, una persona externa no puede usar tokens ni sesiones de Auth, entrar, renovar ni restablecer su contraseña. Sin respuesta de la autoridad, se deniega. |
+| [Control en Auth](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/apps/shared/authority.py) | Con `IDENTITY_AUTHORITY_ENFORCED`, una persona externa no puede usar tokens ni sesiones de Auth, entrar, renovar ni restablecer su contraseña. Sin respuesta de la autoridad, se deniega. |
 
 | Prueba con KronIAM real y HTTP entre servicios | Resultado observado |
 | --- | --- |
@@ -1682,7 +1695,7 @@ La validación habilita el trabajo de integración posterior. No se habilitó co
 
 **Regresión.** Operational ejecutó 233 pruebas, con 232 aprobadas y una de volumen opcional omitida. Auth pasó 113 y Agent 98. Se conservan 207 rutas en Operational y la referencia de Auth, sin migraciones nuevas. Se repitieron los ensayos de las tareas 12 a 15 y 21.
 
-**Corrección en la tarea 12.** Cada cambio administrativo quedaba pendiente hasta la siguiente petición a Auth, lo que habría bloqueado a quien ya no lo usa. La [fachada](backend/auth/apps/tenants/admin_facade.py) confirma ahora tras el commit.
+**Corrección en la tarea 12.** Cada cambio administrativo quedaba pendiente hasta la siguiente petición a Auth, lo que habría bloqueado a quien ya no lo usa. La [fachada](https://github.com/Blandskron/KronFlow/blob/5067af1/backend/auth/apps/tenants/admin_facade.py) confirma ahora tras el commit.
 
 **Límites.** Laboratorio en un único motor Docker, por HTTP en loopback. Falta medir la latencia de introspección con carga. No cubre la vinculación con reautenticación (24) ni máquinas (25). El BFF se validó en la tarea 23. `auth/verify` solo comprueba firma y vigencia, igual que antes. No activar con datos reales antes de la tarea 31.
 

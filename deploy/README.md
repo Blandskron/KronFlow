@@ -188,16 +188,15 @@ KronIAM tiene dos redes más: `kroniam-network`, con el gateway, e `identity-dat
 
 | Usuario | Claves | Caducidad |
 | --- | --- | --- |
-| `operational` (API y worker) | `kronflow:ingest_rl:*`. Solo lectura de `*:jwt_revoked:*` | 65 s |
-| `agent` | Solo lectura de `*:jwt_revoked:*` | — |
+| `operational` (API y worker) | `kronflow:ingest_rl:*` | 65 s |
 | `mail` | `email-gateway:*` | Idempotencia 24 h, webhooks 7 días |
 | `bff` | `kronflow:bff:*` (sesiones cifradas), en la base 3 | Hasta 8 h |
 | `operator` | Todas. Para el healthcheck y el operador | — |
 
 - **Entrar como operador:** `docker compose exec redis sh -c 'REDISCLI_AUTH="$(cat /run/kronflow/operator_password)" redis-cli --user operator'`.
-- **Persistencia:** Redis guarda en disco al parar y, si hay cambios, cada 60 s. Un corte brusco puede perder el último minuto, incluida una revocación. Nunca expulsa claves para hacer sitio.
-- **Actualizar:** `docker compose up --build --wait --remove-orphans`. Datos y sesiones se conservan. Los `REDIS_URL` y `JWT_REVOCATION_REDIS_URL` sin contraseña que apunten al Redis incluido, como el del antiguo `.env.example`, se ignoran.
-- **Redis propio:** indicar en esas dos variables una dirección externa. Los permisos por servicio quedan entonces a cargo del operador.
+- **Persistencia:** Redis guarda en disco al parar y, si hay cambios, cada 60 s. Un corte brusco puede perder el último minuto. Nunca expulsa claves para hacer sitio.
+- **Actualizar:** `docker compose up --build --wait --remove-orphans`. Datos y sesiones se conservan. Un `REDIS_URL` sin contraseña que apunte al Redis incluido, como el del antiguo `.env.example`, se ignora.
+- **Redis propio:** indicar en esa variable una dirección externa. Los permisos por servicio quedan entonces a cargo del operador.
 - **Rotar una contraseña:** borrar `<usuario>_password` del volumen `kronflow-redis-config` y ejecutar `docker compose up --wait --force-recreate`.
 - **Volver atrás:** desplegar la versión anterior, que lee los mismos datos sin contraseña.
 
@@ -273,13 +272,13 @@ docker build -t kf-oidc-client:lab deploy/bootstrap/oidc-lab
 python deploy/bootstrap/oidc-lab/run_apis.py
 ```
 
-Cada API rechaza los JWT de versiones anteriores y cualquier petición sin el canal de KronIAM, responde `401` a un token no válido y `503` si el proveedor o el contexto no responden. Operational sirve el contexto y Agent se lo pregunta.
+Cada API rechaza cualquier petición sin el canal de KronIAM, también con un JWT de versiones anteriores, responde `401` a un token no válido y `503` si el proveedor o el contexto no responden. Operational sirve el contexto y Agent se lo pregunta.
 
 La imagen de prueba solo recibe archivos que Git versiona o versionaría, por lo que excluye `.env` y claves locales. PostgreSQL, Redis, cuentas, claves y secretos se crean en tmpfs dentro de una red interna sin puertos publicados. La salida muestra solo etiquetas y códigos HTTP. Con las imágenes construidas tarda cerca de un minuto.
 
 | Variable del perfil en Operational y Agent | Uso |
 | --- | --- |
-| `EXTERNAL_IDENTITY_ENABLED` | `false` por defecto, `true` en Compose. Con `true` el servicio no arranca si falta un valor o si `JWT_REVOCATION_REQUIRED` no está activo. |
+| `EXTERNAL_IDENTITY_ENABLED` | `false` por defecto, `true` en Compose. Con `true` el servicio no arranca si falta un valor. |
 | `EXTERNAL_IDENTITY_ISSUER`, `EXTERNAL_IDENTITY_INTROSPECTION_URL` | HTTPS o loopback. La segunda, también HTTP hacia un nombre de `EXTERNAL_IDENTITY_PRIVATE_HOSTS`. |
 | `EXTERNAL_IDENTITY_PRIVATE_HOSTS` | Nombres de una red privada, separados por comas y sin espacios. Nunca direcciones IP ni nombres con dominio. |
 | `EXTERNAL_IDENTITY_RESOURCE`, `EXTERNAL_IDENTITY_CLIENT_ID`, `EXTERNAL_IDENTITY_CLIENT_SECRET` | Audiencia y cliente propios de cada API. No compartirlos. |

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_critical_permission, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_audit_reader, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_audit_reader, resolve_tenant_member
 from app.schemas.audit_event import AuditEventPage
 from app.schemas.privacy_case import (
     CaseState,
@@ -83,7 +83,7 @@ def audit_events(
 def clientes(
     limit: int = Query(default=50, ge=1),
     offset: int = Query(default=0, ge=0),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -94,7 +94,7 @@ def clientes(
 def leads(
     limit: int = Query(default=50, ge=1),
     offset: int = Query(default=0, ge=0),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -106,7 +106,7 @@ def inventario_vehiculos(
     limit: int = Query(default=50, ge=1),
     offset: int = Query(default=0, ge=0),
     disponible: bool | None = None,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -117,7 +117,7 @@ def inventario_vehiculos(
 def conversaciones(
     limit: int = Query(default=50, ge=1),
     offset: int = Query(default=0, ge=0),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -129,7 +129,7 @@ def mensajes_dashboard(
     limit: int = Query(default=50, ge=1),
     offset: int = Query(default=0, ge=0),
     whatsapp_id: str | None = None,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -250,7 +250,7 @@ def retention_sweep(
 def ejecutivos(
     limit: int = Query(default=50, ge=1),
     offset: int = Query(default=0, ge=0),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -270,7 +270,7 @@ def log_limpiezas(
 
 @router.get("/ai-policy", response_model=TenantAIPolicyOut)
 def ai_policy_read(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return get_tenant_ai_policy(db, tenant)
@@ -279,7 +279,7 @@ def ai_policy_read(
 @router.put("/ai-policy", response_model=TenantAIPolicyOut)
 def ai_policy_update(
     payload: TenantAIPolicyUpdateIn,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     principal: CurrentPrincipal = Depends(require_permission("crm.manage")),
 ):

@@ -7,14 +7,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.ingest.whatsapp import router as whatsapp_ingest_router
-from app.api.internal.context import router as internal_context_router, shared_router as shared_context_router
+from app.api.internal.context import router as internal_context_router, runtime_router as internal_runtime_router
 from app.api.internal.email_events import router as internal_email_events_router
 from app.api.internal.identity import answer as identity_answer, router as internal_identity_router
 from app.api.internal.metrics import router as internal_metrics_router
 from app.api.internal.migrations import router as internal_migrations_router
-from app.api.internal.product_privacy import router as privacy_router
-from app.api.internal.landing import router as landing_router
-from app.api.internal.tenants import router as internal_tenants_router, shared_router as shared_tenants_router
 from app.api.v1.agents import router as agents_router
 from app.api.v1.ai_extensions import router as ai_extensions_router
 from app.api.v1.ai_proposals import router as ai_proposals_router
@@ -87,16 +84,12 @@ app.add_middleware(
 app.add_middleware(PublicWebchatCorsMiddleware)
 app.add_middleware(RequestTelemetryMiddleware)
 
-app.include_router(privacy_router)
-app.include_router(landing_router)
-app.include_router(internal_tenants_router)
-app.include_router(shared_tenants_router)
+app.include_router(internal_runtime_router)
 app.include_router(internal_migrations_router)
 app.include_router(internal_metrics_router)
 app.include_router(internal_email_events_router)
 app.include_router(internal_identity_router)
 app.include_router(internal_context_router)
-app.include_router(shared_context_router)
 app.include_router(whatsapp_ingest_router)
 app.include_router(leads_router)
 app.include_router(opportunities_router)

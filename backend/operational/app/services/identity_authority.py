@@ -1,7 +1,7 @@
-"""One authority per actor and one product context for both APIs.
+"""Which person of KronIAM each actor is, and one product context for both APIs.
 
-Lives in the administrative schema. Auth authorizes every actor without a row
-here, and only the session backend and the APIs reach this module, never a browser.
+Lives in the administrative schema. An actor without a row here cannot enter, and only
+the session backend and the APIs reach this module, never a browser.
 """
 
 import hashlib
@@ -27,9 +27,10 @@ links = Table(
     "identity_links",
     s.metadata,
     Column("actor_id", BigInteger, primary_key=True, autoincrement=False),
-    # Released when a link is cancelled, so a wrong subject never blocks its owner.
+    # Empty when the person asked to be erased: whoever comes back is someone new.
     Column("issuer", String(255)),
     Column("subject", String(255)),
+    # Only `external` may enter. `blocked` keeps them out.
     Column("state", String(16), nullable=False),
     Column("generation", Integer, nullable=False),
     # Tokens issued at or before the last change of authority never come back.
@@ -40,64 +41,10 @@ PENDING_ATTEMPTS = 10
 # Who may change the company or its people needs a second factor. Owners and administrators have them.
 PRIVILEGED = {"tenants.manage", "members.manage", "users.create", "roles.assign"}
 SIGN_IN = re.compile(r"([0-9A-Za-z:._-]{1,64}) ([0-9]{1,12}) ([0-9a-f]{64})")
-TRANSITIONS = {
-    "legacy": {"linking"},
-    "linking": {"legacy", "external"},
-    "external": {"blocked"},
-    "blocked": {"legacy", "external"},
-}
 
 
 class Denied(Exception):
     """The caller is known not to be authorized."""
-
-
-def transition(engine, actor_id, state, generation, issuer=None, subject=None, now=None):
-    """Operator-only compare-and-set. `generation` is the one the operator last saw."""
-    now = time.time() if now is None else now
-    with s.bind(engine).begin() as conn:
-        row = conn.execute(
-            select(links).where(links.c.actor_id == actor_id).with_for_update()
-        ).mappings().one_or_none()
-        current = dict(row) if row else {
-            "actor_id": actor_id, "issuer": None, "subject": None,
-            "state": "legacy", "generation": 0, "cut_at": None,
-        }
-        if generation != current["generation"] or state not in TRANSITIONS[current["state"]]:
-            raise s.SnapshotError("identity state conflict")
-        if state == "linking":
-            if not issuer or not subject or issuer == "kronflow-auth":
-                raise s.SnapshotError("external identity required")
-            if not conn.scalar(select(s.actors.c.is_active).where(s.actors.c.id == actor_id)):
-                raise s.SnapshotError("active actor required")
-            taken = select(links.c.actor_id).where(
-                links.c.issuer == issuer, links.c.subject == subject, links.c.actor_id != actor_id
-            )
-            if conn.scalar(taken) is not None:
-                raise s.SnapshotError("identity already linked")
-            current.update(issuer=issuer, subject=subject)
-        elif issuer or subject:
-            raise s.SnapshotError("identity cannot change in this transition")
-        if state == "legacy":
-            current.update(issuer=None, subject=None)
-        # Linking and its cancellation keep Auth as the authority, so sessions survive them.
-        if "external" in (state, current["state"]) or current["state"] == "blocked":
-            current["cut_at"] = now
-        current.update(state=state, generation=generation + 1)
-        statement = links.update().where(links.c.actor_id == actor_id) if row else links.insert()
-        conn.execute(statement.values(**current))
-        return current["generation"]
-
-
-def check_auth(engine, actor_id, issued_at=None):
-    """Raise unless Auth is the authority. `issued_at` is None when Auth is about to issue."""
-    with s.bind(engine).connect() as conn:
-        row = conn.execute(select(links).where(links.c.actor_id == actor_id)).mappings().one_or_none()
-    if row is None:
-        return
-    stale = issued_at is not None and row["cut_at"] is not None and issued_at <= row["cut_at"]
-    if row["state"] not in {"legacy", "linking"} or stale:
-        raise Denied
 
 
 def second_factor_at(proof, token_digest, credentials, now=None):

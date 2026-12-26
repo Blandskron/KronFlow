@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.campaign import (
     CampaignApproveIn,
     CampaignAudiencePreviewOut,
@@ -54,7 +54,7 @@ router = APIRouter(prefix="/api/v1", tags=["Campaigns & Channels"])
 @router.get("/channels/connections", response_model=list[ChannelConnectionOut])
 def connections_list(
     channel: Literal["email", "whatsapp"] | None = None,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_channel_connections(db, tenant, channel=channel)
@@ -151,7 +151,7 @@ def campaigns_create(
 def campaigns_preview(
     campaign_id: int,
     _principal: CurrentPrincipal = Depends(require_permission("crm.manage")),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return preview_campaign_audience(db, tenant, campaign_id)

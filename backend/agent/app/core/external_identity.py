@@ -1,8 +1,8 @@
-"""External identity profile, disabled by default. Identical in operational and agent.
+"""Who is asking, according to KronIAM. Disabled by default. Identical in operational and agent.
 
 Trust comes only from configuration: the issuer, introspection URL and audience are
 never read from the token. There is no cache, so a revocation applies to the next
-request, and no failure ever falls back to the other issuer.
+request, and no failure ever lets anyone in.
 
 401 means that the token is not valid, 403 that the organization or the person may not use the tenant, and
 503 that nobody could tell: the session is still good and the request can be repeated.
@@ -77,22 +77,15 @@ def validate_settings(settings) -> None:
         raise ValueError("external identity requires a resource, an organization, a client and its secret")
     if hasattr(settings, "operational_service_url") and not settings.internal_token:
         raise ValueError("external identity requires internal_token to ask Operational")
-    if secret in settings.internal_token.split():
+    # `internal_token` is of Agent and `bff_caller_token` of Operational.
+    if any(secret in getattr(settings, name, "").split() for name in ("internal_token", "bff_caller_token")):
         raise ValueError("external identity secrets must be independent")
-    if settings.external_identity_issuer in {settings.jwt_issuer, *settings.jwt_legacy_issuers}:
-        raise ValueError("external issuer must differ from Auth")
-    if not settings.jwt_revocation_required:
-        raise ValueError("external identity requires jwt_revocation_required")
 
 
-def uses_external_identity(settings, request: Request) -> bool:
-    """The channel decides the issuer, never the token, and there is no second attempt with the other one."""
-    channel = request.headers.getlist(CHANNEL_HEADER)
-    if not channel:
-        return False
-    if channel != [CHANNEL] or not settings.external_identity_enabled:
+def require_channel(settings, request: Request) -> None:
+    """The session backend marks its requests, and only those are of a person. The shape of the token says nothing."""
+    if request.headers.getlist(CHANNEL_HEADER) != [CHANNEL] or not settings.external_identity_enabled:
         raise HTTPException(401, "Identity channel not accepted")
-    return True
 
 
 def _post(url: str, data: bytes, headers: dict[str, str]) -> tuple[int, Any]:
@@ -201,17 +194,3 @@ def external_principal(settings, request: Request, token: str) -> tuple[dict[str
     return context, {
         "iss": claims["iss"], "sub": claims["sub"], "exp": claims["exp"], "second_factor_at": second_factor_at,
     }
-
-
-def require_auth_authority(settings, claims: dict[str, Any]) -> None:
-    """While both issuers coexist, a valid Auth token also needs Auth to own the actor."""
-    if not settings.external_identity_enabled:
-        return
-    actor = str(claims["user_id"])
-    status = 403
-    if re.fullmatch(r"[1-9][0-9]{0,17}", actor):
-        status, _ = _ask_authority(settings, "auth", {"actor_id": int(actor), "issued_at": float(claims["iat"])})
-    if status == 403:
-        raise HTTPException(401, "Token authority cannot be confirmed")
-    if status != 200:
-        raise HTTPException(503, "Identity context unavailable")

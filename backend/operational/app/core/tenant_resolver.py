@@ -73,7 +73,7 @@ def tenant_with_permission(permission: str):
     return dependency
 
 
-resolve_tenant_from_jwt = tenant_with_permission("users.read")
+resolve_tenant_member = tenant_with_permission("users.read")
 resolve_crm_editor = tenant_with_permission("crm.manage")
 resolve_agent_editor = tenant_with_permission("agents.create")
 resolve_audit_reader = tenant_with_permission("audit.read")

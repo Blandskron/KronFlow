@@ -2,45 +2,11 @@
 
 Microservicio FastAPI de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) que mantiene datos operacionales aislados en un schema PostgreSQL 18 por tenant (`tenant_schema_v22`, migraciones repetibles `v3–v22`). Expone lectura/escritura para el CRM, bandeja HITL, pipeline comercial, plataforma multi-agente, workflows DAG, Tool Hub/MCP, webchat, comercio/voz, campañas y privacidad ARCOP-B, ingesta omnicanal durable y endpoints internos de aprovisionamiento, migración y contexto RAG.
 
-## Ensayo administrativo de migración (tarea 11)
-
-> Esta sección y la siguiente describen el traslado desde Auth, que ya no hace falta: no hay usuarios que mover. Se retiran con `backend/auth`.
-
-El [importador](scripts/import_admin_v1.py) trabaja fuera de la aplicación. Sus [tablas](app/services/admin_snapshot.py) viven en el schema `product_admin`, separadas de Base y de los schemas tenant, con [migraciones propias](app/services/admin_migrations.py) que no alteran `v3–v22`. No se crean al arrancar, no aparecen en OpenAPI y ninguna ruta pública las consulta. El ID original del usuario identifica al actor. La pareja única `(kronflow-auth, str(user_id))` identifica su procedencia en v1, sin inferir cuentas por correo ni emitir tokens.
-
-1. **Origen aislado.** En una exportación limpia del repositorio con Django configurado únicamente contra una copia sintética autorizada, ejecutar desde la raíz con el entorno Python de Auth y el directorio backend/auth en PYTHONPATH. Usar un directorio privado cifrado fuera de Git y un nombre nuevo. El [adaptador](../../deploy/bootstrap/export_admin_v1.py) solo consulta campos permitidos, en una transacción de lectura repetible en PostgreSQL.
-
-   ```sh
-   PYTHONPATH=backend/auth DJANGO_SETTINGS_MODULE=config.settings.base python -c "import django; django.setup(); from deploy.bootstrap.export_admin_v1 import export_admin; export_admin('/transfer/admin-v1.json')"
-   ```
-
-2. **Transferencia controlada.** El JSON `kronflow-admin/v1` contiene PII administrativa. Restringir acceso, autenticar el canal y verificar su integridad antes de cargar. La huella local solo detecta cambios entre reintentos. El archivo incluye actors, tenants, memberships, invitations, permissions, roles, role_permissions y membership_roles. Se conservan estados, IDs, referencias y fechas ISO con zona. Las invitaciones conservan metadatos sin hash ni capacidad de canje. No viajan sesiones, contraseñas, factores, claves, tokens, schemas ni datos CRM. El proceso carga todo el archivo en memoria.
-3. **Validación en destino.** Desde backend/operational ejecutar `python -m scripts.import_admin_v1 /transfer/admin-v1.json`. Por defecto valida y ensaya en SQLite en memoria sin leer la URL operativa. Rechaza versiones, campos o tipos inesperados, duplicados, referencias ausentes y cruces de tenant. Inactivos y revocados permanecen registrados para conciliación.
-4. **Carga en PostgreSQL.** Inyectar `PRODUCT_ADMIN_DATABASE_URL` por el gestor de secretos, con controlador `postgresql+psycopg` y un rol sin permisos en Auth. Nunca se usa `DATABASE_URL` en su lugar. Añadir `--apply` al comando anterior: migra el schema y carga la copia. Se rechaza si el escritor ya cambió alguna vez. Comparar su informe de recuentos por tenant en dos ejecuciones. Para actualizar un almacén existente, ejecutar `python -m scripts.migrate_product_admin`.
-5. **Reanudación y reversión.** El manifiesto y los datos globales se confirman juntos. Cada tenant se confirma íntegro. Reintentar con los mismos bytes verifica las filas ya escritas y completa solo los tenants pendientes. Si cambia el origen o diverge el destino, detener el proceso y preparar otra base. Para revertir, detener el comando, retirar el acceso de preparación y aislar esa base. No modificar Auth ni restaurar datos sobre el CRM. Aplicar la política de retención al archivo y la copia.
-
-Prueba focalizada desde backend/operational con `python -m unittest discover -s tests -p test_admin_snapshot.py -v`. Configurar KRONFLOW_TEST_POSTGRES_BIN como en CI para incluir el ensayo PostgreSQL descartable.
-
-## Escritor administrativo aislado
-
-Iniciar desde backend/operational `python -m uvicorn app.admin_pilot:app --host 127.0.0.1 --port 18091` en una red privada, con `PRODUCT_ADMIN_DATABASE_URL` y un `ADMIN_PILOT_INTERNAL_TOKEN` dedicado, distinto de los demás secretos. No publicar el puerto. El proceso no arranca su almacén si el schema no está en la versión esperada. No carga claves de firma ni abre conexión a la base de Auth. Está apagado por defecto y Compose no lo incluye.
-
-Los POST privados `/internal/admin/v1/{action}` exigen X-Internal-Token. El [escritor](app/services/admin_writer.py) separa dos grupos.
-
-| Acciones | Alcance |
-| --- | --- |
-| `lookup`, `change`, `settle`, `status` | Las usa cada petición. Leen y escriben solo las filas, tenants y personas afectadas |
-| `compare`, `freeze`, `sync`, `activate`, `rollback`, `cancel` | Las usa el operador para mover el escritor. Comparan el conjunto completo por huella |
-
-Los permisos efectivos son la intersección entre los del rol y los derechos de la suscripción. Una persona o membresía inactiva no recibe ninguno.
-
-En product, `change` recibe la versión anterior y la nueva de cada fila. Si la anterior no coincide con la guardada, se rechaza todo. También se comprueban referencias, propietario activo, aislamiento y estados terminales de invitaciones. Cada cambio reserva sus tenants y personas hasta que `settle` lo confirma o lo deshace, así que dos tenants distintos no se esperan. Si se pierde la confirmación, el registro de Auth decide en la siguiente operación. Mientras tanto, ese tenant deniega el acceso a las identidades externas. No hay atomicidad distribuida con correo, Redis ni provisión de runtime. Ver [secuencia de corte y regreso](../auth/README.md#piloto-administrativo-de-la-tarea-12).
-
 ## Personas, empresas y equipo de KronIAM
 
 KronIAM dice quién es la persona. Su empresa, su rol y su plan son de este servicio y viven en `product_admin`. La identidad es la pareja `(issuer, sub)`: un correo igual no une dos cuentas ni da acceso a nada.
 
-**Qué emisor vale.** En Compose, solo KronIAM: la petición debe llevar `X-KronFlow-Identity: kroniam`, que añade el BFF. Sin esa cabecera, `401`: sin una clave `JWT_PUBLIC_KEY`, se rechaza todo JWT de versiones anteriores. Un token no válido o de otra organización se rechaza; si KronIAM no responde, `503`. Los roles se leen en cada petición: retirar uno rige en la siguiente. [Variables](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
+**Qué emisor vale.** En Compose, solo KronIAM: la petición debe llevar `X-KronFlow-Identity: kroniam`, que añade el BFF. Sin esa cabecera, `401`. Un token no válido o de otra organización se rechaza; si KronIAM no responde, `503`. Los roles se leen en cada petición: retirar uno rige en la siguiente. [Variables](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
 
 | Ruta | Quién | Uso |
 | --- | --- | --- |
@@ -54,7 +20,7 @@ KronIAM dice quién es la persona. Su empresa, su rol y su plan son de este serv
 | `GET`, `PATCH /api/v1/me`, `PUT`, `DELETE /api/v1/me/avatar` | La propia persona | Preferencias y foto |
 | `GET /api/v1/contact/csrf`, `POST /api/v1/contact/messages` | Público, por la landing | [Formulario](#contacto-de-la-landing) |
 | `GET /media/{nombre}` | Público | Fotos y logos, con nombres imposibles de adivinar |
-| `POST /internal/identity/v1/…` | BFF, y Agent solo `context` y `auth` | Sesión, alta de empresa, invitaciones, datos propios y [administración](#administración-de-la-instalación) |
+| `POST /internal/identity/v1/…` | BFF, y Agent solo `context` | Sesión, alta de empresa, invitaciones, datos propios y [administración](#administración-de-la-instalación) |
 
 - **Alta:** empresa, cuatro roles, propietario y schema se confirman juntos o no queda nada. Repetirla devuelve la misma. Una persona puede crear tres como máximo.
 - **Invitación:** enlace de un solo uso con caducidad, del que solo se guarda la huella. Entra quien demuestra en KronIAM el correo invitado. Si no lo tiene verificado, pide entrar y alguien del equipo lo aprueba. El correo sale por el worker, que borra el enlace al terminar. Sin `APP_PUBLIC_URL` no se puede invitar.
@@ -164,11 +130,9 @@ En Compose el servicio se llama `operational` (alias de red `kronflow-operationa
 | `AGENT_CALLER_TOKEN`, `BAILEYS_INTERNAL_TOKEN`, `MAIL_CALLER_TOKEN`, `BFF_CALLER_TOKEN`, `OPERATOR_TOKEN` | [Credenciales que recibe](../../deploy/README.md#credenciales-entre-servicios). Cada una abre solo sus rutas |
 | `AGENT_SERVICE_TOKEN`, `BAILEYS_SERVICE_TOKEN` | Credenciales que envía a Agent y a Baileys. Sin la primera, el webchat usa la respuesta fija |
 | `METRICS_ENABLED` | `false` desactiva `/internal/metrics` (por defecto `true`) |
-| `JWT_*`, `INTERNAL_TOKEN` | Solo de versiones con Auth. Compose no las configura y sin ellas se rechaza a ese emisor |
 | `CORS_ALLOWED_ORIGINS` | Origenes web permitidos |
 | `OPERATIONAL_PORT` | Puerto host de Compose; no lo lee FastAPI |
 | `ATTACHMENT_STORAGE_DIR` | Directorio de adjuntos privados. La imagen usa `/var/lib/kronflow/attachments` (volumen `kronflow-operational-attachments`, compartido con el worker porque los barridos de retención y borrado eliminan esos archivos) |
-| `JWT_REVOCATION_REQUIRED` | Obligatorio con KronIAM |
 | `CONTACT_NOTIFY_TO`, `CONTACT_RETENTION_DAYS` | Aviso de los mensajes del formulario público y días que se guardan, 180 por defecto |
 | `PUBLIC_FORM_RATE_LIMIT_PER_MINUTE` | Envíos anónimos por formulario e IP por minuto (por defecto `10`; Redis si `REDIS_URL` está definido) |
 | `CREDENTIAL_RATE_LIMIT_PER_MINUTE` | Peticiones por credencial de integración (leads, MCP y voz) por minuto. Por defecto `600`; al superarlo responde `429` con `Retry-After` |

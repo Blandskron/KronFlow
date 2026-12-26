@@ -22,9 +22,8 @@ class Cycle5LifecycleTests(unittest.TestCase):
         self.assertIn("get", paths["/api/v1/operational/retention-policy"])
         self.assertIn("put", paths["/api/v1/operational/retention-policy"])
 
-        # PRV-018: Internal tenant schema purge endpoint registered.
-        self.assertIn("/internal/tenants/{tenant_id}/purge", paths)
-        self.assertIn("delete", paths["/internal/tenants/{tenant_id}/purge"])
+        # PRV-018: the administrator of the installation purges a company, through the BFF (see test_platform).
+        self.assertIn("post", paths["/internal/identity/v1/platform/{action}"])
 
         # PRV-019: Tombstones store irreversible 64-char SHA-256 hashes (no raw PII).
         tomb_cols = set(PrivacyErasureTombstone.__table__.c.keys())

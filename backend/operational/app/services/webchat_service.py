@@ -377,7 +377,7 @@ def _default_reply(
     agent_url = get_settings().agent_core_url.strip()
     service_token = get_settings().agent_service_token.strip()
     if agent_url and service_token:
-        # Internal route: the agent authenticates Operational by X-Internal-Token, never by user JWT.
+        # Internal route: the agent authenticates Operational by X-Internal-Token, never by the token of a person.
         try:
             res = request_internal(
                 "POST",

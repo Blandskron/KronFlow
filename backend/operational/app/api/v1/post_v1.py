@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.post_v1 import (
     AppointmentConfirmIn,
     AppointmentOut,
@@ -131,7 +131,7 @@ def attachments_download(
     attachment_id: int,
     resource_type: Literal["conversation", "contact", "opportunity"] = Query(...),
     resource_id: int = Query(..., ge=1),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     meta, data = read_private_attachment_bytes(
@@ -157,7 +157,7 @@ def attachments_get(
     attachment_id: int,
     resource_type: Literal["conversation", "contact", "opportunity"] = Query(...),
     resource_id: int = Query(..., ge=1),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return get_private_attachment(db, tenant, attachment_id, resource_type=resource_type, resource_id=resource_id)
@@ -166,7 +166,7 @@ def attachments_get(
 @router.post("/scheduling/simulate", response_model=AppointmentSimulateOut)
 def scheduling_simulate(
     payload: AppointmentSimulateIn,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return simulate_appointment_slot(

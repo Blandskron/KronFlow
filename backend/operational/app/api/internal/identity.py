@@ -14,7 +14,7 @@ from app.schemas.company import (
     CompanySearch, ContactPerson, EventSearch, ExternalPerson, Invited, MessageReview, MessageSearch, NewCompany, NewPlan,
     NewStatus, PlatformCall, ProvenPerson, Purge,
 )
-from app.schemas.identity import AuthAuthority, ExternalSession, ExternalSubject
+from app.schemas.identity import ExternalSession, ExternalSubject
 from app.services import account, companies, platform_admin, team
 from app.services import identity_authority as identity
 from app.services import tenant_lifecycle
@@ -139,17 +139,10 @@ def context(body: ExternalSubject, settings: Settings = Depends(get_settings)):
     return {**found, "second_factor_at": given}
 
 
-@router.post("/auth", dependencies=[Depends(internal_caller("agent"))])
-def auth_authority(body: AuthAuthority):
-    decide(identity.check_auth, body.actor_id, body.issued_at)
-    return {"authority": "auth"}
-
-
 def answer(settings, action, body):
-    """The same two decisions for the requests of this API, without leaving the process."""
+    """The same decision for the requests of this API, without leaving the process."""
+    assert action == "context"
     try:
-        if action == "context":
-            return 200, context(ExternalSubject(**body), settings)
-        return 200, auth_authority(AuthAuthority(**body))
+        return 200, context(ExternalSubject(**body), settings)
     except HTTPException as error:
         return error.status_code, None

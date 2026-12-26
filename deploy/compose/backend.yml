@@ -18,7 +18,6 @@ services:
       AGENT_CORE_URL: ${AGENT_CORE_URL:-http://agent:8002}
       # The people come from KronIAM. init writes the client, its secret and the organization.
       EXTERNAL_IDENTITY_ENABLED: ${EXTERNAL_IDENTITY_ENABLED:-true}
-      JWT_REVOCATION_REQUIRED: "true"
       EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       EXTERNAL_IDENTITY_INTROSPECTION_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}/oauth/introspect
       EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
@@ -125,7 +124,6 @@ services:
       CHAT_COMPLETION_TIMEOUT_SECONDS: ${CHAT_COMPLETION_TIMEOUT_SECONDS:-60}
       # The people come from KronIAM. init writes the client, its secret and the organization.
       EXTERNAL_IDENTITY_ENABLED: ${EXTERNAL_IDENTITY_ENABLED:-true}
-      JWT_REVOCATION_REQUIRED: "true"
       EXTERNAL_IDENTITY_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       EXTERNAL_IDENTITY_INTROSPECTION_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}/oauth/introspect
       EXTERNAL_IDENTITY_PRIVATE_HOSTS: kroniam,operational
@@ -143,7 +141,6 @@ services:
       start_period: 10s
     restart: unless-stopped
     networks:
-      cache:
       egress:
       identity:
       services:

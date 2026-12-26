@@ -28,17 +28,7 @@ class Settings(BaseSettings):
     baileys_internal_token: str = ""  # Received from Baileys.
     operator_token: str = ""  # Metrics.
     metrics_enabled: bool = True
-    jwt_public_key: str = ""
-    jwt_public_key_path: str = ""
-    jwt_algorithm: str = "RS256"
-    jwt_audience: str = "kronflow"
-    jwt_issuer: str = "kronflow-auth"
-    # Accepted (never emitted) until tokens minted before the KronFlow rename expire.
-    jwt_legacy_issuers: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron-auth-service"])
-    jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
-    redis_url: str = ""
-    jwt_revocation_required: bool = False
-    # KronIAM. Disabled by default; Compose enables it, next to Auth until Auth is removed.
+    # KronIAM. Disabled by default; Compose enables it: nothing else identifies a person.
     external_identity_enabled: bool = False
     external_identity_issuer: str = ""
     external_identity_introspection_url: str = ""
@@ -72,7 +62,7 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    @field_validator("cors_allowed_origins", "allowed_upload_extensions", "jwt_legacy_issuers", "jwt_legacy_audiences", mode="before")
+    @field_validator("cors_allowed_origins", "allowed_upload_extensions", mode="before")
     @classmethod
     def split_list(cls, value):
         if isinstance(value, (list, tuple, set)):

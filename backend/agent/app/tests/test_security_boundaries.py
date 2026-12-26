@@ -1,11 +1,7 @@
 from io import BytesIO
-import time
 import zipfile
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives import serialization
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
@@ -21,17 +17,13 @@ def request(path="/api/v1/context/documents/upload"):
     return Request({"type": "http", "method": "POST", "path": path, "headers": []})
 
 
-def test_refresh_wrong_audience_and_malformed_credentials_rejected():
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    settings = Settings(_env_file=None, jwt_public_key=key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode(), allow_insecure_tenant_header=True)
-    claims = {"user_id": "1", "tenant_id": "1", "jti": "test", "iat": int(time.time()), "exp": int(time.time()) + 60, "iss": settings.jwt_issuer, "aud": settings.jwt_audience, "token_type": "access"}
-    bearer = lambda c: "Bearer " + jwt.encode(c, key, algorithm="RS256")
-    assert get_current_principal(request(), bearer(claims), None, settings).tenant_id == "1"
-    for change in ({"token_type": "refresh"}, {"exp": 1}, {"aud": "other"}, {"token_type": None}):
-        with pytest.raises(HTTPException):
-            get_current_principal(request(), bearer({**claims, **change}), "1", settings)
-    with pytest.raises(HTTPException):
-        get_current_principal(request(), "Bearer invalid", "1", settings)
+def test_a_token_is_never_replaced_by_the_development_header():
+    settings = Settings(_env_file=None, allow_insecure_tenant_header=True)
+    assert get_current_principal(request(), None, "1", settings).tenant_id == "1"
+    for credential in ("Bearer invalid", "Bearer a.b.c", "Basic abc"):
+        with pytest.raises(HTTPException) as error:
+            get_current_principal(request(), credential, "1", settings)
+        assert error.value.status_code == 401
 
 
 def test_viewer_rejected_before_context_write_and_authorized_user_keeps_access(monkeypatch):

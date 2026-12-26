@@ -10,14 +10,13 @@ from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy.orm import Session
 
-from app.api.internal import landing
 from app.api.internal.identity import decide
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.network import client_address
 from app.core.rate_limit import get_limiter
 from app.schemas.company import valid_email
-from app.services import companies
+from app.services import companies, landing_messages
 
 router = APIRouter(prefix="/api/v1/contact", tags=["Contact"])
 public_router = APIRouter(prefix="/api/v1/public", tags=["Contact"])
@@ -87,7 +86,7 @@ def send_message(
         "user_agent": request.headers.get("user-agent", "")[:1000],
     }
     with db.begin():
-        return landing.execute(db, "submit", {"key": str(body.submission_id), "form": form}, settings)
+        return landing_messages.execute(db, "submit", {"key": str(body.submission_id), "form": form}, settings)
 
 
 @public_router.get("/privacy-profile/{slug}")

@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from app.api.internal.landing import deliver_contact
+from app.services.landing_messages import deliver_contact
 from app.core.config import get_settings
 from app.core.database import SessionLocal, create_public_tables
 from app.core.json_logs import configure_json_logs

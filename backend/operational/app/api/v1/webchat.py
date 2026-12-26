@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.network import client_address
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.webchat import (
     WebchatMessageCreateIn,
     WebchatMessageListOut,
@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/v1", tags=["Webchat"])
 
 @router.get("/webchat/widgets", response_model=list[WebchatWidgetOut])
 def list_widgets_endpoint(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_webchat_widgets(db, tenant)

@@ -50,7 +50,6 @@ Capturas reales de los builds de producción con datos sintéticos (1440 × 900)
 ```text
 KronFlow/
 ├── backend/
-│   ├── auth/                  # Sin uso: sustituido por KronIAM y Operational, pendiente de borrar
 │   ├── operational/           # CRM multi-schema PG18, empresas, equipos, planes, inbox HITL, campañas y privacidad (FastAPI)
 │   ├── agent/                 # Runtime conversacional omnicanal, RAG y simulador IA (FastAPI)
 │   ├── bff/                   # Sesión del navegador con KronIAM, sin tokens en el CRM (FastAPI)
@@ -146,8 +145,8 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Protocolo Agents-First](AGENTS.md) | Mapa operativo del monorepo, invariantes, comandos de validación y skills (`.agents/skills/`) |
 | [Arquitectura e integración](ARCHITECTURE.md) | Topología de servicios, diagrama de flujo, fronteras de contratos HTTP/eventos y [roadmap de migración a KronIAM](ARCHITECTURE.md#roadmap-de-migración-a-kroniam) |
 | [Despliegue y operaciones](deploy/README.md) | Stacks Compose modulares, volúmenes persistentes, seguridad y validación smoke |
-| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [auth](backend/auth/README.md) · [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [bff](backend/bff/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
-| Auditorías backend | Un informe por servicio (hallazgos, endpoints, integraciones, pruebas y pendientes): [auth](backend/auth/AUDIT.md) · [operational](backend/operational/AUDIT.md) · [agent](backend/agent/AUDIT.md) · [mail](backend/mail/AUDIT.md) · [baileys](backend/baileys/AUDIT.md) |
+| [Microservicios backend](backend/operational/README.md) | Guías por servicio: [operational](backend/operational/README.md) · [agent](backend/agent/README.md) · [bff](backend/bff/README.md) · [mail](backend/mail/README.md) · [baileys](backend/baileys/README.md) |
+| Auditorías backend | Un informe por servicio (hallazgos, endpoints, integraciones, pruebas y pendientes): [operational](backend/operational/AUDIT.md) · [agent](backend/agent/AUDIT.md) · [mail](backend/mail/AUDIT.md) · [baileys](backend/baileys/AUDIT.md) |
 | [Frontends Angular 21](frontend/app/README.md) | Guías por SPA: [CRM App](frontend/app/README.md) · [Landing Pública](frontend/landing/README.md) |
 | [Design System](frontend/design-system/DESIGN_SYSTEM.md) | [Tokens](frontend/design-system/DESIGN_TOKENS.md) · [Atomic Design](frontend/design-system/ATOMIC_DESIGN.md) · [Catálogo](frontend/design-system/COMPONENT_CATALOG.md) · [Marca](frontend/design-system/BRAND_GUIDELINES.md) · [UX/UI](frontend/design-system/UX_UI_GUIDELINES.md) |
 | [Auditoría frontend](frontend/audit/FINAL_REPORT.md) | [Auditoría](frontend/audit/FRONTEND_AUDIT.md) · [Arquitectura](frontend/audit/FRONTEND_ARCHITECTURE.md) · [Landing](frontend/audit/LANDING_STRATEGY.md) · [Accesibilidad](frontend/audit/ACCESSIBILITY_REPORT.md) · [Rendimiento](frontend/audit/PERFORMANCE_REPORT.md) · [Pruebas](frontend/audit/TEST_REPORT.md) · [Roadmap](frontend/audit/ROADMAP.md) |

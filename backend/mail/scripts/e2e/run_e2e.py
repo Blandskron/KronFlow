@@ -1,8 +1,8 @@
 # ruff: noqa: S110, BLE001, SIM115, PLW1510, C408 - disposable test harness
-"""E2E: real uvicorn mail + real Redis (Docker) + HTTPS Resend stub, driven by the real auth and operational clients.
+"""E2E: real uvicorn mail + real Redis (Docker) + HTTPS Resend stub, driven by the real client of operational.
 
 No mail leaves the machine: Resend is replaced by ``stub_resend.py`` (self-signed HTTPS on 127.0.0.1).
-Needs Docker (``redis:7``), the auth and operational dependencies and ``cryptography``.
+Needs Docker (``redis:7``), the operational dependencies and ``cryptography``.
 Run from the repository root:
 
     python backend/mail/scripts/e2e/run_e2e.py . <empty work dir>
@@ -23,10 +23,10 @@ from types import SimpleNamespace
 REPO = os.path.abspath(sys.argv[1]); OUT = os.path.abspath(sys.argv[2])
 # Work from the scratch dir so no service settings pick up a private .env from the checkout.
 os.chdir(OUT)
-MAIL = f"{REPO}/backend/mail"; AUTH = f"{REPO}/backend/auth"; OPS = f"{REPO}/backend/operational"
+MAIL = f"{REPO}/backend/mail"; OPS = f"{REPO}/backend/operational"
 REDIS_PORT, STUB_PORT, MAIL_PORT = 56379, 58443, 58025
 GW = f"http://127.0.0.1:{MAIL_PORT}"
-AUTH_KEY, OPS_KEY = "e2e-auth-client-key", "e2e-operational-client-key"
+OPS_KEY = "e2e-operational-client-key"
 WH_SECRET = "whsec_" + base64.b64encode(b"e2e-webhook-signing-key-32-bytes").decode()
 results = []
 
@@ -58,8 +58,7 @@ env = dict(os.environ, APP_ENV="production", PORT=str(MAIL_PORT), REDIS_URL=f"re
     RESEND_BASE_URL=f"https://127.0.0.1:{STUB_PORT}", RESEND_API_KEY="e2e-resend-test-key", SSL_CERT_FILE=f"{OUT}/cert.pem",
     RESEND_WEBHOOK_SECRET=WH_SECRET,
     EMAIL_SENDERS_JSON=json.dumps({"kronflow": {"from": "KronFlow <no-reply@example.com>"}}),
-    INTERNAL_CLIENTS_JSON=json.dumps({"auth": {"api_key": AUTH_KEY, "allowed_senders": ["kronflow"]},
-                                      "operational": {"api_key": OPS_KEY, "allowed_senders": ["kronflow"]}}))
+    INTERNAL_CLIENTS_JSON=json.dumps({"operational": {"api_key": OPS_KEY, "allowed_senders": ["kronflow"]}}))
 
 def start_mail():
     p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(MAIL_PORT)],
@@ -76,22 +75,6 @@ try:
     time.sleep(1)
     mail = start_mail()
     s, body, _ = http("GET", "/ready"); check("ready with real Redis + provider config", s == 200, body)
-
-    # --- auth: real EmailGatewayBackend through Django ---
-    auth_env = dict(os.environ, DJANGO_DEBUG="True", JWT_PRIVATE_KEY_PATH="keys/jwt_private.pem", JWT_PUBLIC_KEY_PATH="keys/jwt_public.pem",
-        EMAIL_BACKEND="apps.shared.email_backend.EmailGatewayBackend", MAIL_GATEWAY_URL=GW, MAIL_INTERNAL_API_KEY=AUTH_KEY, MAIL_SENDER_KEY="kronflow", EMAIL_TIMEOUT="10")
-    code = ("from django.core.mail import EmailMultiAlternatives\n"
-            "m = EmailMultiAlternatives('Verifica tu correo', 'texto', 'ignored@example.com', ['Persona <signup@example.com>'])\n"
-            "m.attach_alternative('<p>html</p>', 'text/html')\n"
-            "print('SENT', m.send())\n"
-            "from apps.shared.email_backend import EmailGatewayError\n"
-            "from django.core.mail import send_mail\n"
-            "try:\n  send_mail('x', 'y', 'f@example.com', ['reject@example.com'])\nexcept EmailGatewayError as e:\n  print('REJECTED', e)\n")
-    r = subprocess.run([sys.executable, "manage.py", "shell", "-c", code], cwd=AUTH, env=auth_env, capture_output=True, text=True, timeout=120)
-    check("auth backend delivers through gateway", "SENT 1" in r.stdout, r.stdout.strip()[-200:] + r.stderr[-300:])
-    check("auth surfaces provider rejection as EmailGatewayError (HTTP 422)", "REJECTED Email gateway returned HTTP 422" in r.stdout)
-    sent = [e for e in stub_log() if e["to"] == ["signup@example.com"]]
-    check("Resend got one auth message with auth-scoped key", len(sent) == 1 and sent[0]["idem"].startswith("auth:kronflow-"), sent)
 
     # --- operational: real StdlibOutboxTransport ---
     sys.path.insert(0, OPS)
@@ -133,7 +116,7 @@ try:
     check("idempotency survives restart (Redis)", f.status_code == 200 and f.body["duplicate"] is True, f)
 
     # --- correlation id ---
-    s, _, hdr = http("POST", "/api/v1/emails/send", {"sender_key": "kronflow", "to": ["trace@example.com"], "subject": "t", "text": "t", "idempotency_key": "trace-key-1"}, {"Authorization": f"Bearer {AUTH_KEY}", "X-Request-ID": "e2e-req-1"})
+    s, _, hdr = http("POST", "/api/v1/emails/send", {"sender_key": "kronflow", "to": ["trace@example.com"], "subject": "t", "text": "t", "idempotency_key": "trace-key-1"}, {"Authorization": f"Bearer {OPS_KEY}", "X-Request-ID": "e2e-req-1"})
     check("X-Request-ID echoed", s == 200 and hdr.get("x-request-id") == "e2e-req-1", hdr)
 
     # --- Redis outage ---
@@ -147,8 +130,8 @@ try:
     s3, _, _ = http("GET", "/ready"); check("recovers after Redis returns", s3 == 200)
 
     log_text = open(f"{OUT}/mail.log", encoding="utf-8", errors="replace").read()
-    check("mail logs contain no recipient addresses", "lead@example.com" not in log_text and "signup@example.com" not in log_text)
-    check("mail logs contain no API keys", AUTH_KEY not in log_text and OPS_KEY not in log_text and "e2e-resend-test-key" not in log_text)
+    check("mail logs contain no recipient addresses", "lead@example.com" not in log_text)
+    check("mail logs contain no API keys", OPS_KEY not in log_text and "e2e-resend-test-key" not in log_text)
 finally:
     if mail: mail.terminate()
     stub.terminate()

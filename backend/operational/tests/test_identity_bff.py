@@ -21,6 +21,7 @@ from app.main import app
 from app.services import identity_authority as identity
 from app.services.admin_snapshot import SnapshotError, actors, memberships
 from app.services.identity_authority import external_session
+from test_admin_store import link
 from test_external_identity import ISSUER, SUBJECT, IdentityCase
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -76,8 +77,7 @@ class ContextTests(IdentityCase):
         now = time.time()
         # Unknown: they may create a company or accept an invitation.
         self.assertEqual(external_session(self.db, ISSUER, SUBJECT, now), {"actor_id": None, "tenants": []})
-        identity.transition(self.db, actor, "linking", 0, ISSUER, SUBJECT, now=now - 20)
-        identity.transition(self.db, actor, "external", 1, now=now - 10)
+        link(self.db, actor, ISSUER, SUBJECT, now - 10)
         found = external_session(self.db, ISSUER, SUBJECT, now)
         self.assertEqual([t["tenant_id"] for t in found["tenants"]], [self.data["memberships"][0]["tenant_id"]])
         self.assertEqual(found["tenants"][0]["roles"], ["TENANT_OWNER"])
@@ -89,10 +89,10 @@ class ContextTests(IdentityCase):
 
     def linked(self):
         actor, now = self.data["actors"][0]["id"], time.time()
-        identity.transition(self.db, actor, "linking", 0, ISSUER, SUBJECT, now=now - 20)
+        link(self.db, actor, ISSUER, SUBJECT, now - 20, "blocked")
         with self.assertRaises(identity.Denied):
             external_session(self.db, ISSUER, SUBJECT, now)
-        identity.transition(self.db, actor, "external", 1, now=now - 10)
+        link(self.db, actor, ISSUER, SUBJECT, now - 10)
         return actor, now
 
     def test_only_who_nobody_suspended_has_a_session_without_companies(self):
@@ -116,7 +116,7 @@ class RouteTests(IdentityCase):
 
     def setUp(self):
         super().setUp()
-        settings = SimpleNamespace(internal_token="auth-example", agent_caller_token="agent-example", mail_caller_token="mail-example",
+        settings = SimpleNamespace(agent_caller_token="agent-example", mail_caller_token="mail-example",
                                    bff_caller_token="bff-example", operator_token="operator-example", baileys_internal_token="baileys-example")
         app.dependency_overrides[get_settings] = lambda: settings
         self.addCleanup(app.dependency_overrides.clear)
@@ -136,7 +136,7 @@ class RouteTests(IdentityCase):
 
     def test_only_the_bff_asks(self):
         with patch.object(route, "engine", self.db):
-            for token in ("", "auth-example", "agent-example", "operator-example"):
+            for token in ("", "unknown", "agent-example", "operator-example"):
                 self.assertIn(self.ask(token).status_code, (401, 403, 422))
             self.assertEqual(self.ask().json()["data"], self.NOBODY)
             self.assertEqual(self.ask(tenant_id=1).status_code, 422)
@@ -144,18 +144,14 @@ class RouteTests(IdentityCase):
     def test_the_context_is_only_for_the_other_api(self):
         body = {"issuer": ISSUER, "subject": SUBJECT, "issued_at": time.time(), "tenant_id": 1}
         with patch.object(route, "engine", self.db):
-            for path, sent in (("context", body), ("auth", {"actor_id": 9})):
-                for token, status in (("", 401), ("bff-example", 403), ("auth-example", 403), ("operator-example", 403)):
-                    answer = self.client.post(f"/internal/identity/v1/{path}", json=sent, headers={"X-Internal-Token": token})
-                    self.assertEqual(answer.status_code, status, (path, token))
+            for token, status in (("", 401), ("unknown", 401), ("bff-example", 403), ("operator-example", 403)):
+                answer = self.client.post("/internal/identity/v1/context", json=body, headers={"X-Internal-Token": token})
+                self.assertEqual(answer.status_code, status, token)
             headers = {"X-Internal-Token": "agent-example"}
             self.assertEqual(self.client.post("/internal/identity/v1/context", json=body, headers=headers).status_code, 403)
-            self.assertEqual(self.client.post("/internal/identity/v1/auth", json={"actor_id": 9}, headers=headers).json()["data"], {"authority": "auth"})
-            identity.transition(self.db, 9, "linking", 0, ISSUER, SUBJECT)
-            identity.transition(self.db, 9, "external", 1, now=time.time() - 60)
+            link(self.db, 9, ISSUER, SUBJECT, time.time() - 60)
             found = self.client.post("/internal/identity/v1/context", json=body, headers=headers).json()["data"]
             self.assertEqual((found["actor_id"], found["tenant_id"], found["second_factor_at"]), (9, 1, None))
-            self.assertEqual(self.client.post("/internal/identity/v1/auth", json={"actor_id": 9}, headers=headers).status_code, 403)
 
     def test_denied_and_unavailable_are_different(self):
         with patch.object(route, "engine", self.db):

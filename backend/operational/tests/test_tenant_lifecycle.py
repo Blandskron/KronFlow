@@ -1,14 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
-from fastapi import HTTPException, FastAPI
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import sessionmaker
 from test_message_identity import PostgresCase
-from app.api.internal.tenants import router
-from app.core.config import Settings, get_settings
-from app.core.database import get_db
+from app.core.config import Settings
 from app.services import tenant_lifecycle as lc
 
 
@@ -18,7 +16,6 @@ class LifecycleTests(PostgresCase):
             _env_file=None,
             tenant_lifecycle_enabled=True,
             tenant_lifecycle_demo=True,
-            internal_token="synthetic",
             baileys_service_url="http://connector.invalid",
         )
         self.factory = sessionmaker(bind=self.engine)
@@ -114,42 +111,13 @@ class LifecycleTests(PostgresCase):
                 [c.args[-1] for c in remote.call_args_list], ["GET", "POST", "GET"]
             )
 
-    def test_internal_only(self):
-        app = FastAPI()
-        app.include_router(router)
-        app.dependency_overrides[get_settings] = lambda: self.settings
-
-        def session():
-            with self.factory() as db:
-                yield db
-
-        app.dependency_overrides[get_db] = session
-        client = TestClient(app)
-        url = "/internal/tenants/405/lifecycle"
-        headers = {"X-Internal-Token": "synthetic", "Idempotency-Key": "first"}
-        payload = {"operation": "provision", "plan": "pro", "slug": "workspace"}
-        self.assertEqual(client.post(url, json=payload).status_code, 401)
-        self.assertEqual(
-            client.post(
-                url, headers=headers, json=dict(payload, schema_name="other")
-            ).status_code,
-            422,
-        )
-        self.assertEqual(
-            client.post(url, headers=headers, json=payload).status_code, 200
-        )
-        self.assertEqual(
-            client.post("/internal/tenants/405/suspend", headers=headers).status_code,
-            409,
-        )
-        self.assertEqual(
-            client.post(url, headers=headers, json={"operation": "purge"}).status_code,
-            403,
-        )
+    def test_a_command_cannot_name_a_schema_and_a_pause_stops_everything(self):
+        with self.assertRaises(ValidationError):
+            self.send(405, "provision", slug="workspace", plan="pro", schema_name="other")
         self.settings.tenant_lifecycle_paused = True
-        self.assertEqual(
-            client.post(url, headers=headers, json=payload).status_code, 503
-        )
+        with self.assertRaises(HTTPException) as paused:
+            self.provision(405)
+        self.assertEqual(paused.exception.status_code, 503)
 
     def test_concurrent_provision(self):
         with ThreadPoolExecutor(max_workers=2) as pool:

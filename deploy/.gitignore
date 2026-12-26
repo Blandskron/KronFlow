@@ -1,5 +1,6 @@
 .env
 .env.*
 !.env.example
+# Of versions that had Auth. Kept so that nobody publishes what is left in a checkout.
 data/jwt-keys/
 data/auth-media/

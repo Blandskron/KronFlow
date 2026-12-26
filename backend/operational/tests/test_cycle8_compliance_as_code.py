@@ -20,7 +20,7 @@ class Cycle8ComplianceAsCodeTests(unittest.TestCase):
         self.assertIn("test_pii_inventory_parity", privacy_steps)
         self.assertIn("test_pii_scrubber", privacy_steps)
         self.assertIn("test_cycle2_security_foundations", privacy_steps)
-        self.assertIn("apps.audit.tests", privacy_steps)
+        self.assertIn("test_external_identity", privacy_steps)
 
         # PRV-027: CycloneDX SBOM generation in web and whatsapp-lab jobs
         web_steps = " ".join(str(step.get("run", "")) for step in jobs["web"].get("steps", []))

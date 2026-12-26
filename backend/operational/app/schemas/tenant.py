@@ -25,17 +25,6 @@ class TenantRuntimeResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class TenantProvisionResponse(BaseModel):
-    runtime: TenantRuntimeResponse
-    ingest_key: str | None = None
-    created: bool
-
-
-class RotateIngestKeyResponse(BaseModel):
-    tenant_code: str
-    ingest_key: str
-
-
 class MigrateAllResponse(BaseModel):
     total: int
     success: int

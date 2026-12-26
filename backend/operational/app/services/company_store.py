@@ -1,7 +1,6 @@
 """What the product writes by itself in the administrative schema: people, companies and access.
 
-`admin_writer` moves and mirrors the rows of Auth. This module adds the ones that are born here, for
-people of KronIAM, in one transaction each: nothing stays half done.
+Each change of a person of KronIAM is one transaction: nothing stays half done.
 """
 
 import hashlib
@@ -56,7 +55,7 @@ installation = Table(
 # Far from the identifiers of Auth, which count from 1. Eight digits: the logs hide longer numbers as phones.
 new_ids = Sequence("new_ids", start=10_000_000, maxvalue=99_999_999, metadata=s.metadata)
 
-# The same roles and permissions as Auth. A test compares them.
+# Some codes protected things of Auth and no route asks for them now. The companies already have them.
 PERMISSIONS = (
     "users.read", "users.create", "roles.assign", "agents.create", "whatsapp.connect", "crm.manage", "audit.read",
     "auth.verify_token", "sessions.validate", "tenants.read", "tenants.manage", "members.manage", "signing_keys.rotate",
@@ -150,7 +149,7 @@ class Change:
 def adopt(conn):
     """The first company of a new installation makes the product the writer of these tables.
 
-    With data of Auth here, only the operator moves the writer (see `admin_writer.dispatch`).
+    A store with companies imported from Auth, by a version that still had it, is never adopted by accident.
     """
     mode = conn.scalar(select(s.writer.c.mode))
     if mode == "auth":

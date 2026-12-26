@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.ai_extensions import (
     AIUsageCreateIn,
     AIUsageOut,
@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api/v1", tags=["AI Extensions & Notifications"])
 def memory_list(
     conversation_id: int,
     limit: int = Query(default=20, ge=1, le=50),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_conversation_memory(db, tenant, conversation_id, limit=limit)
@@ -156,7 +156,7 @@ def ai_usage_create(
 @router.get("/analytics/ai-usage/summary", response_model=AIUsageSummaryOut)
 def ai_usage_summary(
     days: int = Query(default=30, ge=1, le=365),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return summarize_ai_usage(db, tenant, days=days)

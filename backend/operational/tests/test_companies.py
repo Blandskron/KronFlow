@@ -1,15 +1,13 @@
 """F5-01 and F5-02 on PostgreSQL: companies, plans, team and invitations of people of KronIAM."""
 
-import ast
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from sqlalchemy import func, inspect, select
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
@@ -23,14 +21,14 @@ from app.services import companies, company_store, team
 from app.services.admin_migrations import migrate
 from app.services.audit_event_catalog import EVENTS
 from app.services.company_store import Person, Refused, installation, invitation_access, is_administrator, people, signed_in
-from app.services.identity_authority import Denied, external_context, external_session, links, transition
+from app.services.identity_authority import Denied, external_context, external_session, links
 from app.services.outbox_dispatcher import TransportResult, run_worker_cycle
 from app.tenant_models.action_outbox import ActionOutboxJob
+from test_admin_store import link
 from test_message_identity import PostgresCase
 
 ISSUER = "https://id.example.test"
 CRM = "https://crm.example.test"
-AUTH = Path(__file__).resolve().parents[2] / "auth/apps"
 
 
 def someone(name="", verified=True, **changes):
@@ -119,8 +117,8 @@ class CreationTests(CompanyCase):
             schemas = db.scalars(select(TenantRuntime.schema_name).where(TenantRuntime.auth_tenant_id.in_(made))).all()
         self.assertEqual(len(set(schemas)), 3)
 
-    def test_an_address_of_auth_is_never_shared(self):
-        """Auth and the product keep separate companies over the same runtimes."""
+    def test_the_address_of_another_runtime_is_never_shared(self):
+        """An installation that had Auth keeps the runtimes of its companies."""
         with Session(self.engine) as db:
             companies.provision_tenant(db, companies.TenantProvisionRequest(auth_tenant_id=77, tenant_slug="compartida", plan="free"))
         tenant = self.company(name="Compartida")[2]
@@ -168,10 +166,10 @@ class CreationTests(CompanyCase):
 
     def test_a_withdrawn_person_creates_nothing(self):
         owner, actor, _ = self.company()
-        transition(self.engine, actor, "blocked", 1)
+        link(self.engine, actor, owner.issuer, owner.subject, time.time(), "blocked")
         with self.assertRaises(Denied):
             companies.create_company(self.engine, owner, CompanyCreate(name="Otra"))
-        transition(self.engine, actor, "external", 2)
+        link(self.engine, actor, owner.issuer, owner.subject, time.time())
         # A session from before the cut does not come back.
         with self.assertRaises(Denied):
             companies.create_company(self.engine, owner, CompanyCreate(name="Otra"))
@@ -214,23 +212,9 @@ class PlanTests(CompanyCase):
         self.assertTrue(is_administrator(self.engine, first.issuer, first.subject))
         self.assertFalse(is_administrator(self.engine, second.issuer, second.subject))
 
-    def test_the_same_roles_and_limits_as_auth(self):
-        def constants(path):
-            found = {}
-            for node in ast.parse((AUTH / path).read_text(encoding="utf-8")).body:
-                if isinstance(node, ast.Assign):
-                    code = compile(ast.Expression(node.value), path, "eval")
-                    try:
-                        found[node.targets[0].id] = eval(code, {"__builtins__": {}, "frozenset": frozenset, "set": set}, found)
-                    except Exception:  # Not a constant.
-                        continue
-            return found
-
-        rbac = constants("rbac/services.py")
-        self.assertEqual(list(company_store.PERMISSIONS), rbac["BASE_PERMISSIONS"])
-        self.assertEqual({k: list(v) for k, v in company_store.ROLES.items()}, rbac["BASE_ROLES"])
+    def test_every_plan_gives_the_same_and_only_the_state_of_the_company_closes_it(self):
         self.assertEqual(w.ENTITLEMENTS, set(company_store.PERMISSIONS))
-        # Auth gives every plan the same, and so does the product: only the state of the company closes it.
+        self.assertEqual(set().union(*company_store.ROLES.values()), set(company_store.PERMISSIONS))
         plans = {}
         for status in ("active", "suspended", "archived", "pending_purge"):
             for plan in ("free", "starter", "pro", "enterprise"):
@@ -497,7 +481,7 @@ class MailTests(CompanyCase):
 
 
 class AdoptionTests(CompanyCase):
-    def test_with_data_of_auth_only_the_operator_moves_the_writer(self):
+    def test_a_store_that_somebody_moved_is_never_adopted(self):
         with self.engine.begin() as conn:
             before = conn.execute(select(s.writer)).mappings().one()
             conn.execute(s.writer.update().values(mode="auth", revision=3))

@@ -46,13 +46,9 @@ def identity(path: Path, variable: str, default: str, legacy: str, legacy_volume
 
 
 # What each service may do in Redis: only its own prefixes and only the commands its code uses.
-# "%R~" is read only.
 TRANSACTION = "+multi +exec +discard"
-REVOCATIONS = ("kronflow:jwt_revoked:*", "flowkron:jwt_revoked:*")
-READ_REVOCATIONS = " ".join(f"%R~{pattern}" for pattern in REVOCATIONS)
 REDIS_RULES = {
-    "operational": f"~kronflow:ingest_rl:* {READ_REVOCATIONS} +get +mget +zadd +zcard +zremrangebyscore +expire {TRANSACTION}",
-    "agent": f"{READ_REVOCATIONS} +get +mget",
+    "operational": f"~kronflow:ingest_rl:* +zadd +zcard +zremrangebyscore +expire {TRANSACTION}",
     "mail": "~email-gateway:* +get +set +del +eval",
     # Browser sessions, encrypted with a key that only this service has.
     "bff": f"~kronflow:bff:* +get +getdel +set +del +exists +expire +hset +hgetall +sadd +srem +smembers +eval {TRANSACTION}",
@@ -68,8 +64,14 @@ def external_redis(variable: str) -> str:
     return "" if url.hostname in BUNDLED_REDIS and not url.password else value
 
 
+# For the revocation marks of Auth. The version that had it writes them again.
+RETIRED_REDIS = ("operational/jwt_revocation_redis_url", "agent/redis_url", "redis/agent_password")
+
+
 def initialize_redis(root: Path):
     redis = root / "redis"
+    for path in RETIRED_REDIS:
+        (root / path).unlink(missing_ok=True)
 
     def user(name: str, rules: str) -> str:
         password = credential(redis / f"{name}_password")
@@ -84,11 +86,7 @@ def initialize_redis(root: Path):
         return f"redis://{name}:{quote(password, safe='')}@redis:6379/{database}"
 
     external = external_redis("REDIS_URL")
-    revocations = external_redis("JWT_REVOCATION_REDIS_URL") or external
     write(root / "operational/redis_url", external or url("operational", 2))
-    # Where the revocation marks of the sessions of Auth were.
-    write(root / "operational/jwt_revocation_redis_url", revocations or url("operational", 0))
-    write(root / "agent/redis_url", revocations or url("agent", 0))
     write(root / "mail/redis_url", url("mail", 1))
     write(root / "bff/bff_redis_url", url("bff", 3))
 

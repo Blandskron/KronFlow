@@ -10,14 +10,13 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.internal import landing
 from app.core.security import RECENT_SECOND_FACTOR_SECONDS
 from app.public_models.landing_message import LandingMessage
 from app.public_models.product_privacy import ProductAudit
 from app.public_models.system_event import SystemEvent
 from app.public_models.tenant_runtime import TenantRuntime
 from app.services import admin_snapshot as s
-from app.services import product_media, tenant_lifecycle
+from app.services import landing_messages, product_media, tenant_lifecycle
 from app.services.company_store import Refused, changing, find_actor, installation, invitation_access, is_administrator, people
 from app.services.identity_authority import Denied, links
 from app.services.tenant_provisioning_service import create_system_event
@@ -164,7 +163,7 @@ def messages(engine, settings, by, status=None, before=None):
         rows = db.scalars(query).all()
         return {
             # Text: the identifier does not fit in a number of the browser in every case.
-            "items": [{**{key: getattr(row, key) for key in landing.EXPORT}, "id": str(row.id), "delivery": row.delivery} for row in rows[:PAGE]],
+            "items": [{**{key: getattr(row, key) for key in landing_messages.EXPORT}, "id": str(row.id), "delivery": row.delivery} for row in rows[:PAGE]],
             "more": len(rows) > PAGE,
         }
 
@@ -182,7 +181,7 @@ def review_message(engine, settings, by, message_id, status):
 def contact_data(engine, settings, by, email, erase=False):
     """Someone without an account asks for their data, or for their removal. The address is not recorded."""
     with Session(engine) as db, db.begin():
-        found = landing.execute(db, "erase" if erase else "export", {"email": email}, settings)
+        found = landing_messages.execute(db, "erase" if erase else "export", {"email": email}, settings)
         create_system_event(db, f"platform.contact.{'erased' if erase else 'exported'}", payload={
             "actor_id": by, "messages": found["deleted"] if erase else found["count"],
         })
@@ -265,7 +264,7 @@ def designate(engine, email, revoke=False):
 def forget_old_records(db, settings):
     """Hourly, from the worker: the periods of compliance/data_inventory.yaml."""
     limit = datetime.now(UTC)
-    contact = landing.execute(db, "retain", {"before": (limit - timedelta(days=settings.contact_retention_days)).isoformat()}, settings)
+    contact = landing_messages.execute(db, "retain", {"before": (limit - timedelta(days=settings.contact_retention_days)).isoformat()}, settings)
     year = limit - timedelta(days=365)
     audits = db.execute(delete(ProductAudit).where(ProductAudit.created_at < year)).rowcount
     old = db.execute(delete(SystemEvent).where(named(FORGOTTEN), SystemEvent.created_at < year)).rowcount

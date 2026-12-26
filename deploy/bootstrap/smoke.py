@@ -39,18 +39,17 @@ def check_redis_users(project, standard):
 
     assert "NOAUTH" in subprocess.run(compose + ["redis-cli", "get", "x"], capture_output=True, text=True, check=True).stdout
     owners = {
-        # Nobody writes them since Auth is gone.
-        "": (":1:smoke", "kronflow:jwt_revoked:smoke", "flowkron:jwt_revoked:smoke"),
+        "": (":1:smoke", "kronflow:another:smoke"),
         "operational": ("kronflow:ingest_rl:smoke",),
         "mail": ("email-gateway:smoke",),
         "bff": ("kronflow:bff:smoke",),
     }
     writes = ("set {} 1", "del {}", "zadd {} 1 a", "expire {} 1", "eval x 1 {}")
     expected = {}
-    for user in ("operational", "agent", "mail", "bff"):
+    for user in ("operational", "mail", "bff"):
         for owner, keys in owners.items():
             for key in keys:
-                expected[f"{user} get {key}"] = user == owner or ("jwt_revoked" in key and user in ("operational", "agent"))
+                expected[f"{user} {'zcard' if user == 'operational' else 'get'} {key}"] = user == owner
                 for command in writes:
                     if user != owner:
                         expected[f"{user} {command.format(key)}"] = False
@@ -87,13 +86,12 @@ def check_service_pairs(project, standard):
     missing = 999999999  # No such workspace: an accepted call changes nothing.
     operational, agent, baileys = "http://operational:8001", "http://agent:8002", "http://baileys:3001/internal/baileys"
     routes = [
-        (f"{operational}/internal/tenants/{missing}/lifecycle/session", "X-Internal-Token", None, []),
         (f"{operational}/internal/tenants/{missing}/runtime", "X-Internal-Token", None, ["agent>operational"]),
         (f"{operational}/internal/tenants/{missing}/context/status", "X-Internal-Token", None, ["agent>operational"]),
         (f"{operational}/internal/email-events", "X-Internal-Token", event, ["mail>operational"]),
         (f"{operational}/internal/identity/v1/session", "X-Internal-Token", person, ["bff>operational"]),
         (f"{operational}/internal/identity/v1/companies", "X-Internal-Token", {}, ["bff>operational"]),
-        (f"{operational}/internal/identity/v1/auth", "X-Internal-Token", {"actor_id": missing}, ["agent>operational"]),
+        (f"{operational}/internal/identity/v1/context", "X-Internal-Token", {}, ["agent>operational"]),
         (f"{operational}/api/v1/leads", "Authorization", None, []),
         (f"{agent}/api/v1/context/status", "Authorization", None, []),
         (f"{operational}/internal/metrics", "X-Internal-Token", None, ["operator>operational"]),

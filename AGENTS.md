@@ -13,7 +13,6 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Dominio | Ruta | Stack | Puerto | Documentación |
 | --- | --- | --- | --- | --- |
 | Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
-| IAM anterior, **sin uso** | `backend/auth` | Django 5. Ningún Compose lo arranca. Pendiente de borrar en F9-04: no añadir nada | — | [backend/auth/README.md](backend/auth/README.md) |
 | CRM, empresas, equipos y planes | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` (interno) | [backend/operational/README.md](backend/operational/README.md) |
 | Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` (interno) | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
@@ -39,8 +38,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
    - **Ingesta de canales → Operational:** `X-Tenant-Code` + `X-Ingest-Key` (o firma HMAC-SHA256 verificada por ruta de webhook).
    - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` con [una credencial por pareja de servicios](deploy/README.md#credenciales-entre-servicios); jamás expuesto a clientes públicos ni invocado desde Angular.
 3. **Un solo emisor:**
-   - Solo KronIAM da acceso. Compose no configura ninguna clave JWT, y sin ella Operational y Agent rechazan todo JWT de versiones anteriores. No volver a montarla.
-   - El código que validaba esos JWT (`JWT_*`, `JWT_LEGACY_*`, prefijos `flowkron`) sigue en el repositorio, sin uso, hasta F9-04. No ampliarlo.
+   - Solo KronIAM da acceso, y solo por el canal del BFF. Las API no validan JWT propios: no volver a añadir otro emisor, claves de firma ni sus variables.
    - Preservar los montajes `/run/kronflow` y la clave `localStorage['theme']`. El CRM no guarda nada de la sesión en `localStorage`.
 4. **Efectos durables y gobernanza HITL:**
    - Envíos salientes, campañas, webhooks y notificaciones pasan por `action_outbox_jobs` y el worker durable (`worker.py` + `outbox_dispatcher.py`).
@@ -87,7 +85,6 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 
 | Área modificada | Comando de verificación |
 | --- | --- |
-| `backend/auth` | `ruff check --select E9,F63,F7,F82 .` · `python manage.py check` · `python manage.py test` |
 | `backend/operational` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
 | `backend/agent` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |

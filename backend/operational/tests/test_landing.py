@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 from test_message_identity import PostgresCase
 
-from app.api.internal.landing import execute, deliver_contact, Message
+from app.services.landing_messages import execute, deliver_contact, Message
 from app.core.config import Settings
 from app.services.outbox_dispatcher import TransportResult
 
@@ -36,7 +36,7 @@ class ContactDeliveryTests(PostgresCase):
         deliver_contact(factory, settings, transport)
         transport.send_email.assert_not_called()
         with self.assertRaises(HTTPException), factory.begin() as db:
-            execute(db, "snapshot", {}, settings)
+            execute(db, "submit", dict(data, key=str(uuid4())), settings)
         settings.contact_mode = "product"
         for _ in range(2):
             deliver_contact(factory, settings, transport)

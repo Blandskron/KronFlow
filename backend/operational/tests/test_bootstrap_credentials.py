@@ -36,7 +36,7 @@ class InitCase(unittest.TestCase):
             self.script.initialize(self.root)
         return {
             name: (self.root / name).read_text(encoding="utf-8")
-            for name in ("operational/redis_url", "operational/jwt_revocation_redis_url", "agent/redis_url", "mail/redis_url", "bff/bff_redis_url")
+            for name in ("operational/redis_url", "mail/redis_url", "bff/bff_redis_url")
         }
 
 
@@ -44,14 +44,24 @@ class RedisCredentialTests(InitCase):
     def test_each_service_gets_its_own_user_and_keeps_it(self):
         urls = self.run_init()
         parsed = {name: urlsplit(value) for name, value in urls.items()}
-        self.assertEqual([url.username for url in parsed.values()], ["operational", "operational", "agent", "mail", "bff"])
-        self.assertEqual([url.path for url in parsed.values()], ["/2", "/0", "/0", "/1", "/3"])
+        self.assertEqual([url.username for url in parsed.values()], ["operational", "mail", "bff"])
+        self.assertEqual([url.path for url in parsed.values()], ["/2", "/1", "/3"])
         acl = (self.root / "redis/users.acl").read_text(encoding="utf-8")
         self.assertIn("user default off\n", acl)
         for url in parsed.values():
             self.assertIn(f"user {url.username} on #{hashlib.sha256(url.password.encode()).hexdigest()} ", acl)
             self.assertNotIn(url.password, acl)
         self.assertEqual(self.run_init(), urls)
+
+    def test_what_auth_needed_disappears(self):
+        self.run_init()
+        for path in self.script.RETIRED_REDIS:
+            (self.root / path).write_text("redis://previous", encoding="utf-8")
+        self.run_init()
+        self.assertFalse([path for path in self.script.RETIRED_REDIS if (self.root / path).exists()])
+        acl = (self.root / "redis/users.acl").read_text(encoding="utf-8")
+        self.assertNotIn("revoked", acl)
+        self.assertNotIn("user agent", acl)
 
     def test_the_key_of_the_browser_sessions_is_kept(self):
         self.run_init()
@@ -66,7 +76,7 @@ class RedisCredentialTests(InitCase):
     def test_the_old_example_address_is_ignored_but_an_own_redis_is_kept(self):
         default = self.run_init()
         for old in ("redis://redis:6379/0", "redis://kronflow-redis:6379/0", "redis://flowkron-redis:6379/0"):
-            self.assertEqual(self.run_init(REDIS_URL=old, JWT_REVOCATION_REDIS_URL=old), default)
+            self.assertEqual(self.run_init(REDIS_URL=old), default)
         own = "rediss://someone:synthetic@cache.example.test:6380/3"
         urls = self.run_init(REDIS_URL=own)
         for bundled in ("mail/redis_url", "bff/bff_redis_url"):

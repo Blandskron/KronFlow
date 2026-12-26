@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.opportunity import (
     OpportunityActivityCreateIn,
     OpportunityActivityOut,
@@ -35,7 +35,7 @@ router = APIRouter(prefix="/api/v1/opportunities", tags=["Opportunities"])
 
 @router.get("/stages", response_model=PipelineStageListResponse)
 def stages_list(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return PipelineStageListResponse(items=list_pipeline_stages(db, tenant))
@@ -66,7 +66,7 @@ def opportunities_list(
     outcome: Literal["open", "won", "lost"] | None = None,
     contact_id: int | None = Query(default=None, ge=1),
     lead_id: int | None = Query(default=None, ge=1),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -110,7 +110,7 @@ def opportunities_create(
 @router.get("/{opportunity_id}", response_model=OpportunityOut)
 def opportunities_get(
     opportunity_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return get_opportunity(db, tenant, opportunity_id)

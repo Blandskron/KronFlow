@@ -1,4 +1,4 @@
-"""Governed MCP JSON-RPC 2.0 endpoint authenticated via scoped key or CRM manager JWT."""
+"""Governed MCP JSON-RPC 2.0 endpoint authenticated via scoped key or a person who manages the CRM."""
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select

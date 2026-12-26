@@ -2,7 +2,7 @@
 
 Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). Recibe turnos normalizados de los canales (WhatsApp vía `baileys`, webchat vía `operational`, el CRM a través del BFF), arma la respuesta con el contexto empresarial del tenant y devuelve un contrato estándar: respuesta, fuentes, confianza, acciones propuestas y si requiere una persona. También sirve la página **Contexto empresarial** del CRM: documentos, plantillas, asistente de configuración, reglas y simulador. Consulta [AGENTS.md](../../AGENTS.md) para el protocolo del monorepo; la auditoría vigente está en [`AUDIT.md`](AUDIT.md).
 
-> Antes se llamaba `backend/agent-core`. En Compose el servicio es `agent` (alias `kronflow-agent`) y la URL interna `http://agent:8002`. Hasta el 2027-01-31 también resuelven `agent-core`, `kronflow-agent-core` y `flowkron-agent-core`. Se conservan, por ser contrato: el prefijo de los códigos de error (`AGENT_CORE_<status>_…`), los nombres de variables `AGENT_CORE_*` de Compose y del frontend, y los valores heredados `flowkron-auth-service` / `flowkron` / `flowkron:jwt_revoked:` que se **aceptan pero nunca se emiten** (AGENTS.md §2.3).
+> Antes se llamaba `backend/agent-core`. En Compose el servicio es `agent` (alias `kronflow-agent`) y la URL interna `http://agent:8002`. Hasta el 2027-01-31 también resuelven `agent-core`, `kronflow-agent-core` y `flowkron-agent-core`. Se conservan, por ser contrato: el prefijo de los códigos de error (`AGENT_CORE_<status>_…`) y los nombres de variables `AGENT_CORE_*` de Compose y del frontend.
 
 ## Responsabilidades y límites
 
@@ -53,14 +53,12 @@ En el monorepo se levanta con `docker compose up --build --wait` desde la raíz 
 | `OPERATIONAL_CALLER_TOKEN` | — | Credencial que recibe de Operational para los turnos del webchat |
 | `BAILEYS_INTERNAL_TOKEN` | — | Credencial que recibe de Baileys en `X-Baileys-Token` |
 | `OPERATOR_TOKEN` | — | Credencial del operador para `/internal/metrics` |
-| `JWT_*` | — | Emisor de versiones anteriores. Compose no lo configura y sin clave se rechaza todo JWT |
 | `EXTERNAL_IDENTITY_*` | desactivado, activo en Compose | Acepta tokens de KronIAM con audiencia y organización propias, solo con la cabecera `X-KronFlow-Identity` que añade el BFF. Operational resuelve el contexto en `OPERATIONAL_SERVICE_URL`, con `INTERNAL_TOKEN`. [Laboratorio](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22) |
-| `REDIS_URL` | — | Marcas de revocación de los JWT anteriores. En Compose, con un [usuario de solo lectura](../../deploy/README.md#usuarios-de-redis) |
 | `CORS_ALLOWED_ORIGINS` | `localhost:4200,8080` | Lista JSON o separada por comas |
 | `MAX_UPLOAD_BYTES`, `ALLOWED_UPLOAD_EXTENSIONS`, `LOW_CONFIDENCE_THRESHOLD` | 5 MiB, ver arriba, `0.35` | Contexto y umbral de derivación |
 | `CHAT_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL` | `auto`, —, `openai/gpt-oss-20b` | Proveedor de chat |
 | `CHAT_INPUT_MAX_CHARS`, `CHAT_COMPLETION_*` | 12 000, 2000 tokens, 0.3, 60 s | Presupuesto y parámetros del modelo |
-| `ALLOW_INSECURE_TENANT_HEADER` | `false` | Solo `ENVIRONMENT=local`: acepta `X-Tenant-Id` sin JWT |
+| `ALLOW_INSECURE_TENANT_HEADER` | `false` | Solo `ENVIRONMENT=local`: acepta `X-Tenant-Id` sin sesión |
 | `CONTEXT_TEMPLATE_ROOT` | — | Carpeta alternativa de plantillas Markdown |
 
 ## Observabilidad

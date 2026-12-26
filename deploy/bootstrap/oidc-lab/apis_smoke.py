@@ -155,7 +155,7 @@ def prepare(config, work, cleanup, cases=()):
     def service(name, cwd, **env):
         client = config["clients"][name]["api"]
         start(cleanup, "app.main:app", PORTS[name], cwd, dict(
-            REDIS_URL="redis://127.0.0.1:16379/0", JWT_REVOCATION_REQUIRED="true", EXTERNAL_IDENTITY_ENABLED="true",
+            REDIS_URL="redis://127.0.0.1:16379/0", EXTERNAL_IDENTITY_ENABLED="true",
             EXTERNAL_IDENTITY_ISSUER=config["issuer"], EXTERNAL_IDENTITY_ORGANIZATION=config["organization"],
             EXTERNAL_IDENTITY_INTROSPECTION_URL=config["issuer"] + "/oauth/introspect",
             EXTERNAL_IDENTITY_RESOURCE=config["resources"][name],
@@ -174,7 +174,6 @@ def prepare(config, work, cleanup, cases=()):
     sys.path.insert(0, str(OP))
     from app.core.database import engine
     from app.services import admin_migrations, admin_snapshot, companies, company_store, identity_authority, team
-    from sqlalchemy import select
 
     cleanup.callback(engine.dispose)
     admin_migrations.migrate(engine)
@@ -205,9 +204,10 @@ def prepare(config, work, cleanup, cases=()):
         """The operator blocks a person, or lets them in again with a new sign-in."""
         links = identity_authority.links
         for state in states:
-            with admin_snapshot.bind(engine).connect() as conn:
-                generation = conn.scalar(select(links.c.generation).where(links.c.actor_id == actor))
-            identity_authority.transition(engine, actor, state, generation)
+            with admin_snapshot.bind(engine).begin() as conn:
+                conn.execute(links.update().where(links.c.actor_id == actor).values(
+                    state=state, generation=links.c.generation + 1, cut_at=time.time(),
+                ))
 
     return SimpleNamespace(
         engine=engine, cache=cache, bff_token=bff_token, rows=admin_snapshot, team=team, hire=hire, move=move,

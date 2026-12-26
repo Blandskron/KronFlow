@@ -1,24 +1,16 @@
-"""Private product API for the public contact facade. Never receives browser credentials."""
+"""The messages of the public site: their receipt, their notice to the team, their copy and their removal."""
 
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
-from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, ValidationError
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select, text
 
-from app.core.config import get_settings
-from app.core.database import get_db
-from app.core.security import internal_caller
 from app.public_models.landing_message import LandingMessage as Message
 
-router = APIRouter(
-    prefix="/internal/landing", dependencies=[Depends(internal_caller("auth"))]
-)
 EXPORT = (
     "id",
     "name",
@@ -45,51 +37,9 @@ class Form(BaseModel):
     user_agent: str = ""
 
 
-class Record(Form):
-    id: int = Field(gt=0)
-    created_at: AwareDatetime
-    status: Literal["new", "reviewed", "archived"]
-
-
 def require(ok, code=409):
     if not ok:
         raise HTTPException(code, "Contact operation rejected")
-
-
-def rows(db):
-    return [
-        Record.model_validate(m, from_attributes=True)
-        for m in db.scalars(select(Message).order_by(Message.id))
-    ]
-
-
-def transfer(db, action, data):
-    # Only a frozen, bounded installation can move a complete snapshot.
-    require(
-        not db.scalar(
-            select(Message.id)
-            .where(Message.delivery.in_(["pending", "uncertain"]))
-            .limit(1)
-        )
-    )
-    require((db.scalar(select(func.count()).select_from(Message)) or 0) <= 500)
-    if action == "snapshot":
-        return {"rows": rows(db)}
-    records = [Record.model_validate(row) for row in data["rows"]]
-    require(len(records) <= 500 and len({r.id for r in records}) == len(records))
-    current = rows(db)
-    if action == "load":
-        require(not current or current == records)
-        if not current:
-            db.add_all(
-                [Message(**r.model_dump(), delivery="historical") for r in records]
-            )
-            db.flush()
-        require(rows(db) == records)
-    else:
-        require(action == "clear" and current == records)
-        db.execute(delete(Message))
-    return {"count": len(records)}
 
 
 def submit(db, data, settings):
@@ -107,7 +57,7 @@ def submit(db, data, settings):
             )
         )
         return {"id": existing.id, "created_at": existing.created_at}
-    # Preserve imported IDs without advancing or reusing a legacy identity sequence.
+    # Above the numbers that the messages of versions before KronIAM had.
     identifier = secrets.randbelow(2**52) + 2**52
     item = Message(
         **form.model_dump(),
@@ -123,9 +73,6 @@ def submit(db, data, settings):
 
 def execute(db, action, data, settings):
     db.execute(text("SELECT pg_advisory_xact_lock(hashtext('landing-contact'))"))
-    if action in {"snapshot", "load", "clear"}:
-        require(settings.contact_mode == "paused", 503)
-        return transfer(db, action, data)
     require(settings.contact_mode != "paused", 503)
     if action == "submit":
         return submit(db, data, settings)
@@ -152,27 +99,6 @@ def execute(db, action, data, settings):
         )
     ]
     return {"email": email, "count": len(items), "items": items}
-
-
-@router.post("/{action}", include_in_schema=False)
-def contact(
-    action: str,
-    data: dict,
-    response: Response,
-    x_contact_token: str = Header(default=""),
-    db=Depends(get_db),
-    settings=Depends(get_settings),
-):
-    token = settings.contact_internal_token
-    require(
-        token and secrets.compare_digest(token.encode(), x_contact_token.encode()), 403
-    )
-    response.headers["Cache-Control"] = "no-store"
-    try:
-        with db.begin():
-            return jsonable_encoder(execute(db, action, data, settings))
-    except (ValueError, ValidationError, KeyError, TypeError, AttributeError):
-        raise HTTPException(422, "Invalid contact request") from None
 
 
 def deliver_contact(factory, settings, transport):

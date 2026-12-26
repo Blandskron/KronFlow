@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_audit_reader, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_audit_reader, resolve_crm_editor, resolve_tenant_member
 from app.schemas.lead import LeadActivityItem, LeadListResponse, LeadOut, LeadUpdate
 from app.services.lead_service import get_lead, list_lead_activity, list_leads, update_lead
 from app.services.tenant_data import bind_tenant_session
@@ -35,7 +35,7 @@ def list_endpoint(
     q: str | None = Query(default=None, max_length=120),
     contact_id: int | None = Query(default=None, ge=1, le=9223372036854775807),
     status_group: Literal["open", "closed"] | None = None,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -48,7 +48,7 @@ def list_endpoint(
 
 
 @router.get("/{lead_id}", response_model=LeadOut)
-def retrieve(lead_id: int, tenant: TenantContext = Depends(resolve_tenant_from_jwt), db: Session = Depends(get_db)):
+def retrieve(lead_id: int, tenant: TenantContext = Depends(resolve_tenant_member), db: Session = Depends(get_db)):
     lead = get_lead(db, tenant, lead_id)
     if not lead:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
@@ -75,7 +75,7 @@ def activity(
 @router.get("/{lead_id}/score-explanation")
 def score_explanation(
     lead_id: int = Path(ge=1, le=9223372036854775807),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     """Explain automated lead scoring factors and human review status (GDPR Art. 22 / Ley 21.719 Art. 8 bis, PRV-016)."""

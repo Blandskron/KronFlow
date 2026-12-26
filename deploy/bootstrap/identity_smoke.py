@@ -17,7 +17,7 @@ import base64, json, urllib.request
 from app.core import external_identity as profile
 from app.core.config import Settings
 settings = Settings()
-assert settings.external_identity_enabled and settings.jwt_revocation_required
+assert settings.external_identity_enabled
 def ask(secret):
     pair = base64.b64encode(f"{settings.external_identity_client_id}:{secret}".encode()).decode()
     headers = {"Authorization": "Basic " + pair, "Content-Type": "application/x-www-form-urlencoded"}

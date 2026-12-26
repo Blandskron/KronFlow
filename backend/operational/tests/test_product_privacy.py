@@ -1,76 +1,46 @@
-from datetime import UTC, datetime, timedelta
-from unittest import TestCase
-import hashlib
+"""The preferences of a person: nobody overwrites what they did not see, and an erasure is final."""
+
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy.orm import sessionmaker
 
-from app.api.internal.product_privacy import execute, Audit, Profile, privacy
-from app.core.config import Settings
+from app.public_models.product_privacy import ProductAudit, ProductProfile
+from app.services import product_profile
 from test_message_identity import PostgresCase
 
 
-class BoundaryTests(TestCase):
-    def test_independent_credential(self):
-        for token in ("", "wrong", "internal"):
-            settings = Settings(
-                _env_file=None,
-                internal_token="internal",
-                product_privacy_token="privacy",
-            )
-            with self.assertRaises(HTTPException) as denied:
-                privacy("erasures", {}, None, token, None, settings)
-            self.assertEqual(denied.exception.status_code, 403)
-
-
-class PrivacyTests(PostgresCase):
-    def call(self, action, **data):
+class ProfileTests(PostgresCase):
+    def change(self, operation, *args):
         with sessionmaker(self.engine).begin() as db:
-            return execute(db, action, data)
+            operation(db, *args)
 
-    def test_revision_integrity_and_replay(self):
+    def refused(self, code, *args):
+        with self.assertRaises(HTTPException) as error:
+            self.change(product_profile.write, *args)
+        self.assertEqual(error.exception.status_code, code)
+
+    def test_a_revision_is_written_once_and_an_erasure_is_final(self):
         fields = dict(display_name="Pilot", timezone="UTC", locale="es-CL", phone="")
-        item = dict(user_id=71, revision=0, fields=fields)
-        with self.assertRaises(HTTPException):
-            self.call("write", **item, avatar="", avatar_digest="bad")
-        self.assertEqual(
-            self.call("write", **item)["profile"]["avatar_digest"],
-            hashlib.sha256(b"").hexdigest(),
-        )
-        with self.assertRaises(HTTPException):
-            self.call("write", **item)
-        with self.assertRaises(HTTPException):
-            self.call("write", user_id=71, revision=1, fields={"mfa_enabled": False})
+        self.refused(422, 71, 0, {"phone": "1"})
+        self.change(product_profile.write, 71, 0, fields)
+        self.refused(409, 71, 0, fields)
+        self.refused(422, 71, 1, {"mfa_enabled": "no"})
+        self.refused(422, 71, 1, {"phone": 5})
+        self.change(product_profile.write, 71, 1, {"phone": "5"})
         with sessionmaker(self.engine).begin() as db:
-            db.get(Profile, 71).avatar = b"corrupt"
-        with self.assertRaises(HTTPException):
-            self.call("read", user_id=71)
+            found = db.get(ProductProfile, 71)
+            self.assertEqual((found.phone, found.timezone, found.revision), ("5", "UTC", 2))
         for _ in range(2):
-            self.call("erase", user_id=71)
-        with self.assertRaises(HTTPException) as blocked:
-            self.call("write", **item)
-        self.assertEqual(blocked.exception.status_code, 410)
+            self.change(product_profile.erase, 71)
+        self.refused(410, 71, 0, fields)
 
-    def test_tenant_and_subject_scope(self):
-        event = dict(
-            id=3,
-            event="role_changed",
-            tenant_id=7,
-            user_id=12,
-            created_at=datetime.now(UTC).isoformat(),
-            details={"role_id": 1, "email": "private@example.com"},
-        )
-        with self.assertRaises(HTTPException):
-            self.call("audit", tenant_id=8, events=[event])
-        for _ in range(2):
-            rows = self.call("audit", tenant_id=7, events=[event])["events"]
-            self.assertEqual(rows[0]["metadata"], {"role_id": 1})
-        self.assertFalse(self.call("export", user_id=13)["events"])
-        self.assertEqual(len(self.call("export", user_id=12)["events"]), 1)
-        self.call("erase", user_id=12)
-        replay = self.call("audit", tenant_id=7, events=[event])["events"][0]
-        self.assertIsNone(replay["user"])
-        self.assertEqual(replay["metadata"], {})
+    def test_an_erasure_leaves_the_old_records_without_the_person(self):
+        now = datetime.now(UTC)
         with sessionmaker(self.engine).begin() as db:
-            db.get(Audit, 3).created_at = datetime.now(UTC) - timedelta(days=366)
-        self.assertEqual(self.call("retain")["deleted"], 1)
+            for key, person in ((3, 12), (4, 13)):
+                db.add(ProductAudit(id=key, tenant_id=7, user_id=person, event="role_changed", created_at=now, details={"role_id": 1}))
+        self.change(product_profile.erase, 12)
+        with sessionmaker(self.engine).begin() as db:
+            left = {key: (db.get(ProductAudit, key).user_id, db.get(ProductAudit, key).details) for key in (3, 4)}
+        self.assertEqual(left, {3: (None, {}), 4: (13, {"role_id": 1})})

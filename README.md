@@ -152,6 +152,6 @@ Consulta `/health` para liveness y `/ready` para verificar configuración comple
 | [Design System y marca](frontend/design-system/DESIGN_SYSTEM.md) | Tokens, piezas, reglas de interfaz, accesibilidad y uso del [logo](assets/brand) |
 | [Contribución y pruebas](CONTRIBUTING.md) | Comandos locales para Angular 21, Python 3.12, Node 24 y Compose |
 | [Release readiness](RELEASE_READINESS.md) | Criterios de liberación RC/producción, checklist operativo y licencias de terceros |
-| [Historial de cambios](CHANGELOG.md) | Cambios por versión (v1.0.0, v2.0.0) y acciones del operador al actualizar |
+| [Historial de cambios](CHANGELOG.md) | Cambios por versión (v1.0.0, v2.0.0, v3.0.0) y acciones del operador al actualizar |
 | [Política de seguridad](SECURITY.md) | Canal privado de divulgación, superficie crítica y runbook de incidentes (3h CSIRT / 72h GDPR) |
 | [Privacidad y cumplimiento](compliance/DPIA_TEMPLATE_ISO29134.md) | [Inventario PII](compliance/data_inventory.yaml) validado en CI y plantilla DPIA ISO/IEC 29134 / PIMS ISO/IEC 27701 |

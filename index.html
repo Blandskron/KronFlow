@@ -131,7 +131,7 @@
     <main id="main" tabindex="-1">
       <section id="top" class="hero">
         <div class="container">
-          <span class="eyebrow">Open source · Apache-2.0 · v2.0.0</span>
+          <span class="eyebrow">Open source · Apache-2.0 · v3.0.0</span>
           <h1>Smart conversations. <span>Seamless automation.</span></h1>
           <p class="lead">
             <strong>KronFlow</strong> es un CRM open source para equipos que atienden por WhatsApp y webchat: una bandeja
@@ -159,7 +159,7 @@
           <ul class="facts">
             <li class="card"><strong>Schema por tenant</strong><span><code>tenant_schema_v22</code> con migraciones repetibles v3–v22 sobre PostgreSQL 18.</span></li>
             <li class="card"><strong>13/13 jobs de CI</strong><span>Builds, suites de los cinco servicios, privacidad, gitleaks, SBOM y smoke de los dos stacks Compose.</span></li>
-            <li class="card"><strong>0 violaciones axe</strong><span>26 pantallas × 2 temas, WCAG 2.2 AA. Lighthouse de la landing: 100 en las cuatro categorías (escritorio).</span></li>
+            <li class="card"><strong>0 violaciones axe</strong><span>26 pantallas × 2 temas, WCAG 2.2 AA. Lighthouse de la landing: 100 en las cuatro categorías (escritorio). Medido en la v2.0.0.</span></li>
             <li class="card"><strong>Sin Zone.js</strong><span>Angular 21.2 Zoneless, componentes standalone <code>OnPush</code> y un Design System compartido.</span></li>
           </ul>
         </div>
@@ -363,9 +363,9 @@
         <div class="container">
           <div class="section-head">
             <span class="eyebrow">03 · Calidad</span>
-            <h2 id="quality-title">Validación de la versión 2.0.0</h2>
+            <h2 id="quality-title">Validación de la versión 3.0.0</h2>
             <p>
-              Resultados de ejecuciones reales. Las mediciones están en
+              Resultados de ejecuciones reales. Las pruebas visuales, la accesibilidad y Lighthouse son de la v2.0.0 y no se han repetido. Las mediciones están en
               <a href="https://github.com/Blandskron/KronFlow/blob/main/BENCHMARKS.md"><code>BENCHMARKS.md</code></a>.
             </p>
           </div>
@@ -374,10 +374,11 @@
               <thead><tr><th scope="col">Área</th><th scope="col">Comprobación</th><th scope="col">Resultado</th></tr></thead>
               <tbody>
                 <tr><td>CI <code>Validate</code></td><td>Web, Python ×4, WhatsApp, Compose (config y arranque estándar/demo), KronIAM, secretos, privacidad</td><td><span class="badge badge-success">13/13 jobs</span></td></tr>
-                <tr><td>CRM web</td><td><code>npm run lint</code> · <code>npm test</code> · <code>npm run build</code> · Playwright visual</td><td><span class="badge badge-success">59/59 · 13/13</span></td></tr>
-                <tr><td>Landing</td><td><code>npm run lint</code> · <code>npm test</code> · <code>npm run build</code> · Playwright visual</td><td><span class="badge badge-success">14/14 · 1/1</span></td></tr>
-                <tr><td>Accesibilidad</td><td>axe-core WCAG 2.2 AA, 26 pantallas en claro y oscuro; anchos de 320 a 2560 px sin desbordes</td><td><span class="badge badge-success">0 violaciones</span></td></tr>
-                <tr><td>Rendimiento landing</td><td>Lighthouse escritorio / móvil (rendimiento, accesibilidad, buenas prácticas, SEO)</td><td><span class="badge badge-success">100·100·100·100 / 93·100·100·100</span></td></tr>
+                <tr><td>CRM web</td><td><code>npm run lint</code> · <code>npm test</code> · <code>npm run build</code></td><td><span class="badge badge-success">84/84</span></td></tr>
+                <tr><td>Landing</td><td><code>npm run lint</code> · <code>npm test</code> · <code>npm run build</code></td><td><span class="badge badge-success">14/14</span></td></tr>
+                <tr><td>Pruebas visuales (v2.0.0)</td><td>Playwright en el CRM y en la landing</td><td><span class="badge badge-success">13/13 · 1/1</span></td></tr>
+                <tr><td>Accesibilidad (v2.0.0)</td><td>axe-core WCAG 2.2 AA, 26 pantallas en claro y oscuro; anchos de 320 a 2560 px sin desbordes</td><td><span class="badge badge-success">0 violaciones</span></td></tr>
+                <tr><td>Rendimiento landing (v2.0.0)</td><td>Lighthouse escritorio / móvil (rendimiento, accesibilidad, buenas prácticas, SEO)</td><td><span class="badge badge-success">100·100·100·100 / 93·100·100·100</span></td></tr>
               </tbody>
             </table>
           </div>
@@ -390,7 +391,7 @@
             <span class="eyebrow">04 · Inicio rápido</span>
             <h2 id="start-title">Ejecuta KronFlow en local</h2>
             <p>
-              El stack demo incluye un workspace de ejemplo. Para un arranque limpio sin superusuario usa
+              El stack demo incluye un workspace de ejemplo. Para un arranque limpio, sin datos de ejemplo, usa
               <code>docker compose up --build --wait</code>. Los valores por defecto son solo para desarrollo en loopback.
             </p>
           </div>

@@ -2,11 +2,11 @@
 
 **El único roadmap de KronFlow.** Todo lo pendiente está aquí: producto, arquitectura, identidad, interfaz y operación. Lo hecho se resume al final y se explica en el [historial de cambios](CHANGELOG.md). Las cifras están en [BENCHMARKS.md](BENCHMARKS.md) y el diseño vigente, en [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Situación al 26 de diciembre de 2026.** KronIAM 1.1.0 es la única forma de entrar y `backend/auth` ya no existe. Ninguna instalación tiene usuarios reales. Todo ello está en `develop`, sin publicar en `main`.
+**Situación al 26 de diciembre de 2026.** KronIAM 1.1.0 es la única forma de entrar y `backend/auth` ya no existe. Ninguna instalación tiene usuarios reales. Está publicado en la [v3.0.0](https://github.com/Blandskron/KronFlow/releases/tag/v3.0.0).
 
 | Orden | Bloque | Qué permite |
 | --- | --- | --- |
-| 1 | [Publicar y cerrar Auth](#1-publicar-y-cerrar-auth) | Una versión mayor solo con KronIAM y sin restos |
+| 1 | [Cerrar Auth](#1-cerrar-auth) | Instalaciones sin restos de Auth ni nombres anteriores |
 | 2 | [Antes de la primera persona real](#2-antes-de-la-primera-persona-real) | Abrir KronFlow a clientes |
 | 3 | [Evolución del producto](#3-evolución-del-producto) | Canales más robustos y código más fácil de cambiar |
 | 4 | [Mejoras menores](#4-mejoras-menores) | Deuda conocida, sin orden entre sí |
@@ -15,12 +15,11 @@
 
 **Una tarea está terminada** cuando sus pruebas y las de [AGENTS.md](AGENTS.md#5-validación-proporcional-paridad-con-ci) pasan, su reversión está ensayada, el README del servicio está al día y no hay secretos ni datos personales en Git o registros. Entonces se borra de aquí y pasa a [Hecho](#hecho).
 
-## 1. Publicar y cerrar Auth
+## 1. Cerrar Auth
 
 | ID | Tarea | Prioridad y estado | Qué falta |
 | --- | --- | --- | --- |
-| R-01 | Publicar la versión mayor sin Auth | P1 · `Decisión` | Fusionar el PR de `develop` a `main` y etiquetar la versión. Las notas deben decir que una instalación ajena con usuarios no conserva sus accesos |
-| F9-05 | Destruir los datos y claves que dejó Auth | P2 · `Decisión` | Schema `auth_`, volúmenes `kronflow-jwt-keys`, `kronflow-jwt-public`, `kronflow-auth-media` y `kronflow-iam-config`, y claves de firma. **Irreversible:** antes, copia final restaurable, comprobar que no hay datos sujetos a retención y aprobación propia. Después, arranque completo sin esos recursos y acta sin datos personales |
+| F9-05 | Destruir los datos y claves que dejó Auth | P2 · `Decisión` | Solo en instalaciones que arrancaron una versión con Auth. Schema `auth_`, volúmenes `kronflow-jwt-keys`, `kronflow-jwt-public`, `kronflow-auth-media` y `kronflow-iam-config`, y claves de firma. **Irreversible:** antes, copia final restaurable, comprobar que no hay datos sujetos a retención y aprobación propia. Después, arranque completo sin esos recursos y acta sin datos personales |
 | R-02 | Retirar los nombres anteriores | P2 · desde el **31 de enero de 2027** | Cabeceras `X-Flowkron-*` que se aceptan y las que el worker aún emite en webhooks, alias de red heredados, `POST /mail` y `ENABLE_LEGACY_MAIL_ENDPOINT`. Avisar a los receptores de webhooks |
 
 ## 2. Antes de la primera persona real
@@ -160,4 +159,5 @@ El detalle de cada tarea, con sus pruebas y mediciones, se conserva en el [roadm
 | Dominio en Operational | A-10, F4-03, F5-01 a F5-05, F6-04 | 24 de diciembre |
 | Interfaces | A-13, F6-01 a F6-03 | 24 de diciembre |
 | Corte y retirada del código de Auth | F9-02 a F9-04 | 26 de diciembre |
+| Versión mayor sin Auth | R-01 | [v3.0.0](https://github.com/Blandskron/KronFlow/releases/tag/v3.0.0), 26 de diciembre |
 | No necesarias sin usuarios reales | F4-01, F4-02, F9-01 | — |

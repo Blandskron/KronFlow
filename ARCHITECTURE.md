@@ -2,7 +2,7 @@
 
 > **KronFlow — Intelligent CRM** (*Smart conversations. Seamless automation.* · Open Source · By **BLANDSKRON**).
 
-See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READINESS.md) for current Community v2.0 (`tenant_schema_v22`) boundaries, invariants and verification.
+See the [Agents-First protocol](AGENTS.md) and [release readiness](RELEASE_READINESS.md) for current Community v3.0 (`tenant_schema_v22`) boundaries, invariants and verification.
 
 [Topology](#service-topology--monorepo-boundaries) · [Contracts](#integration-contracts--service-boundaries) · in Spanish: [design and decisions](#diseño-y-decisiones), [routes](#rutas-del-gateway), [data and networks](#datos-y-redes) and [identity](#identidad-con-kroniam). Pending work is only in the [roadmap](ROADMAP.md).
 
@@ -169,7 +169,7 @@ Lista cerrada: lo que no figura responde 404. Los hosts definitivos dependen del
 | Dueño | Datos | Acceso |
 | --- | --- | --- |
 | Operations | `operational`, `product_admin`, `tenant_*`, adjuntos | Rol propio, sin superusuario, con permiso para crear schemas de tenant. El worker usa el mismo |
-| Nadie, hasta [F9-05](ROADMAP.md#1-publicar-y-cerrar-auth) | `auth_` y volúmenes de Auth, solo en instalaciones anteriores | El rol de Auth ya no puede conectarse |
+| Nadie, hasta [F9-05](ROADMAP.md#1-cerrar-auth) | `auth_` y volúmenes de Auth, solo en instalaciones anteriores | El rol de Auth ya no puede conectarse |
 | KronIAM | Base y claves propias | Solo KronIAM. Nadie más conoce su contraseña |
 | BFF | Sesiones cifradas en Redis | Usuario de Redis limitado a su prefijo |
 | Email | Idempotencia en Redis | Usuario limitado a su prefijo |

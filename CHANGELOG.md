@@ -2,7 +2,9 @@
 
 All notable changes to KronFlow. Versions follow [SemVer 2.0.0](https://semver.org/) and are published as annotated tags on `main`.
 
-## Unreleased
+## v3.0.0 — 2026-12-26
+
+Third stable Community release (`tenant_schema_v22`, no new tenant migrations). KronIAM is the only way to sign in, `backend/auth` is gone and the whole stack sits behind one HTTPS entry. Before upgrading from v2.0.0, read the [steps and the way back](deploy/README.md#actualizar-desde-una-versión-con-auth).
 
 - **Breaking: KronIAM is the only way in, and `backend/auth` is gone.** Accounts, passwords, second factors and social sign-in belong to KronIAM 1.1.0, now pinned. Operational and Agent refuse every token of `backend/auth`, also those of before the *Flowkron* rename, and no longer read `JWT_*`. Agent no longer uses Redis. **Its accounts, companies and teams are not moved**: an installation with real people must stay on 2.0. The old data is kept, unused ([upgrade and way back](deploy/README.md#actualizar-desde-una-versión-con-auth)). Its last code is in [`5067af1`](https://github.com/Blandskron/KronFlow/tree/5067af1/backend/auth).
 - **Breaking: routes that Auth served.** `/api/v1/auth`, `/tenants`, `/rbac`, `/audit`, `/sessions` and `/security` are gone, and so are `/internal/tenants/*` (except its `runtime` and `context`), `/internal/landing`, `/internal/product-privacy` and `/internal/identity/v1/auth`. The gateway answers `404` in `/auth`, `/operational` and `/agent`. Their replacements are in the [table](https://github.com/Blandskron/KronFlow/blob/5067af1/ARCHITECTURE.md#fase-6-servicios-y-aplicaciones-angular). Three things have none: adding someone without an invitation, provisioning by hand and creating custom roles.

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.payloads import parse_json_object
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.voice import (
     VoiceCallCompleteIn,
     VoiceCallCreateIn,
@@ -37,7 +37,7 @@ router = APIRouter(prefix="/api/v1", tags=["Voice"])
 @router.get("/voice/calls")
 def list_voice_calls_endpoint(
     limit: int = Query(default=50, ge=1, le=200),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     _principal: CurrentPrincipal = Depends(require_permission("users.read")),
     db: Session = Depends(get_db),
 ):
@@ -47,7 +47,7 @@ def list_voice_calls_endpoint(
 @router.get("/voice/calls/{call_id}")
 def get_voice_call_endpoint(
     call_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     _principal: CurrentPrincipal = Depends(require_permission("users.read")),
     db: Session = Depends(get_db),
 ):

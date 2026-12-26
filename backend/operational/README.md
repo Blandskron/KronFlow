@@ -2,48 +2,63 @@
 
 Microservicio FastAPI de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) que mantiene datos operacionales aislados en un schema PostgreSQL 18 por tenant (`tenant_schema_v22`, migraciones repetibles `v3–v22`). Expone lectura/escritura para el CRM, bandeja HITL, pipeline comercial, plataforma multi-agente, workflows DAG, Tool Hub/MCP, webchat, comercio/voz, campañas y privacidad ARCOP-B, ingesta omnicanal durable y endpoints internos de aprovisionamiento, migración y contexto RAG.
 
-## Ensayo administrativo de migración (tarea 11)
+## Personas, empresas y equipo de KronIAM
 
-El [importador](scripts/import_admin_v1.py) trabaja fuera de la aplicación. Sus [tablas](app/services/admin_snapshot.py) viven en el schema `product_admin`, separadas de Base y de los schemas tenant, con [migraciones propias](app/services/admin_migrations.py) que no alteran `v3–v22`. No se crean al arrancar, no aparecen en OpenAPI y ninguna ruta pública las consulta. El ID original del usuario identifica al actor. La pareja única `(kronflow-auth, str(user_id))` identifica su procedencia en v1, sin inferir cuentas por correo ni emitir tokens.
+KronIAM dice quién es la persona. Su empresa, su rol y su plan son de este servicio y viven en `product_admin`. La identidad es la pareja `(issuer, sub)`: un correo igual no une dos cuentas ni da acceso a nada.
 
-1. **Origen aislado.** En una exportación limpia del repositorio con Django configurado únicamente contra una copia sintética autorizada, ejecutar desde la raíz con el entorno Python de Auth y el directorio backend/auth en PYTHONPATH. Usar un directorio privado cifrado fuera de Git y un nombre nuevo. El [adaptador](../../deploy/bootstrap/export_admin_v1.py) solo consulta campos permitidos, en una transacción de lectura repetible en PostgreSQL.
+**Qué emisor vale.** En Compose, solo KronIAM: la petición debe llevar `X-KronFlow-Identity: kroniam`, que añade el BFF. Sin esa cabecera, `401`. Un token no válido o de otra organización se rechaza; si KronIAM no responde, `503`. Los roles se leen en cada petición: retirar uno rige en la siguiente. [Variables](../../deploy/README.md#laboratorio-de-apis).
 
-   ```sh
-   PYTHONPATH=backend/auth DJANGO_SETTINGS_MODULE=config.settings.base python -c "import django; django.setup(); from deploy.bootstrap.export_admin_v1 import export_admin; export_admin('/transfer/admin-v1.json')"
-   ```
+| Ruta | Quién | Uso |
+| --- | --- | --- |
+| `GET`, `PATCH /api/v1/company` | `tenants.read`, `tenants.manage` | Datos de la empresa, incluidos los de privacidad |
+| `PUT`, `DELETE /api/v1/company/logo` | `tenants.manage` | Logo. Imagen de hasta 3 MB, que se vuelve a codificar |
+| `GET /api/v1/company/audit` | `audit.read` | Cambios de la empresa y de su equipo |
+| `GET /api/v1/company/workspace`, `POST …/ingest-key` | `tenants.read`; la clave, `tenants.manage` y segundo factor reciente | Estado del espacio y rotación de la clave de ingesta, que se muestra una vez |
+| `GET`, `POST`, `DELETE /api/v1/company/whatsapp` | Permisos del canal | Vincular, consultar y desconectar WhatsApp |
+| `GET`, `PATCH`, `DELETE /api/v1/company/members` | `members.manage` | Rol, suspensión y retirada |
+| `GET`, `POST /api/v1/company/invitations`, `/{id}/approve`, `/{id}/revoke` | `members.manage` | Invitar, aprobar y anular |
+| `GET`, `PATCH /api/v1/me`, `PUT`, `DELETE /api/v1/me/avatar` | La propia persona | Preferencias y foto |
+| `GET /api/v1/contact/csrf`, `POST /api/v1/contact/messages` | Público, por la landing | [Formulario](#contacto-de-la-landing) |
+| `GET /media/{nombre}` | Público | Fotos y logos, con nombres imposibles de adivinar |
+| `POST /internal/identity/v1/…` | BFF, y Agent solo `context` | Sesión, alta de empresa, invitaciones, datos propios y [administración](#administración-de-la-instalación) |
 
-2. **Transferencia controlada.** El JSON `kronflow-admin/v1` contiene PII administrativa. Restringir acceso, autenticar el canal y verificar su integridad antes de cargar. La huella local solo detecta cambios entre reintentos. El archivo incluye actors, tenants, memberships, invitations, permissions, roles, role_permissions y membership_roles. Se conservan estados, IDs, referencias y fechas ISO con zona. Las invitaciones conservan metadatos sin hash ni capacidad de canje. No viajan sesiones, contraseñas, factores, claves, tokens, schemas ni datos CRM. El proceso carga todo el archivo en memoria.
-3. **Validación en destino.** Desde backend/operational ejecutar `python -m scripts.import_admin_v1 /transfer/admin-v1.json`. Por defecto valida y ensaya en SQLite en memoria sin leer la URL operativa. Rechaza versiones, campos o tipos inesperados, duplicados, referencias ausentes y cruces de tenant. Inactivos y revocados permanecen registrados para conciliación.
-4. **Carga en PostgreSQL.** Inyectar `PRODUCT_ADMIN_DATABASE_URL` por el gestor de secretos, con controlador `postgresql+psycopg` y un rol sin permisos en Auth. Nunca se usa `DATABASE_URL` en su lugar. Añadir `--apply` al comando anterior: migra el schema y carga la copia. Se rechaza si el escritor ya cambió alguna vez. Comparar su informe de recuentos por tenant en dos ejecuciones. Para actualizar un almacén existente, ejecutar `python -m scripts.migrate_product_admin`.
-5. **Reanudación y reversión.** El manifiesto y los datos globales se confirman juntos. Cada tenant se confirma íntegro. Reintentar con los mismos bytes verifica las filas ya escritas y completa solo los tenants pendientes. Si cambia el origen o diverge el destino, detener el proceso y preparar otra base. Para revertir, detener el comando, retirar el acceso de preparación y aislar esa base. No modificar Auth ni restaurar datos sobre el CRM. Aplicar la política de retención al archivo y la copia.
+- **Alta:** empresa, cuatro roles, propietario y schema se confirman juntos o no queda nada. Repetirla devuelve la misma. Una persona puede crear tres como máximo.
+- **Invitación:** enlace de un solo uso con caducidad, del que solo se guarda la huella. Entra quien demuestra en KronIAM el correo invitado. Si no lo tiene verificado, pide entrar y alguien del equipo lo aprueba. El correo sale por el worker, que borra el enlace al terminar. Sin `APP_PUBLIC_URL` no se puede invitar.
+- **Reparto de roles:** nadie da ni cambia un rol con más permisos que el suyo, ni toca su propio acceso, y siempre queda una persona propietaria.
+- **Primer administrador:** la primera persona que entra con `INITIAL_ADMIN_EMAIL` verificado en KronIAM administra la instalación, una sola vez. No ve los datos de ninguna empresa.
+- **Segundo factor:** quien tiene `tenants.manage`, `members.manage`, `users.create` o `roles.assign` recibe `403` si entró sin él. Cambiar el equipo o un plan, exportar o borrar datos de una persona, aplicar la retención y cambiar su política exigen además haberlo usado en los últimos 15 minutos. Una ruta nueva de ese tipo usa `require_critical_permission` y se añade a la lista cerrada de `test_external_identity.py`. La prueba la firma el BFF y se verifica con `BFF_CALLER_TOKEN`: sin esa variable, nadie tiene segundo factor.
+- **Cambio de escritor:** la primera empresa de KronIAM fija a este servicio como escritor de `product_admin`.
+- **Datos propios:** la persona descarga o borra lo que KronFlow guarda de ella en `/bff/me/*`. Borrar la quita de sus empresas y anula su vínculo: si vuelve, es alguien nuevo. Los registros de cada empresa se conservan sin su nombre ni su correo. La cuenta de KronIAM no cambia y se borra allí. KronIAM no avisa cuando alguien borra su cuenta: deja de poder entrar y sus datos aquí los retira el equipo de su empresa.
 
-Prueba focalizada desde backend/operational con `python -m unittest discover -s tests -p test_admin_snapshot.py -v`. Configurar KRONFLOW_TEST_POSTGRES_BIN como en CI para incluir el ensayo PostgreSQL descartable.
+### Administración de la instalación
 
-## Escritor administrativo aislado
+Pantalla `/platform` del CRM, por `POST /internal/identity/v1/platform/{acción}` a través del BFF. Es un rol de KronFlow: ningún rol de KronIAM lo concede. Leer exige segundo factor; cambiar algo, haberlo usado en los últimos 15 minutos.
 
-Iniciar desde backend/operational `python -m uvicorn app.admin_pilot:app --host 127.0.0.1 --port 18091` en una red privada, con `PRODUCT_ADMIN_DATABASE_URL` y un `ADMIN_PILOT_INTERNAL_TOKEN` dedicado, distinto de los demás secretos. No publicar el puerto. El proceso no arranca su almacén si el schema no está en la versión esperada. No carga claves de firma ni abre conexión a la base de Auth. Está apagado por defecto y Compose no lo incluye.
-
-Los POST privados `/internal/admin/v1/{action}` exigen X-Internal-Token. El [escritor](app/services/admin_writer.py) separa dos grupos.
-
-| Acciones | Alcance |
+| Acción | Qué hace |
 | --- | --- |
-| `lookup`, `change`, `settle`, `status` | Las usa cada petición. Leen y escriben solo las filas, tenants y personas afectadas |
-| `compare`, `freeze`, `sync`, `activate`, `rollback`, `cancel` | Las usa el operador para mover el escritor. Comparan el conjunto completo por huella |
+| `companies`, `plan` | Lista de empresas con su plan y número de personas, y cambio de plan |
+| `status` | Activa, suspende o programa la destrucción de una empresa suspendida |
+| `purge` | Destruye sus datos. Solo tras 30 días de espera y escribiendo su dirección |
+| `messages`, `review-message` | Mensajes del formulario público |
+| `export-contact`, `erase-contact` | Derechos de quien escribió por el formulario |
+| `audit` | Cambios de administración |
 
-Los permisos efectivos son la intersección entre los del rol y los derechos de la suscripción. Una persona o membresía inactiva no recibe ninguno.
+Para nombrar a otra persona, retirarla o recuperar el acceso, el operador ejecuta en el servidor:
 
-En product, `change` recibe la versión anterior y la nueva de cada fila. Si la anterior no coincide con la guardada, se rechaza todo. También se comprueban referencias, propietario activo, aislamiento y estados terminales de invitaciones. Cada cambio reserva sus tenants y personas hasta que `settle` lo confirma o lo deshace, así que dos tenants distintos no se esperan. Si se pierde la confirmación, el registro de Auth decide en la siguiente operación. Mientras tanto, ese tenant deniega el acceso a las identidades externas. No hay atomicidad distribuida con correo, Redis ni provisión de runtime. Ver [secuencia de corte y regreso](../auth/README.md#piloto-administrativo-de-la-tarea-12).
+```sh
+docker compose exec operational python -m scripts.installation_admin list
+docker compose exec operational python -m scripts.installation_admin designate persona@example.com
+docker compose exec operational python -m scripts.installation_admin revoke persona@example.com
+```
 
-**Identidad externa (tarea 22).** El mismo proceso expone `POST /internal/identity/v1/auth` y `/context` con su credencial exclusiva. La tabla `identity_links` vive en el mismo schema `product_admin`. Los cambios de autoridad se hacen con `transition` en [identity_authority.py](app/services/identity_authority.py), sin ruta HTTP. La API pública acepta tokens externos solo con `EXTERNAL_IDENTITY_ENABLED=true` y si la petición lleva `X-KronFlow-Identity: kroniam`, que solo añade el BFF. Sin esa cabecera vale únicamente Auth, y nunca se prueba el otro emisor. Un token no válido recibe `401`; si KronIAM o el contexto no responden, `503`. [Configuración](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
-
-**Sesión del navegador.** Es un servicio propio, [backend/bff](../bff/README.md), desactivado por defecto. Pregunta quién es la persona en `POST /internal/identity/v1/session`, una ruta de esta API con credencial propia (`bff_caller_token`). La primera pregunta crea el schema `product_admin`. Quien no tiene empresa recibe una lista vacía, y una persona suspendida, `403`.
+La persona debe haber entrado antes y pertenecer a una empresa. Cada cambio queda registrado.
 
 **Rebotes y quejas de correo.** Mail los entrega en `POST /internal/email-events` con su propia credencial (`mail_caller_token`) y solo el identificador del envío. `email_deliveries`, en el schema común, relaciona ese identificador con su tenant y su trabajo durante 90 días, sin guardar la dirección. Un rebote permanente o una queja actualiza el envío y añade la dirección a `contact_suppressions` de ese tenant y de ningún otro. Las campañas siguientes la excluyen. Un tenant suspendido responde `403` y Resend lo repite. [Qué eventos cuentan](../mail/README.md#rebotes-y-quejas).
 
 ## Capacidades reales
 
 - Provisiona schemas `tenant_<slug>` con aislamiento estricto y registra su runtime en tablas públicas.
-- Valida JWT RS256 emitidos por `auth` para APIs de dashboard y aplica permisos RBAC por recurso (`users.read`, `crm.manage`, `agents.create`, `audit.read`).
+- Comprueba en KronIAM los tokens del CRM y aplica permisos RBAC por recurso (`users.read`, `crm.manage`, `agents.create`, `audit.read`).
 - Valida `X-Tenant-Code` + `X-Ingest-Key` para ingesta de canales y ejecuta outbox transaccional (`FK-03`), ledger de consentimiento (`FK-04`), turnos recuperables (`FK-02`/`FK-07`) y control HITL CAS (`FK-06`/`FK-19`).
 - Administra contactos canónicos, captura pública (`FK-28`), pipeline de oportunidades con control optimista (`FK-29`), propuestas tipadas IA `at-most-once` (`FK-17`/`FK-18`), campañas/conexiones delegadas (`FK-23`/`FK-24`/`FK-30`), webhooks HMAC/SSRF (`FK-11`), adjuntos privados (`FK-13`), agenda (`FK-22`), eventos de dominio (`FK-10`), KPIs consolidados (`FK-09`) y ciclo de privacidad (`export`, `erase`, `retention`, `FK-27`).
 - Persiste documentos y chunks de contexto empresarial consumidos por `agent` mediante endpoints `/internal/*` autenticados con `X-Internal-Token`.
@@ -73,7 +88,7 @@ docker compose --env-file .env.local up --build
 
 ## URLs
 
-En el stack integrado solo se abren con el [archivo de diagnóstico](../../deploy/README.md#diagnóstico-y-vuelta-atrás).
+En el stack integrado solo se abren con el [archivo de diagnóstico](../../deploy/README.md#diagnóstico).
 
 - OpenAPI: `http://localhost:8001/openapi.json`
 - Swagger: `http://localhost:8001/docs`
@@ -111,20 +126,19 @@ En Compose el servicio se llama `operational` (alias de red `kronflow-operationa
 
 | Variable | Proposito |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL compartido con la capa IAM. En Compose usa un [rol propio](../../deploy/README.md#roles-de-postgresql), sin acceso a `auth_` |
-| `INTERNAL_TOKEN`, `AGENT_CALLER_TOKEN`, `BAILEYS_INTERNAL_TOKEN`, `OPERATOR_TOKEN` | [Credenciales que recibe](../../deploy/README.md#credenciales-entre-servicios) de Auth, Agent, Baileys y el operador. Cada una abre solo sus rutas |
+| `DATABASE_URL` | PostgreSQL. En Compose usa un [rol propio](../../deploy/README.md#roles-de-postgresql) |
+| `AGENT_CALLER_TOKEN`, `BAILEYS_INTERNAL_TOKEN`, `MAIL_CALLER_TOKEN`, `BFF_CALLER_TOKEN`, `OPERATOR_TOKEN` | [Credenciales que recibe](../../deploy/README.md#credenciales-entre-servicios). Cada una abre solo sus rutas |
 | `AGENT_SERVICE_TOKEN`, `BAILEYS_SERVICE_TOKEN` | Credenciales que envía a Agent y a Baileys. Sin la primera, el webchat usa la respuesta fija |
 | `METRICS_ENABLED` | `false` desactiva `/internal/metrics` (por defecto `true`) |
-| `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_PATH` | Clave publica de los JWT humanos de auth |
 | `CORS_ALLOWED_ORIGINS` | Origenes web permitidos |
 | `OPERATIONAL_PORT` | Puerto host de Compose; no lo lee FastAPI |
 | `ATTACHMENT_STORAGE_DIR` | Directorio de adjuntos privados. La imagen usa `/var/lib/kronflow/attachments` (volumen `kronflow-operational-attachments`, compartido con el worker porque los barridos de retención y borrado eliminan esos archivos) |
-| `JWT_REVOCATION_REDIS_URL` | Redis donde `auth` escribe los marcadores de revocación de JWT (por defecto, `REDIS_URL`; en Compose, el Redis de `auth`) |
+| `CONTACT_NOTIFY_TO`, `CONTACT_RETENTION_DAYS` | Aviso de los mensajes del formulario público y días que se guardan, 180 por defecto |
 | `PUBLIC_FORM_RATE_LIMIT_PER_MINUTE` | Envíos anónimos por formulario e IP por minuto (por defecto `10`; Redis si `REDIS_URL` está definido) |
 | `CREDENTIAL_RATE_LIMIT_PER_MINUTE` | Peticiones por credencial de integración (leads, MCP y voz) por minuto. Por defecto `600`; al superarlo responde `429` con `Retry-After` |
 | `TRUSTED_PROXY_COUNT` | Proxies delante del servicio que fijan `X-Forwarded-For`. Por defecto `0`, que ignora la cabecera. [Cuándo cambiarlo](../../deploy/README.md#gateway) |
 
-Settings adicionales disponibles en `.env.example` y `app/core/config.py`: `APP_NAME`, `ENVIRONMENT`, `DEBUG`, `DATABASE_SCHEMA`, `DATABASE_GRANT_ROLE`, `JWT_ALGORITHM`, `JWT_AUDIENCE`, `JWT_ISSUER`, `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE`, `TENANT_MIGRATION_VERSION` e `INGEST_RATE_LIMIT_PER_MINUTE`.
+Settings adicionales disponibles en `.env.example` y `app/core/config.py`: `APP_NAME`, `ENVIRONMENT`, `DEBUG`, `DATABASE_SCHEMA`, `DATABASE_GRANT_ROLE`, `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE`, `TENANT_MIGRATION_VERSION` e `INGEST_RATE_LIMIT_PER_MINUTE`.
 
 ## Contrato HTTP y límites
 
@@ -156,41 +170,33 @@ Para tenants existentes, despues de agregar nuevas tablas tenant activas se debe
 
 ## Protocolo y licencia
 
-La auditoría integral del servicio (inventario de endpoints, integraciones, roadmap y evidencias) está en [AUDIT.md](AUDIT.md). Las fronteras entre servicios están en [ARCHITECTURE.md](../../ARCHITECTURE.md); las reglas agénticas y de validación viven en [AGENTS.md](../../AGENTS.md) y [.agents/skills/backend-multitenant/SKILL.md](../../.agents/skills/backend-multitenant/SKILL.md). Distribuido bajo [Apache License 2.0](../../LICENSE). No incluyas secretos, ingest keys ni datos personales en documentación o logs.
+El inventario de rutas está en `/openapi.json` y lo pendiente, en el [roadmap](../../ROADMAP.md). Las fronteras entre servicios están en [ARCHITECTURE.md](../../ARCHITECTURE.md); las reglas agénticas y de validación viven en [AGENTS.md](../../AGENTS.md) y [.agents/skills/backend-multitenant/SKILL.md](../../.agents/skills/backend-multitenant/SKILL.md). Distribuido bajo [Apache License 2.0](../../LICENSE). No incluyas secretos, ingest keys ni datos personales en documentación o logs.
 
 ## Ciclo de vida de tenants
 
-El piloto de la tarea 13 está apagado por defecto. Auth sigue verificando identidad, permisos y tenant. Con `TENANT_LIFECYCLE_ENABLED=true`, la API rechaza las mutaciones heredadas incluso durante la pausa. El contrato interno usa `POST /internal/tenants/{tenant_id}/lifecycle`, `X-Internal-Token`, `Idempotency-Key` opaca y un JSON con `operation`. El identificador debe proceder de la autorización de servidor. El modelo rechaza campos desconocidos, incluido el schema.
+Activo por defecto. Cada cambio se guarda como un trabajo en `tenant_lifecycle_jobs` y se aplica una sola vez, aunque se repita la petición o se caiga el proceso.
 
-| Operación | Condiciones y efecto |
-| --- | --- |
-| provision | Requiere slug y plan. Crea o actualiza el runtime sin recrear el schema. |
-| suspend, activate | Suspender bloquea el runtime y cancela inicios pendientes. Activar exige provisión y desconexión resuelta. |
-| rotate | Solo activo. Una repetición devuelve 409 interno sin revelar ni cambiar otra vez la clave. Si se perdió, autorizar otra rotación con clave de solicitud nueva. |
-| demo | Requiere runtime activo y TENANT_LIFECYCLE_DEMO. Datos y documentos sintéticos. |
-| start, stop | Persisten la intención antes del contacto con Baileys. GET sobre la misma ruta con sufijo /session solo consulta sesiones activas del tenant. |
-| purge | Requiere X-Purge-Authorization adicional, runtime suspendido, desconexión resuelta y pending_purge_at anterior a purge_after ya vencido. La fachada verifica el expediente bajo bloqueo. Un runtime ausente sin recibo exige conciliación manual. |
+| Operación | Quién la pide | Condiciones y efecto |
+| --- | --- | --- |
+| `provision` | Alta de empresa | Crea o actualiza el runtime sin recrear el schema |
+| `suspend`, `activate` | Administración | Suspender corta el acceso y desconecta WhatsApp. Activar exige que la desconexión haya terminado |
+| `rotate` | Empresa | Solo activa. La clave se muestra una vez: si se pierde, hay que rotar de nuevo |
+| `demo` | Alta en la demo | Datos sintéticos, con `TENANT_LIFECYCLE_DEMO=true` |
+| `start`, `stop` | Empresa | Vincular y desconectar WhatsApp. La intención se guarda antes de llamar a Baileys |
+| `purge` | Administración | Solo suspendida, desconectada y con la espera vencida |
 
-La tabla compartida `tenant_lifecycle_jobs` se crea con las tablas públicas y sobrevive a la purga. Los trabajos locales se confirman junto con sus efectos SQL. El bloqueo por tenant y la unicidad por tenant, operación y huella de clave serializan reintentos. Otra carga útil para la misma clave genera conflicto. Solo se almacenan metadatos y huellas, sin QR, tokens ni contenido de sesión. Conservar los recibos de purga para impedir la reutilización de identificadores.
+Solo se almacenan metadatos y huellas, sin QR, claves ni sesiones. Los recibos de purga se conservan para no reutilizar identificadores. El worker repite los pendientes con esperas de hasta 300 segundos y consulta antes el estado de Baileys. No hay una transacción común con Baileys: se busca llegar al estado pedido.
 
-El worker procesa los pendientes aun con el tenant suspendido. Consulta el estado remoto antes de repetir, con espera exponencial hasta 300 segundos. La entrega de red puede repetirse. Se busca alcanzar el estado solicitado. No existe transacción distribuida con Auth o Baileys.
-
-### Pausa y reversión
-
-1. Congelar mutaciones administrativas y retención. Poner `TENANT_LIFECYCLE_PAUSED=true` en API y worker, esperar a que finalicen las solicitudes en curso.
-2. Revisar `SELECT tenant_id, operation, state, attempts, available_at FROM tenant_lifecycle_jobs WHERE state = 'pending' ORDER BY available_at` en la base de Operational. Cotejar runtime, proyección de Auth y estado del conector. Resolver discrepancias antes de abrir accesos. Para drenar, reanudar solo el worker con las entradas bloqueadas.
-3. Con cero pendientes y paridad confirmada, detener el consumidor, desactivar el piloto en los tres servicios y reabrir la fachada. Conservar recibos. No reenviar trabajos completados. La reversión de coordinación no restaura un schema purgado ni una clave previa.
-
-Ejecutar `python -m unittest discover -s tests -p test_tenant_lifecycle.py -v` sobre PostgreSQL desechable. Véase también el [ensayo de integración](../../deploy/bootstrap/admin_cutover_smoke.py).
+**Pausa.** `TENANT_LIFECYCLE_PAUSED=true` en API y worker responde `503` a estas operaciones y detiene los reintentos. Los pendientes se ven con `SELECT tenant_id, operation, state, attempts, available_at FROM tenant_lifecycle_jobs WHERE state = 'pending' ORDER BY available_at`. Al quitarla, continúan.
 
 ## Contacto de la landing
 
-Los mensajes son del producto y no pertenecen a un tenant CRM. `landing_messages` se crea con las tablas públicas. El contrato privado POST `/internal/landing/{action}` exige X-Internal-Token y X-Contact-Token independientes. Mantener en red privada. El navegador solo llega a la fachada. En modo product se aceptan submit (formulario validado y UUID), export y erase (email), retain (before UTC). En pausa, snapshot, load y clear requieren una ventana de traslado controlada. Load admite destino vacío o idéntico. Clear exige igualdad exacta. [Secuencia de traslado](../../deploy/README.md#traslado-de-contacto).
+Los mensajes son de la instalación, no de una empresa. El navegador pide un código en `/api/v1/contact/csrf`, que recibe también en una cookie, y lo devuelve en `X-CSRFToken` al enviar. Como máximo, 5 mensajes por minuto y dirección. Repetir un envío con la misma clave devuelve el mismo recibo.
 
-El recibo y la intención de notificar se guardan junto al mensaje. La unicidad de la huella de envío evita duplicar solicitudes mientras exista la fila. No reutilizar claves tras un borrado. Con CONTACT_NOTIFY_TO vacío no hay notificación, igual que en el flujo histórico. Si se configura en API y worker, el worker bloquea una fila pendiente por ciclo y usa el gateway Mail con clave estable. Solo comunica la referencia, sin reenviar contenido ni datos del solicitante. Reintenta en cinco minutos si el transporte confirma que no envió. En estado uncertain conciliar por clave con Mail antes de decidir si corresponde marcar sent o volver a pending. No reenviar a ciegas. Las filas históricas no producen correo.
+El mensaje se guarda antes de avisar. Con `CONTACT_NOTIFY_TO`, el worker envía por Mail solo la referencia, sin contenido ni datos de quien escribe. Se borran a los 180 días. Los atiende la [administración](#administración-de-la-instalación).
 
 ## Privacidad de producto
 
-POST interno `/internal/product-privacy/{action}` exige X-Internal-Token y X-Privacy-Token independientes. No se publica en OpenAPI de navegador. La fachada calcula los identificadores tras autorizar. read y write comprueban sujeto, revisión y SHA-256 del avatar. audit incorpora solo eventos de administración del producto por tenant y una selección de metadatos. La proyección original de Auth sirve para autorización y reenvío tras interrupciones. export devuelve resúmenes por sujeto sin metadatos, IP ni agente. retain aplica 365 días a la auditoría de producto. Los eventos de seguridad de cuenta mantienen su política en Auth.
+Fotos y logos se guardan en PostgreSQL y se copian con él. El registro de administración se conserva 365 días.
 
-erase elimina perfil y avatar, desvincula eventos, vacía detalles y registra el identificador en product_erasures. erasures permite reconciliar bajas durante la recuperación. Conservar ese diario fuera de la copia que se vaya a restaurar. La protección contra datos antiguos requiere conservar al menos una fuente vigente de bajas y no reutilizar identificadores. [Procedimiento de ensayo y retorno](../../deploy/README.md#piloto-de-privacidad-de-producto).
+`product_erasures` anota a quien pidió borrar sus datos. **Tras restaurar una copia**, `python scripts/reapply_erasure_tombstones.py` vuelve a borrar a quien ya lo había pedido. Conservar ese diario fuera de la copia: si la copia es anterior a la baja, no la contiene.

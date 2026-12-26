@@ -91,9 +91,9 @@ class IngestAdmissionMiddleware:
         return await self.app(scope, replay, send)
 
 
-# Unauthenticated entry points: webhooks, public forms, webchat, lead capture and MCP.
+# Unauthenticated entry points: webhooks, public forms, the public site, webchat, lead capture and MCP.
 # The service only ever needs small JSON documents here, so cap them before parsing.
-PUBLIC_BODY_PREFIXES = ("/api/v1/public/", "/api/v1/forms/", "/api/v1/integrations/leads", "/api/v1/mcp")
+PUBLIC_BODY_PREFIXES = ("/api/v1/public/", "/api/v1/contact/", "/api/v1/forms/", "/api/v1/integrations/leads", "/api/v1/mcp")
 PUBLIC_BODY_LIMIT_BYTES = 1_048_576
 
 

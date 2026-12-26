@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.mcp_client import RemoteMcpInvokeIn, RemoteMcpServerCreateIn
 from app.services.mcp_client_service import (
     discover_remote_mcp_tools,
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/v1/mcp-clients", tags=["Remote MCP Clients"])
 
 @router.get("")
 def list_remote_mcp_servers_endpoint(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     _principal: CurrentPrincipal = Depends(require_permission("users.read")),
     db: Session = Depends(get_db),
 ):

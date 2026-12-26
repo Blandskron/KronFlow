@@ -17,7 +17,7 @@ from app.transport import BEARER_TOKEN, MAX_RESPONSE_BYTES, TRANSPORT_ERRORS, op
 ALGORITHMS = {"RS256", "PS256", "ES256", "EdDSA"}
 # Those the browser opens and those this service calls.
 BROWSER_ENDPOINTS = ("authorization_endpoint", "end_session_endpoint")
-SERVER_ENDPOINTS = ("token_endpoint", "jwks_uri", "revocation_endpoint")
+SERVER_ENDPOINTS = ("token_endpoint", "jwks_uri", "revocation_endpoint", "introspection_endpoint")
 CACHE_SECONDS = 3600
 
 
@@ -40,12 +40,12 @@ def digest(value: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(value.encode()).digest()).rstrip(b"=").decode()
 
 
-def request(url, data=None, headers=None):
+def request(url, data=None, headers=None, seconds=5):
     """Return (status, JSON or None). Redirects and proxies are disabled in the opener."""
     call = urllib.request.Request(url, data=data, headers={"Accept": "application/json", **(headers or {})})
     try:
-        with opener.open(call, timeout=5) as response:
-            raw, deadline = b"", time.monotonic() + 5
+        with opener.open(call, timeout=seconds) as response:
+            raw, deadline = b"", time.monotonic() + seconds
             # The timeout above is for each read: this one is for all of them.
             while chunk := response.read1(65_536):
                 raw += chunk
@@ -53,8 +53,13 @@ def request(url, data=None, headers=None):
                     raise Unavailable
             return response.status, json.loads(raw) if raw.strip() else None
     except urllib.error.HTTPError as exc:
-        exc.close()
-        return exc.code, None
+        # Why Operational refused. Nobody reads the body of any other error.
+        try:
+            return exc.code, json.loads(exc.read(65_536))
+        except TRANSPORT_ERRORS:
+            return exc.code, None
+        finally:
+            exc.close()
     except TRANSPORT_ERRORS:
         raise Unavailable from None
 
@@ -80,12 +85,17 @@ class Provider:
             self._metadata, self._metadata_until = data, time.monotonic() + CACHE_SECONDS
         return self._metadata
 
-    def authorization_url(self, api, state, nonce, verifier):
-        client = self.clients[api]
-        return self.metadata()["authorization_endpoint"] + "?" + urlencode({
+    def authorization_url(self, api, state, nonce, verifier, prompt=""):
+        """`login` makes the person prove who they are, even with an open session in the provider. `create` opens
+        its registration page, when it has one: otherwise it is a normal sign-in."""
+        client, metadata = self.clients[api], self.metadata()
+        if prompt == "create" and "create" not in (metadata.get("prompt_values_supported") or []):
+            prompt = ""
+        return metadata["authorization_endpoint"] + "?" + urlencode({
             "response_type": "code", "client_id": client.id, "redirect_uri": self.callback,
             "scope": "openid profile email", "resource": client.resource, "state": state, "nonce": nonce,
             "code_challenge": digest(verifier), "code_challenge_method": "S256",
+            **({"prompt": prompt} if prompt else {}),
         })
 
     def _post(self, api, endpoint, **data):
@@ -128,6 +138,17 @@ class Provider:
             api, "token_endpoint", grant_type="refresh_token", refresh_token=token,
             resource=self.clients[api].resource,
         ))
+
+    def is_active(self, api, access):
+        """What the provider says now of a token, which it withdraws on a suspension."""
+        try:
+            body = self._post(api, "introspection_endpoint", token=access, token_type_hint="access_token")
+        except Rejected:
+            # It refused this client: that says nothing about the token.
+            raise Unavailable from None
+        if not isinstance(body, dict) or not isinstance(body.get("active"), bool):
+            raise Unavailable
+        return body["active"]
 
     def revoke(self, api, tokens):
         """Best effort: the local session is already closed when this runs."""

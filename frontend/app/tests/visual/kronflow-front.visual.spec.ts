@@ -2,12 +2,19 @@ import { expect, test } from '@playwright/test';
 
 const baseUrl = process.env['BASE_URL'] ?? 'http://127.0.0.1:8081';
 
+/** What the session backend answers. Its watch stays open: a test ends before it would answer. */
+const session = (permissions: string[]) => ({
+  csrf_token: 'synthetic', expires_at: 4102444800, administrator: false, onboarding_required: false,
+  second_factor_required: false, second_factor_url: 'https://id.example.test/account/second-factor/',
+  account_url: 'https://id.example.test/account/',
+  user: { id: 1, email: 'operator@example.test', is_active: true, profile: { display_name: 'Operador', email_verified: true, mfa_enabled: true } },
+  tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
+  tenants: [{ id: 1, name: 'Empresa sintética' }],
+  permissions, roles: [], subscription: null
+});
+
 test.describe('KronFlow app visual smoke', () => {
   test('contact activity opens leads and saves changes with the expected versions', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const timestamp = '2026-01-01T12:00:00Z';
     let fullName = 'Contacto inicial';
     let stage = 'nuevo';
@@ -17,21 +24,12 @@ test.describe('KronFlow app visual smoke', () => {
     let conversationReads = 0;
     const patches: unknown[] = [];
     const leadFilters: string[] = [];
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, PATCH, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions: ['users.read', 'crm.manage'], roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(['users.read', 'crm.manage']));
       if (url.pathname.endsWith('/contacts/1')) {
         if (request.method() === 'PATCH') {
           const data = request.postDataJSON();
@@ -39,12 +37,12 @@ test.describe('KronFlow app visual smoke', () => {
           if (renameConflict) {
             renameConflict = false;
             fullName = 'Contacto editado por otro usuario';
-            return route.fulfill({ status: 409, headers });
+            return route.fulfill({ status: 409 });
           }
           fullName = data.full_name;
         } else if (detailUnavailable) {
           detailUnavailable = false;
-          return route.fulfill({ status: 503, headers });
+          return route.fulfill({ status: 503 });
         }
         return respond({ id: 1, full_name: fullName, email: null, phone: '9 1234 5678', source: 'web', created_at: timestamp });
       }
@@ -59,7 +57,7 @@ test.describe('KronFlow app visual smoke', () => {
         leadFilters.push(url.search);
         if (relatedUnavailable) {
           relatedUnavailable = false;
-          return route.fulfill({ status: 503, headers });
+          return route.fulfill({ status: 503 });
         }
         return respond({ items: [lead()], total: 1, limit: Number(url.searchParams.get('limit')), offset: 0 });
       }
@@ -72,7 +70,7 @@ test.describe('KronFlow app visual smoke', () => {
           }], total: 7, limit: 5, offset: 0
         });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.goto(`${baseUrl}/app/contacts/1`);
@@ -118,48 +116,35 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('lead filters survive navigation and stage conflicts recover the latest page', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const initialVersion = '2026-01-01T12:00:00Z';
     const newerVersion = '2026-01-01T12:01:00Z';
     let listUnavailable = true;
     let stage = 'nuevo';
     let version = initialVersion;
     const patches: unknown[] = [];
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, PATCH, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions: ['users.read', 'crm.manage'], roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(['users.read', 'crm.manage']));
       const lastLead = () => ({ id: 26, full_name: 'Lead página dos', lifecycle_status: stage, updated_at: version });
       if (url.pathname.endsWith('/leads/26') && request.method() === 'PATCH') {
         patches.push(request.postDataJSON());
         if (version === initialVersion) {
           stage = 'contactado';
           version = newerVersion;
-          return route.fulfill({ status: 409, headers });
+          return route.fulfill({ status: 409 });
         }
         stage = request.postDataJSON().lifecycle_status;
         return respond(lastLead());
       }
-      if (!url.pathname.endsWith('/leads')) return route.fulfill({ status: 404, headers });
+      if (!url.pathname.endsWith('/leads')) return route.fulfill({ status: 404 });
       if (listUnavailable) {
         listUnavailable = false;
-        return route.fulfill({ status: 503, headers });
+        return route.fulfill({ status: 503 });
       }
-      if (!url.searchParams.has('contact_id')) return route.fulfill({ status: 403, headers });
+      if (!url.searchParams.has('contact_id')) return route.fulfill({ status: 403 });
       const offset = Number(url.searchParams.get('offset'));
       const query = url.searchParams.get('q');
       const total = query ? 1 : stage === 'ganado' ? 25 : 26;
@@ -209,43 +194,28 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('contacts directory filters, restores navigation and opens contact details', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const requests: { q: string | null; source: string | null; offset: string | null }[] = [];
     const contact = {
       id: 1, email: 'Contact+web@EXAMPLE.TEST', phone: '+56 9 1234 5678', source: 'web', created_at: '2026-01-01T12:00:00Z'
     };
     let fail = true;
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const url = new URL(route.request().url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) {
-        return respond({
-          user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-          tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-          permissions: ['users.read'], roles: [], subscription: null
-        });
-      }
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(['users.read']));
       if (url.pathname.endsWith('/contacts/sources')) return respond(['web', 'whatsapp_directo']);
       if (url.pathname.endsWith('/contacts/1')) return respond({
         ...contact, full_name: 'Contacto buscado', normalized_email: 'Contact+web@example.test', normalized_phone: '+56912345678'
       });
-      if (!url.pathname.endsWith('/contacts')) return route.fulfill({ status: 404, headers });
+      if (!url.pathname.endsWith('/contacts')) return route.fulfill({ status: 404 });
       const q = url.searchParams.get('q');
       const source = url.searchParams.get('source');
       const offset = url.searchParams.get('offset');
       requests.push({ q, source, offset });
       if (fail) {
         fail = false;
-        return route.fulfill({ status: 503, headers });
+        return route.fulfill({ status: 503 });
       }
       return respond({
         items: [{
@@ -293,10 +263,6 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('manual contacts can retry an uncertain create and recover changed contact data', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const createdAt = '2026-01-01T12:00:00Z';
     const name = 'Contacto de prueba manual';
     let email: string | null = 'Alpha@example.test';
@@ -304,21 +270,12 @@ test.describe('KronFlow app visual smoke', () => {
     let contactExists = false;
     let otherTab = true;
     const requests: unknown[] = [];
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions: ['users.read', 'crm.manage'], roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(['users.read', 'crm.manage']));
       const contact = () => ({ id: 7, full_name: name, email, phone, normalized_email: email, normalized_phone: phone,
         source: 'crm_manual', created_at: createdAt });
       if (url.pathname.endsWith('/contacts/sources')) return respond(['crm_manual']);
@@ -326,10 +283,10 @@ test.describe('KronFlow app visual smoke', () => {
         if (request.method() === 'POST') {
           const draft = request.postDataJSON();
           requests.push(draft);
-          if (draft.phone === '912345678') return route.fulfill({ status: 422, headers });
+          if (draft.phone === '912345678') return route.fulfill({ status: 422 });
           if (!contactExists) {
             contactExists = true;
-            return route.fulfill({ status: 503, headers });
+            return route.fulfill({ status: 503 });
           }
           return respond({ created: false, contact: contact() });
         }
@@ -341,7 +298,7 @@ test.describe('KronFlow app visual smoke', () => {
         if (otherTab) {
           otherTab = false;
           phone = '+56900000000';
-          return route.fulfill({ status: 409, headers });
+          return route.fulfill({ status: 409 });
         }
         email = draft.email;
         phone = draft.phone;
@@ -351,7 +308,7 @@ test.describe('KronFlow app visual smoke', () => {
       if (url.pathname.endsWith('/leads') || url.pathname.endsWith('/conversations')) {
         return respond({ items: [], total: 0, limit: 5, offset: 0 });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -391,10 +348,6 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('manual lead workflow starts from a contact and preserves qualification history', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const name = 'Contacto QA sin lead';
     const createdAt = '2026-01-01T12:00:00Z';
     const version2 = '2026-01-01T12:01:00Z';
@@ -408,21 +361,12 @@ test.describe('KronFlow app visual smoke', () => {
     let historyUnavailable = true;
     const patches: unknown[] = [];
     const events = [{ id: 1, kind: 'created', created_at: createdAt, previous: null as string | null, value: null as string | null }];
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions, roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(permissions));
       if (url.pathname.endsWith('/contacts/1')) return respond({ id: 1, full_name: name, email: 'qa@example.test',
         phone: null, source: 'qa_manual', created_at: createdAt });
       const lead = () => ({ id: 2, contact_id: 1, full_name: name, email: 'qa@example.test', phone: '', source: 'qa_manual',
@@ -436,7 +380,7 @@ test.describe('KronFlow app visual smoke', () => {
         historyReads++;
         if (historyUnavailable) {
           historyUnavailable = false;
-          return route.fulfill({ status: 503, headers });
+          return route.fulfill({ status: 503 });
         }
         return respond(events);
       }
@@ -447,7 +391,7 @@ test.describe('KronFlow app visual smoke', () => {
           if (version === createdAt) {
             stage = 'en_proceso';
             version = version2;
-            return route.fulfill({ status: 409, headers });
+            return route.fulfill({ status: 409 });
           }
           stage = change.lifecycle_status ?? stage;
           temperature = change.temperature ?? temperature;
@@ -461,7 +405,7 @@ test.describe('KronFlow app visual smoke', () => {
         return respond({ items: matches ? [lead()] : [], total: matches ? 1 : 0, limit: 25, offset: 0 });
       }
       if (url.pathname.endsWith('/conversations')) return respond({ items: [], total: 0, limit: 5, offset: 0 });
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -507,29 +451,16 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('WhatsApp consent loads on request and paginates evidence without changing current authorization', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     let permissions = ['users.read', 'audit.read'];
     const requests: Array<string | null> = [];
     const grant = '2026-01-01T12:03:00Z';
     const withdrawal = '2026-01-01T12:02:00Z';
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions, roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(permissions));
       if (url.pathname.endsWith('/contacts/12')) return respond({
         id: 12, full_name: 'Contacto sintético', email: null, phone: null, source: 'whatsapp_directo', created_at: grant
       });
@@ -539,7 +470,7 @@ test.describe('KronFlow app visual smoke', () => {
       if (url.pathname.endsWith('/contacts/12/whatsapp-consent')) {
         const cursor = url.searchParams.get('before_id');
         requests.push(cursor);
-        if (requests.length === 1) return route.fulfill({ status: 503, headers });
+        if (requests.length === 1) return route.fulfill({ status: 503 });
         const event = cursor === null
           ? { id: 30, kind: 'prior_withdrawal', accepted: null, effective_at: withdrawal, source: null }
           : { id: 20, kind: 'decision', accepted: true, effective_at: grant, source: 'whatsapp_message' };
@@ -549,7 +480,7 @@ test.describe('KronFlow app visual smoke', () => {
           next_before_id: cursor === null ? 30 : null
         });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.goto(`${baseUrl}/app/contacts/12`);
@@ -576,30 +507,18 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('notifications separates live pending work from persistent handoff history', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const date = '2026-01-01T12:00:00Z';
     let failHistory = true;
     let denyPending = false;
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const url = new URL(route.request().url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions: ['users.read'], roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(['users.read']));
       if (url.pathname.endsWith('/conversations/handoff-history')) {
         if (failHistory) {
           failHistory = false;
-          return route.fulfill({ status: 503, headers });
+          return route.fulfill({ status: 503 });
         }
         if (url.searchParams.get('before_id') === '40') return respond({
           items: [{ id: 39, kind: 'inbound_handoff', occurred_at: date, contact_name: null, lead_id: null, conversation_id: null }],
@@ -613,7 +532,7 @@ test.describe('KronFlow app visual smoke', () => {
         });
       }
       if (url.pathname.endsWith('/conversations')) {
-        if (denyPending) return route.fulfill({ status: 403, headers });
+        if (denyPending) return route.fulfill({ status: 403 });
         expect(url.searchParams.get('requires_human')).toBe('true');
         const offset = Number(url.searchParams.get('offset'));
         return respond({
@@ -621,7 +540,7 @@ test.describe('KronFlow app visual smoke', () => {
             last_message_at: date, updated_at: date }], total: 26, limit: 25, offset
         });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.setViewportSize({ width: 360, height: 780 });
@@ -656,28 +575,16 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('audit history filters opaque correlations and keeps navigation scoped to the active filters', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const correlation = '0d79c43a-9916-4a49-8354-eb2445481d72';
     const date = '2026-11-23T12:00:00Z';
     let hasPermission = true;
     let reads = 0;
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions: hasPermission ? ['audit.read'] : [], roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(hasPermission ? ['audit.read'] : []));
       if (url.pathname.endsWith('/audit-events')) {
         reads++;
         const requested = url.searchParams.get('correlation_id');
@@ -691,7 +598,7 @@ test.describe('KronFlow app visual smoke', () => {
           next_before_id: before || requested ? null : 20
         });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.goto(`${baseUrl}/app/settings/audit-events`);
@@ -716,29 +623,16 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('privacy requests require confirmation and expose read-only views by role', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     let permissions = ['users.read', 'audit.read', 'crm.manage'];
     let state = 'pendiente';
     const changes: unknown[] = [];
     const requestedAt = '2026-11-01T12:00:00Z';
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, PATCH, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions, roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(permissions));
       const entry = () => ({ id: 1, kind: 'acceso', state, requested_at: requestedAt, due_at: '2026-12-01T12:00:00Z',
         completed_at: state === 'completada' ? '2026-11-23T12:00:00Z' : null });
       if (url.pathname.endsWith('/privacy-cases/1') && request.method() === 'PATCH') {
@@ -752,7 +646,7 @@ test.describe('KronFlow app visual smoke', () => {
         const items = !filter || filter === state ? [entry()] : [];
         return respond({ items, total: items.length, limit: 25, offset: 0 });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.goto(`${baseUrl}/app/settings/privacy`);
@@ -780,40 +674,28 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('analytics separates zero activity, partial days and invalid filters', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const dates = ['2026-10-01', '2026-10-02'];
     const zero = { contacts_created: 0, leads_created: 0, inbound_messages: 0, outbound_messages: 0 };
     let filters: Record<string, string> = {};
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const url = new URL(route.request().url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) return respond({
-        user: { id: 1, email: 'operator@example.test', first_name: 'Operador' },
-        tenant: { id: 1, name: 'Empresa sintética', status: 'active', slug: 'test' },
-        permissions: ['users.read'], roles: [], subscription: null
-      });
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(['users.read']));
       if (url.pathname.endsWith('/analytics/summary')) return respond({
         total_leads: 0, cold_leads: 0, warm_leads: 0, hot_leads: 0, open_conversations: 0,
         requires_human: 0, messages_today: 0, messages_last_7_days: 0
       });
       if (url.pathname.endsWith('/analytics/activity')) {
         filters = Object.fromEntries(url.searchParams);
-        if (filters.time_zone === 'Invalid/Zone') return route.fulfill({ status: 422, headers });
+        if (filters.time_zone === 'Invalid/Zone') return route.fulfill({ status: 422 });
         const custom = filters.start_date === dates[0];
         return respond({
           ...filters, as_of: '2026-10-02T15:00:00Z', partial_day: custom ? null : filters.end_date,
           totals: zero, days: (custom ? dates : [filters.start_date]).map((day) => ({ day, ...zero }))
         });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -852,10 +734,6 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('WhatsApp distinguishes waiting, retry and relink, and removes expired QR images', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const at = new Date().toISOString();
     const defaults = {
       status_changed_at: at,
@@ -868,29 +746,18 @@ test.describe('KronFlow app visual smoke', () => {
       diagnostics: { ...defaults, next_action: 'wait', disconnect_cause: 'temporary', next_retry_at: at }
     };
     let attempts = 0;
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const url = new URL(route.request().url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
-      };
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) {
-        return route.fulfill({ headers, json: { success: true, data: {
-          user: { id: 1, email: 'operator@example.test', first_name: 'Operador', last_name: 'Prueba' },
-          tenant: { id: 1, name: 'Empresa de prueba', status: 'active', slug: 'test' },
-          roles: ['TENANT_OWNER'], permissions: ['whatsapp.connect'], subscription: null
-        } } });
-      }
-      if (url.pathname.endsWith('/tenants/1/whatsapp/')) {
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return route.fulfill({ json: { success: true, data: session(['whatsapp.connect']) } });
+      if (url.pathname.endsWith('/company/whatsapp')) {
         if (route.request().method() === 'POST') {
           attempts++;
           snapshot = { status: 'connecting', diagnostics: { ...defaults, next_action: 'wait' } };
         }
-        return route.fulfill({ headers, json: { success: true, data: snapshot } });
+        return route.fulfill({ json: { success: true, data: snapshot } });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
     await page.goto(`${baseUrl}/app/whatsapp`);
     await expect(page.getByText('Reconexión programada', { exact: true })).toBeVisible();
@@ -926,10 +793,6 @@ test.describe('KronFlow app visual smoke', () => {
   });
 
   test('inbox searches and pages on the server and marks the rendered thread read', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('kronflow.access_token', 'synthetic-test-session');
-      localStorage.setItem('kronflow.tenant_id', '1');
-    });
     const at = new Date().toISOString();
     const contact = (id: number, name: string, unread: number) => ({
       id, lead_name: name, channel: 'whatsapp', status: 'new', requires_human: false,
@@ -939,22 +802,11 @@ test.describe('KronFlow app visual smoke', () => {
     const previous = contact(1, 'Contacto antiguo', 2);
     const listRequests: { query: string | null; before: string | null }[] = [];
     const marks: object[] = [];
-    await page.route('**/api/v1/**', async (route) => {
+    await page.route('**/bff/**', async (route) => {
       const url = new URL(route.request().url());
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, x-tenant-id, x-correlation-id, content-type',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
-      };
-      const respond = (data: object) => route.fulfill({ headers, json: { success: true, data } });
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (url.pathname.endsWith('/auth/me/')) {
-        return respond({
-          user: { id: 1, email: 'operator@example.test', first_name: 'Operador', last_name: 'Prueba' },
-          tenant: { id: 1, name: 'Empresa de prueba', status: 'active', slug: 'test' },
-          roles: ['TENANT_OWNER'], permissions: ['crm.manage'], subscription: null
-        });
-      }
+      const respond = (data: object) => route.fulfill({ json: { success: true, data } });
+      if (url.pathname === '/bff/session/watch') return;
+      if (url.pathname === '/bff/session') return respond(session(['crm.manage']));
       if (url.pathname.endsWith('/conversations')) {
         const pending = { ...previous, status: 'waiting', requires_human: true };
         if (url.searchParams.get('requires_human') === 'true') return respond({ items: [pending], total: 26, limit: 25, offset: 0 });
@@ -985,7 +837,7 @@ test.describe('KronFlow app visual smoke', () => {
         marks.push(route.request().postDataJSON());
         return respond({ no_leidos: 0 });
       }
-      return route.fulfill({ status: 404, headers });
+      return route.fulfill({ status: 404 });
     });
     await page.goto(`${baseUrl}/app/conversations`);
     await expect(page.getByText('Contacto reciente', { exact: true })).toBeVisible();

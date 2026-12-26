@@ -41,6 +41,7 @@ from app.services.campaign_service import (
 from app.services.consent_authorization_service import authorize_outbox_delivery
 from app.services.email_event_service import remember_email
 from app.services.post_v1_service import record_webhook_attempt
+from app.services.team import INVITATION_ACTION, invitation_mail
 from app.services.tenant_data import bind_tenant_session
 from app.services.workflow_service import process_tenant_workflows
 from app.tenant_models.action_outbox import ActionOutboxJob
@@ -64,6 +65,7 @@ SUPPORTED_ACTION_TYPES: tuple[str, ...] = (
     "conversation.human_reply.send",
     "webhook.deliver",
     "notification.external.send",
+    INVITATION_ACTION,
 )
 _SAFE_MAIL_IDEM_RE = re.compile(r"^[A-Za-z0-9._:-]{8,200}$")
 
@@ -828,6 +830,44 @@ def _dispatch_external_notification(
     return "unknown"
 
 
+def _dispatch_invitation(
+    db: Session, tenant: TenantContext, job: ActionOutboxJob, *, settings: Settings, transport: OutboxTransport, now: datetime,
+) -> str:
+    payload = dict(job.payload or {})
+    mail = invitation_mail(db.get_bind(), payload)
+    if mail is None:
+        cancel_outbox_action(db, tenant, job.id, reason="invitation_closed", now=now)
+        outcome = "suppressed"
+    elif not _transport_ready(transport, "can_send_email"):
+        fail_outbox_action(
+            db, tenant, job.id, job.claim_token,
+            error="mail_gateway_unconfigured", retryable=True, retry_delay_seconds=60, now=now,
+        )
+        if job.attempts < job.max_attempts:
+            return "skipped"
+        outcome = "failed"
+    else:
+        begin_outbox_execution(db, tenant, job.id, job.claim_token, now=now)
+        res = transport.send_email(
+            sender_key=settings.mail_sender_key, to=[payload["to"]], subject=mail[0], text=mail[1], html=None,
+            idempotency_key=_safe_mail_idempotency_key(job.id, job.idempotency_key),
+        )
+        if res.status_code is not None and 200 <= res.status_code < 300:
+            reference = str((res.body or {}).get("message_id") or f"invitation:{payload['invitation_id']}")
+            complete_outbox_action(db, tenant, job.id, job.claim_token, effect_reference=reference, now=now)
+            outcome = "completed"
+        else:
+            final = _is_definitive_4xx(res.status_code) or res.definitely_not_sent
+            err = res.error or (f"http_{res.status_code}" if res.status_code else "mail_timeout")
+            fail_outbox_action(db, tenant, job.id, job.claim_token, error=err, retryable=not final, now=now)
+            outcome = "failed" if final else "unknown"
+    # The link has done its work: whoever reads this table later cannot use it.
+    bind_tenant_session(db, tenant.schema_name)
+    db.get(ActionOutboxJob, job.id).payload = {**payload, "link": ""}
+    db.commit()
+    return outcome
+
+
 def dispatch_tenant_outbox_batch(
     db: Session,
     tenant: TenantContext,
@@ -879,6 +919,8 @@ def _dispatch_job(db: Session, tenant: TenantContext, job: ActionOutboxJob, *, s
         return _dispatch_human_reply(db, tenant, job, transport=transport, now=now)
     if job.action_type == "webhook.deliver":
         return _dispatch_webhook_delivery(db, tenant, job, transport=transport, now=now)
+    if job.action_type == INVITATION_ACTION:
+        return _dispatch_invitation(db, tenant, job, settings=settings, transport=transport, now=now)
     if job.action_type == "notification.external.send":
         return _dispatch_external_notification(db, tenant, job, settings=settings, transport=transport, now=now)
     fail_outbox_action(db, tenant, job.id, job.claim_token, error="unsupported_action_type", retryable=False, now=now)

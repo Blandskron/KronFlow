@@ -2,7 +2,7 @@
 
 Fuente única de contexto, reglas operativas y validación para agentes de IA y desarrolladores humanos en **KronFlow — Intelligent CRM** (*by Blandskron*, Apache-2.0, `tenant_schema_v22`).
 
-> **Regla de oro:** El código ejecutable, los esquemas OpenAPI/SQLAlchemy/Django y `.github/workflows/validate.yml` prevalecen siempre sobre cualquier resumen textual. No asumas capacidades no verificadas en el código.
+> **Regla de oro:** El código ejecutable, los esquemas OpenAPI/SQLAlchemy y `.github/workflows/validate.yml` prevalecen siempre sobre cualquier resumen textual. No asumas capacidades no verificadas en el código.
 
 ---
 
@@ -12,18 +12,17 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 
 | Dominio | Ruta | Stack | Puerto | Documentación |
 | --- | --- | --- | --- | --- |
-| Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
-| IAM & Tenants | `backend/auth` | Django 5 / DRF / PG / Redis | `8000` (interno) | [backend/auth/README.md](backend/auth/README.md) |
-| CRM & Operaciones | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` (interno) | [backend/operational/README.md](backend/operational/README.md) |
+| Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [ROADMAP.md](ROADMAP.md) · [BENCHMARKS.md](BENCHMARKS.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
+| CRM, empresas, equipos y planes | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` (interno) | [backend/operational/README.md](backend/operational/README.md) |
 | Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` (interno) | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
 | WhatsApp Lab | `backend/baileys` | Node 24 / TypeScript / Baileys | `3001` (interno) | [backend/baileys/README.md](backend/baileys/README.md) |
-| Sesión de KronIAM | `backend/bff` | FastAPI / Redis; apagado salvo con `COMPOSE_PROFILES=bff` | `8003` (interno) | [backend/bff/README.md](backend/bff/README.md) |
-| KronIAM (en transición) | `deploy/compose/kroniam.yml` | Imagen externa `blandskron/kroniam`, con PostgreSQL propio y detrás del gateway; Auth sigue siendo la única autoridad | `8000` (interno) | [deploy/README.md](deploy/README.md#kroniam) |
+| Sesión de KronIAM | `backend/bff` | FastAPI / Redis; sin base de datos | `8003` (interno) | [backend/bff/README.md](backend/bff/README.md) |
+| KronIAM | `deploy/compose/kroniam.yml` | Único proveedor de identidad. Imagen externa `blandskron/kroniam:1.1.0`, con PostgreSQL propio y detrás del gateway | `8000` (interno) | [deploy/README.md](deploy/README.md#kroniam) |
 | Gateway | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas. Única entrada: el resto no publica puertos | `8443` | [deploy/README.md](deploy/README.md#gateway) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
-| Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) · [Auditoría frontend](frontend/audit/FINAL_REPORT.md) |
+| Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) |
 | Despliegue local | `deploy/` | Docker Compose modular + smoke E2E | — | [deploy/README.md](deploy/README.md) |
 
 ---
@@ -31,16 +30,16 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 ## 2. Invariantes críticas (no romper)
 
 1. **Aislamiento multi-tenant (`schema_translate_map`):**
-   - Nunca aceptar `schema_name` desde requests públicos o del frontend; `operational` resuelve el schema desde el JWT validado y `TenantRuntime` activo.
+   - Nunca aceptar `schema_name` desde requests públicos o del frontend; `operational` resuelve el schema desde la membresía de la persona y `TenantRuntime` activo.
    - Nunca interpolar identificadores SQL sin `sanitize_schema_name` y quoting seguro.
    - Toda mutación sobre modelos tenant debe mantener migraciones repetibles `v3–v22` (o incrementar `TENANT_MIGRATION_VERSION` con prueba en `test_tenant_upgrade_matrix.py`).
 2. **Tres fronteras estrictas de autenticación:**
-   - **Browser → APIs:** `Authorization: Bearer <JWT RS256>` (nunca aceptar refresh tokens como access tokens).
+   - **Browser → APIs:** cookie de sesión del BFF, en `/bff/` y en el mismo origen. El BFF añade el token de KronIAM y `X-KronFlow-Identity`; el navegador nunca recibe tokens. La persona es `(iss, sub)`, nunca un correo.
    - **Ingesta de canales → Operational:** `X-Tenant-Code` + `X-Ingest-Key` (o firma HMAC-SHA256 verificada por ruta de webhook).
    - **Servicio a servicio (`/internal/*`):** `X-Internal-Token` con [una credencial por pareja de servicios](deploy/README.md#credenciales-entre-servicios); jamás expuesto a clientes públicos ni invocado desde Angular.
-3. **Compatibilidad criptográfica y de sesión:**
-   - Preservar defaults `JWT_ISSUER=kronflow-auth`, `JWT_AUDIENCE=kronflow`, `SIGNING_KEY_ENCRYPTION_SALT=kronflow-auth`, montajes `/run/kronflow` y claves `localStorage` (`kronflow.access_token`, `kronflow.refresh_token`, `kronflow.tenant_id`, `theme`).
-   - Ventana de transición del renombrado *Flowkron* → *KronFlow*: los valores heredados (`flowkron-auth-service`, `flowkron`, prefijo Redis `flowkron:jwt_revoked:`, cabeceras `X-Flowkron-*`, claves `flowkron.*`) se **aceptan pero nunca se emiten** (`JWT_LEGACY_ISSUERS`, `JWT_LEGACY_AUDIENCES`, `SIGNING_KEY_ENCRYPTION_LEGACY_SALTS`). Su retiro está planificado en `backend/auth/apps/shared/legacy.py`.
+3. **Un solo emisor:**
+   - Solo KronIAM da acceso, y solo por el canal del BFF. Las API no validan JWT propios: no volver a añadir otro emisor, claves de firma ni sus variables.
+   - Preservar los montajes `/run/kronflow` y la clave `localStorage['theme']`. El CRM no guarda nada de la sesión en `localStorage`.
 4. **Efectos durables y gobernanza HITL:**
    - Envíos salientes, campañas, webhooks y notificaciones pasan por `action_outbox_jobs` y el worker durable (`worker.py` + `outbox_dispatcher.py`).
    - Propuestas IA se ejecutan `at-most-once`; la toma humana (`CAS`) y las bajas (`consent_ledger` / `contact_suppressions`) bloquean salidas automáticas.
@@ -86,7 +85,6 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 
 | Área modificada | Comando de verificación |
 | --- | --- |
-| `backend/auth` | `ruff check --select E9,F63,F7,F82 .` · `python manage.py check` · `python manage.py test` |
 | `backend/operational` | `ruff check --select E9,F63,F7,F82 .` · `python -m unittest discover -s tests -v` · `python -c "from app.main import app; assert app.openapi()['paths']"` |
 | `backend/agent` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
 | `backend/mail` | `ruff check --select E9,F63,F7,F82 .` · `python -m pytest -q` |
@@ -101,4 +99,5 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 ## 6. Política de documentación y Definición de Terminado
 
 - **Sin proliferación documental:** no crear carpetas `docs/*.md` por servicio ni duplicar `AGENTS.md` en subdirectorios. Todo documento de servicio vive en su `README.md`; los flujos repetibles viven en `.agents/skills/`.
+- **Un solo sitio para cada cosa:** lo pendiente, en [ROADMAP.md](ROADMAP.md); las cifras medidas, en [BENCHMARKS.md](BENCHMARKS.md); la interfaz y la marca, en [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md); los cambios, en [CHANGELOG.md](CHANGELOG.md). Una auditoría o un ensayo no deja informe propio: sus tareas y cifras van ahí, y la evidencia queda en las pruebas y en Git.
 - **Terminado significa:** diff acotado al alcance, invariantes multi-tenant y de seguridad intactas, cero enlaces rotos, cero secretos expuestos, validaciones relevantes ejecutadas y reportadas con honestidad.

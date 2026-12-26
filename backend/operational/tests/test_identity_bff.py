@@ -16,11 +16,12 @@ from sqlalchemy.pool import StaticPool
 from app.api.internal import identity as route
 from app.api.internal.identity import store
 from app.core.config import get_settings
-from app.core.external_identity import CHANNEL, CHANNEL_HEADER
+from app.core.external_identity import CHANNEL, CHANNEL_HEADER, SIGN_IN_HEADER
 from app.main import app
 from app.services import identity_authority as identity
 from app.services.admin_snapshot import SnapshotError, actors, memberships
 from app.services.identity_authority import external_session
+from test_admin_store import link
 from test_external_identity import ISSUER, SUBJECT, IdentityCase
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -52,16 +53,22 @@ class SharedContractTests(unittest.TestCase):
         source = (BACKEND / "bff/app/main.py").read_text(encoding="utf-8")
         self.assertIn('CHANNEL = {"X-KronFlow-Identity": "kroniam"}', source)
         self.assertEqual((CHANNEL_HEADER, CHANNEL), ("x-kronflow-identity", "kroniam"))
+        # The same signed message on both sides.
+        self.assertIn('f"kronflow-sign-in {hashlib.sha256(access.encode()).hexdigest()} {level} {at}"', source)
+        checked = (BACKEND / "operational/app/services/identity_authority.py").read_text(encoding="utf-8")
+        self.assertIn('f"kronflow-sign-in {token_digest} {level} {at}"', checked)
+        self.assertIn(f'"{SIGN_IN_HEADER}": '.lower(), source.lower())
 
 
 class DeploymentTests(unittest.TestCase):
-    def test_the_bff_is_disabled_by_default(self):
+    def test_the_bff_is_always_there_and_has_no_database(self):
         root = BACKEND.parent
         service = (root / "deploy/compose/bff.yml").read_text(encoding="utf8")
-        self.assertIn('profiles: ["bff"]', service)
-        self.assertNotRegex(service, r"postgres|DATABASE")
-        self.assertRegex((root / ".env.example").read_text(encoding="utf8"), r"(?m)^COMPOSE_PROFILES=$")
-        self.assertIn("bffUrl: ''", (root / "frontend/app/src/environments/environment.ts").read_text(encoding="utf8"))
+        self.assertNotRegex(service, r"profiles|postgres|DATABASE")
+        # The CRM calls nothing else.
+        config = (root / "frontend/app/src/app/core/config/api.config.ts").read_text(encoding="utf8")
+        self.assertIn("BFF_BASE_URL = '/bff';", config)
+        self.assertEqual(config.count("API_BASE_URL = `${BFF_BASE_URL}/"), 2)
 
 
 class ContextTests(IdentityCase):
@@ -70,22 +77,22 @@ class ContextTests(IdentityCase):
         now = time.time()
         # Unknown: they may create a company or accept an invitation.
         self.assertEqual(external_session(self.db, ISSUER, SUBJECT, now), {"actor_id": None, "tenants": []})
-        identity.transition(self.db, actor, "linking", 0, ISSUER, SUBJECT, now=now - 20)
-        identity.transition(self.db, actor, "external", 1, now=now - 10)
+        link(self.db, actor, ISSUER, SUBJECT, now - 10)
         found = external_session(self.db, ISSUER, SUBJECT, now)
         self.assertEqual([t["tenant_id"] for t in found["tenants"]], [self.data["memberships"][0]["tenant_id"]])
         self.assertEqual(found["tenants"][0]["roles"], ["TENANT_OWNER"])
         one = identity.external_context(self.db, ISSUER, SUBJECT, found["tenants"][0]["tenant_id"], now)
         self.assertEqual(one["permissions"], found["tenants"][0]["permissions"])
+        self.assertEqual((one["second_factor_required"], found["tenants"][0]["second_factor_required"]), (False, False))
         with self.assertRaises(identity.Denied):
             external_session(self.db, ISSUER, SUBJECT, now - 10)
 
     def linked(self):
         actor, now = self.data["actors"][0]["id"], time.time()
-        identity.transition(self.db, actor, "linking", 0, ISSUER, SUBJECT, now=now - 20)
+        link(self.db, actor, ISSUER, SUBJECT, now - 20, "blocked")
         with self.assertRaises(identity.Denied):
             external_session(self.db, ISSUER, SUBJECT, now)
-        identity.transition(self.db, actor, "external", 1, now=now - 10)
+        link(self.db, actor, ISSUER, SUBJECT, now - 10)
         return actor, now
 
     def test_only_who_nobody_suspended_has_a_session_without_companies(self):
@@ -109,10 +116,14 @@ class RouteTests(IdentityCase):
 
     def setUp(self):
         super().setUp()
-        settings = SimpleNamespace(internal_token="auth-example", agent_caller_token="agent-example", mail_caller_token="mail-example",
+        settings = SimpleNamespace(agent_caller_token="agent-example", mail_caller_token="mail-example",
                                    bff_caller_token="bff-example", operator_token="operator-example", baileys_internal_token="baileys-example")
         app.dependency_overrides[get_settings] = lambda: settings
         self.addCleanup(app.dependency_overrides.clear)
+        # The real one, over the engine that each test gives.
+        real = patch.object(route, "store", store)
+        real.start()
+        self.addCleanup(real.stop)
         store.cache_clear()
         self.addCleanup(store.cache_clear)
         self.client = TestClient(app, raise_server_exceptions=False)
@@ -121,17 +132,31 @@ class RouteTests(IdentityCase):
         body = {"issuer": ISSUER, "subject": SUBJECT, "issued_at": time.time(), **changes}
         return self.client.post("/internal/identity/v1/session", json=body, headers={"X-Internal-Token": token})
 
+    NOBODY = {"actor_id": None, "tenants": [], "administrator": False, "avatar_url": ""}
+
     def test_only_the_bff_asks(self):
         with patch.object(route, "engine", self.db):
-            for token in ("", "auth-example", "agent-example", "operator-example"):
+            for token in ("", "unknown", "agent-example", "operator-example"):
                 self.assertIn(self.ask(token).status_code, (401, 403, 422))
-            self.assertEqual(self.ask().json()["data"], {"actor_id": None, "tenants": []})
+            self.assertEqual(self.ask().json()["data"], self.NOBODY)
             self.assertEqual(self.ask(tenant_id=1).status_code, 422)
+
+    def test_the_context_is_only_for_the_other_api(self):
+        body = {"issuer": ISSUER, "subject": SUBJECT, "issued_at": time.time(), "tenant_id": 1}
+        with patch.object(route, "engine", self.db):
+            for token, status in (("", 401), ("unknown", 401), ("bff-example", 403), ("operator-example", 403)):
+                answer = self.client.post("/internal/identity/v1/context", json=body, headers={"X-Internal-Token": token})
+                self.assertEqual(answer.status_code, status, token)
+            headers = {"X-Internal-Token": "agent-example"}
+            self.assertEqual(self.client.post("/internal/identity/v1/context", json=body, headers=headers).status_code, 403)
+            link(self.db, 9, ISSUER, SUBJECT, time.time() - 60)
+            found = self.client.post("/internal/identity/v1/context", json=body, headers=headers).json()["data"]
+            self.assertEqual((found["actor_id"], found["tenant_id"], found["second_factor_at"]), (9, 1, None))
 
     def test_denied_and_unavailable_are_different(self):
         with patch.object(route, "engine", self.db):
             for error, status in ((identity.Denied(), 403), (SnapshotError("x"), 503), (OperationalError("a", {}, Exception()), 503)):
-                with patch.object(route, "external_session", side_effect=error):
+                with patch.object(route, "session_of", side_effect=error):
                     self.assertEqual(self.ask().status_code, status)
 
     def test_the_tables_are_created_on_the_first_question_and_a_failure_is_not_remembered(self):
@@ -140,7 +165,7 @@ class RouteTests(IdentityCase):
         with patch.object(route, "engine", empty):
             with patch.object(route, "migrate", side_effect=OperationalError("a", {}, Exception())):
                 self.assertEqual(self.ask().status_code, 503)
-            self.assertEqual(self.ask().json()["data"], {"actor_id": None, "tenants": []})
+            self.assertEqual(self.ask().json()["data"], self.NOBODY)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,13 @@
 <section class="page-section">
   <a class="btn btn-secondary" routerLink="/app/settings">Volver a Configuración</a>
   <h1>Eventos de auditoría</h1>
+  @if (auth.hasPermission('audit.read')) {
+    <details>
+      <summary>Empresa y equipo</summary>
+      <kronflow-record-list [load]="loadCompanyEvents" />
+    </details>
+    <h2>Atención y ventas</h2>
+  }
   @let query = filters();
   @if (auth.hasPermission('audit.read')) {
     <form (submit)="$event.preventDefault(); search(eventType.value, correlation.value)">
@@ -33,7 +40,7 @@
     @case ('ready') {
       @for (event of state.page.items; track event.event_id) {
         <article class="card event">
-          <h2>{{ eventLabels[event.event_type] || event.event_type }}</h2>
+          <h3>{{ eventLabels[event.event_type] || event.event_type }}</h3>
           <time class="muted" [attr.datetime]="event.occurred_at">{{ event.occurred_at | date:'dd/MM/yyyy HH:mm:ss' }}</time>
           <p>Evento <code>{{ event.event_id }}</code></p>
           @if (event.correlation_id !== event.event_id) {

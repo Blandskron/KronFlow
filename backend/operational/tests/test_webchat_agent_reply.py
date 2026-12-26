@@ -1,4 +1,4 @@
-"""Webchat replies come from the agent's internal route (AGT-P1-01 in backend/agent/AUDIT.md)."""
+"""Webchat replies come from the agent's internal route (AGT-P1-01)."""
 
 import json
 from types import SimpleNamespace

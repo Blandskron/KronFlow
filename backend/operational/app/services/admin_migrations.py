@@ -1,17 +1,14 @@
 """Versions of the administrative schema, independent from tenant migrations v3-v22.
 
-Nothing runs at startup. The operator migrates, and the private process refuses
-to serve any other version. The API creates its own copy when the BFF first asks.
+Nothing runs at startup. The API migrates its own store with the first question about a person of KronIAM.
 """
 
-import os
 import time
 
-from sqlalchemy import Column, Float, Integer, Table, create_engine, inspect, select, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import Column, Float, Integer, Table, inspect, select, text
 
 from app.services import admin_snapshot as s
-from app.services import admin_writer, identity_authority  # noqa: F401  (registers their tables)
+from app.services import admin_writer, company_store, identity_authority  # noqa: F401  (registers their tables)
 
 schema_version = Table(
     "schema_version",
@@ -23,11 +20,17 @@ schema_version = Table(
 
 def create_store(conn):
     s.metadata.create_all(conn)
+    # `company_store.adopt` moves it to `product` with the first company.
     conn.execute(s.writer.insert().values(id=1, mode="auth", revision=0))
 
 
+def create_companies(conn):
+    """People, invitations and the administrator of the installation. A new store already has them."""
+    s.metadata.create_all(conn)
+
+
 # Append only: a released step is never edited.
-MIGRATIONS = {1: create_store}
+MIGRATIONS = {1: create_store, 2: create_companies}
 VERSION = max(MIGRATIONS)
 
 
@@ -51,17 +54,3 @@ def migrate(engine):
             MIGRATIONS[step](conn)
             conn.execute(schema_version.insert().values(version=step, applied_at=time.time()))
         return VERSION
-
-
-def product_engine():
-    """Never falls back to DATABASE_URL, so nothing enables the store by accident."""
-    url = make_url(os.environ["PRODUCT_ADMIN_DATABASE_URL"])
-    if url.drivername != "postgresql+psycopg" or not url.database:
-        raise ValueError("PostgreSQL required")
-    return create_engine(url, hide_parameters=True, pool_pre_ping=True)
-
-
-def require_current(engine):
-    with s.bind(engine).connect() as conn:
-        if current_version(conn) != VERSION:
-            raise s.SnapshotError("run scripts.migrate_product_admin first")

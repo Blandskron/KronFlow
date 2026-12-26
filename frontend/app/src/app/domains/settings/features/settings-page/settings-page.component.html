@@ -31,7 +31,7 @@
               <h2>Empresa</h2>
               <p class="muted">Datos visibles para el workspace y la marca interna.</p>
             </div>
-            <button class="btn btn-primary" type="button" [disabled]="savingCompany() || !canManageTenant()" (click)="saveCompany()">
+            <button class="btn btn-primary" type="button" [disabled]="savingCompany() || !canManageTenant() || companyForm.disabled" (click)="saveCompany()">
               <svg lucideSave size="18"></svg>
               {{ savingCompany() ? 'Guardando...' : 'Guardar' }}
             </button>
@@ -44,19 +44,24 @@
           @if (auth.currentTenant(); as tenant) {
             <form class="settings-grid" [formGroup]="companyForm">
               <div class="logo-preview">
-                @if (companyForm.controls.logo_url.value) {
-                  <img [src]="companyForm.controls.logo_url.value" alt="Logo de empresa">
+                @if (tenant.logo_url) {
+                  <img [src]="tenant.logo_url" alt="Logo de empresa">
                 } @else {
                   <span>{{ tenantInitial() }}</span>
                 }
               </div>
               <div class="upload-block">
-                <label class="upload-button">
-                  <input type="file" accept="image/png,image/jpeg,image/webp" (change)="uploadCompanyLogo($event)">
-                  <svg lucideUpload size="18"></svg>
-                  {{ uploadingLogo() ? 'Subiendo...' : 'Subir logo' }}
-                </label>
-                <small class="muted">JPG, PNG o WebP hasta 3 MB.</small>
+                @if (canManageTenant()) {
+                  <label class="upload-button">
+                    <input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" [disabled]="uploadingLogo()" (change)="changeLogo($event)">
+                    <svg lucideUpload size="18"></svg>
+                    {{ uploadingLogo() ? 'Guardando...' : 'Subir logo' }}
+                  </label>
+                  <small class="muted">JPG, PNG o WebP hasta 3 MB.</small>
+                  @if (tenant.logo_url) {
+                    <button class="btn btn-secondary btn-sm" type="button" [disabled]="uploadingLogo()" (click)="changeLogo(null)">Quitar logo</button>
+                  }
+                }
               </div>
               <div class="field-grid">
                 <label>
@@ -115,9 +120,9 @@
           <div class="panel-title">
             <div>
               <h2>Mi perfil</h2>
-              <p class="muted">Tu identidad dentro del workspace.</p>
+              <p class="muted">Lo que KronFlow guarda de ti.</p>
             </div>
-            <button class="btn btn-primary" type="button" [disabled]="savingProfile()" (click)="saveProfile()">
+            <button class="btn btn-primary" type="button" [disabled]="savingProfile() || profileForm.disabled" (click)="saveProfile()">
               <svg lucideSave size="18"></svg>
               {{ savingProfile() ? 'Guardando...' : 'Guardar' }}
             </button>
@@ -127,105 +132,83 @@
             <p class="notice" [class.error]="alert.kind === 'error'">{{ alert.text }}</p>
           }
 
-          @if (auth.currentUser(); as user) {
+          @if (auth.session(); as session) {
             <form class="settings-grid" [formGroup]="profileForm">
               <div class="logo-preview avatar">
-                @if (profileForm.controls.avatar_url.value) {
-                  <img [src]="profileForm.controls.avatar_url.value" alt="Foto de perfil">
+                @if (auth.currentUser()?.profile?.avatar_url) {
+                  <img [src]="auth.currentUser()?.profile?.avatar_url" alt="Foto de perfil">
                 } @else {
                   <span>{{ profileInitial() }}</span>
                 }
               </div>
               <div class="upload-block">
                 <label class="upload-button">
-                  <input type="file" accept="image/png,image/jpeg,image/webp" (change)="uploadAvatar($event)">
+                  <input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" [disabled]="uploadingAvatar()" (change)="changeAvatar($event)">
                   <svg lucideUpload size="18"></svg>
-                  {{ uploadingAvatar() ? 'Subiendo...' : 'Subir foto' }}
+                  {{ uploadingAvatar() ? 'Guardando...' : 'Subir foto' }}
                 </label>
                 <small class="muted">JPG, PNG o WebP hasta 3 MB.</small>
+                @if (auth.currentUser()?.profile?.avatar_url) {
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="uploadingAvatar()" (click)="changeAvatar(null)">Quitar foto</button>
+                }
               </div>
               <div class="field-grid">
                 <label>
-                  Nombre visible
-                  <input class="field" type="text" formControlName="display_name">
-                </label>
-                <label>
-                  Correo
-                  <input class="field" type="email" [value]="user.email" disabled>
-                </label>
-                <label>
-                  Nombre
-                  <input class="field" type="text" formControlName="first_name">
-                </label>
-                <label>
-                  Apellido
-                  <input class="field" type="text" formControlName="last_name">
-                </label>
-                <label>
                   Teléfono
-                  <input class="field" type="tel" formControlName="phone">
+                  <input class="field" type="tel" formControlName="phone" autocomplete="tel" maxlength="32">
                 </label>
                 <label>
                   Zona horaria
-                  <input class="field" type="text" formControlName="timezone">
+                  <input class="field" type="text" formControlName="timezone" maxlength="64" placeholder="America/Santiago">
                 </label>
                 <label>
-                  Locale
-                  <input class="field" type="text" formControlName="locale">
+                  Idioma y país
+                  <input class="field" type="text" formControlName="locale" maxlength="5" placeholder="es-CL">
                 </label>
               </div>
             </form>
             <dl class="meta">
-              <dt>Email verificado</dt><dd>{{ user.profile.email_verified_at ? 'Sí' : 'No' }}</dd>
-              <dt>MFA</dt><dd>{{ user.profile.mfa_enabled ? 'Activo' : 'Inactivo' }}</dd>
+              <dt>Nombre</dt><dd>{{ session.user.profile.display_name || 'Sin nombre' }}</dd>
+              <dt>Correo</dt><dd>{{ session.user.email }}{{ session.user.profile.email_verified ? '' : ' (sin verificar)' }}</dd>
+              <dt>Segundo factor en esta sesión</dt><dd>{{ session.user.profile.mfa_enabled ? 'Sí' : 'No' }}</dd>
             </dl>
+            <p class="muted">Tu nombre, correo, contraseña y segundo factor están en KronIAM. Los cambios se ven aquí la próxima vez que ingreses.</p>
+            <a class="btn btn-secondary" [href]="session.account_url" target="_blank" rel="noopener">Administrar mi cuenta en KronIAM<span class="sr-only"> (se abre en otra pestaña)</span></a>
+            <kronflow-account-data />
+          }
+        </article>
+      }
 
-            <section class="card panel" aria-label="Configuración MFA">
-              <div class="panel-title">
-                <div>
-                  <h3>Seguridad y MFA (TOTP)</h3>
-                  <p class="muted">Protege acciones críticas de administración y claves API.</p>
-                </div>
-                @if (!user.profile.mfa_enabled) {
-                  <button class="btn btn-secondary" type="button" [disabled]="mfaBusy()" (click)="startMfaSetup()">
-                    Configurar MFA (TOTP)
-                  </button>
-                }
-              </div>
-
-              @if (mfaAlert(); as alert) {
-                <p class="notice" [class.error]="alert.kind === 'error'">{{ alert.text }}</p>
-              }
-
-              @if (mfaSetupData(); as setup) {
-                <div class="meta">
-                  <label for="settings-mfa-secret">Secreto TOTP</label>
-                  <input id="settings-mfa-secret" class="field" type="text" [value]="setup.secret" readonly>
-                  <label for="settings-mfa-uri">URI otpauth</label>
-                  <input id="settings-mfa-uri" class="field" type="text" [value]="setup.otpauth_uri" readonly>
-                </div>
-                <form class="invite-row" [formGroup]="mfaConfirmForm" (ngSubmit)="confirmMfaSetup()">
-                  <label for="settings-mfa-code">Código TOTP de 6 dígitos</label>
-                  <input id="settings-mfa-code" class="field" type="text" formControlName="code" inputmode="numeric" maxlength="6" placeholder="123456">
-                  <button class="btn btn-primary" type="submit" [disabled]="mfaBusy() || mfaConfirmForm.invalid">
-                    Confirmar MFA
-                  </button>
-                </form>
-              }
-
-              @if (mfaRecoveryCodes().length) {
-                <div>
-                  <p class="muted">Códigos de recuperación de un solo uso:</p>
-                  <ul>
-                    @for (rc of mfaRecoveryCodes(); track rc) {
-                      <li><code>{{ rc }}</code></li>
-                    }
-                  </ul>
-                </div>
-              }
-            </section>
-          } @else {
-            <p class="muted">No hay perfil cargado.</p>
+      @if (activeTab() === 'channels') {
+        <article class="card glass-surface panel">
+          <div class="panel-title">
+            <div>
+              <h2>Canales</h2>
+              <p class="muted">Lo que necesita un sitio o un sistema tuyo para enviar mensajes a KronFlow.</p>
+            </div>
+          </div>
+          @if (workspaceAlert(); as alert) {
+            <p class="notice" [class.error]="alert.kind === 'error'" role="status">{{ alert.text }}</p>
+          }
+          @if (workspaceInfo(); as info) {
+            <dl>
+              <dt>Código de la empresa</dt><dd><code>{{ info.tenant_code }}</code></dd>
+              <dt>Espacio de trabajo</dt><dd>{{ info.status === 'active' ? 'Activo' : info.status }}</dd>
+            </dl>
+          }
+          @if (ingestKey()) {
+            <div class="debug-link">
+              <input class="field" type="text" [value]="ingestKey()" aria-label="Clave nueva de los canales" readonly>
+              <button class="icon-btn" type="button" aria-label="Copiar clave" (click)="copyKey()">
+                <svg lucideCopy size="18"></svg>
+              </button>
+            </div>
+          }
+          @if (canManageTenant()) {
+            <p class="muted">La clave no se puede volver a ver. Al crear otra, la anterior deja de funcionar de inmediato en todos los canales que la usan.</p>
+            <button class="btn btn-secondary" type="button" [disabled]="rotatingKey()" (click)="rotateKey()">
+              {{ rotatingKey() ? 'Creando...' : confirmingKey() ? 'Confirmar: reemplazar la clave' : 'Crear una clave nueva' }}
+            </button>
           }
         </article>
       }
@@ -254,7 +237,7 @@
               <input class="field" type="email" formControlName="email" aria-label="Correo de la persona invitada" autocomplete="off" placeholder="correo@example.com">
               <select class="field" formControlName="roleCode" aria-label="Rol de la persona invitada">
                 @for (role of roleOptions; track role.code) {
-                  <option [value]="role.code">{{ role.label }}</option>
+                  <option [value]="role.code" [disabled]="role.code === 'TENANT_OWNER' && !isOwner()">{{ role.label }}</option>
                 }
               </select>
               <button class="btn btn-primary" type="submit" [disabled]="inviting()">
@@ -285,20 +268,20 @@
                     </div>
                     <div class="member-main">
                       <strong>{{ member.display_name || member.user_email }}</strong>
-                      <small class="muted">{{ member.user_email }}</small>
+                      <small class="muted">{{ member.user_email }}{{ member.email_verified === false ? ' · correo sin verificar' : '' }}</small>
                     </div>
                     <em class="badge" [class.badge-success]="member.status === 'active'" [class.badge-warning]="member.status !== 'active'">
                       {{ member.status }}
                     </em>
-                    <select class="field role-select" [value]="primaryRole(member)" [disabled]="isCurrentUser(member)" aria-label="Rol del miembro" (change)="setPendingRole(member.id, $event)">
+                    <select class="field role-select" [disabled]="isLocked(member)" aria-label="Rol del miembro" (change)="setPendingRole(member.id, $event)">
                       @for (role of roleOptions; track role.code) {
-                        <option [value]="role.code">{{ role.label }}</option>
+                        <option [value]="role.code" [selected]="role.code === primaryRole(member)" [disabled]="role.code === 'TENANT_OWNER' && !isOwner()">{{ role.label }}</option>
                       }
                     </select>
-                    <button class="icon-btn" type="button" aria-label="Guardar rol" [disabled]="isCurrentUser(member)" (click)="saveMemberRole(member)">
+                    <button class="icon-btn" type="button" aria-label="Guardar rol" [disabled]="isLocked(member)" (click)="saveMemberRole(member)">
                       <svg lucideSave size="18"></svg>
                     </button>
-                    <button class="icon-btn danger" type="button" aria-label="Revocar miembro" [disabled]="isCurrentUser(member)" (click)="removeMember(member)">
+                    <button class="icon-btn danger" type="button" aria-label="Revocar miembro" [disabled]="isLocked(member)" (click)="removeMember(member)">
                       <svg lucideTrash2 size="18"></svg>
                     </button>
                   </div>
@@ -318,6 +301,18 @@
                       {{ invite.status }}
                     </em>
                     <small class="muted">{{ roleLabel(invite.role_code) }}</small>
+                    @if (invite.status === 'pending') {
+                      <div class="invitation-actions">
+                        @if (invite.request; as request) {
+                          <p>
+                            {{ request.display_name || 'Alguien' }} pide entrar con la cuenta {{ request.email }}, sin el correo verificado.
+                            Apruébalo solo si sabes quién es.
+                          </p>
+                          <button class="btn btn-primary btn-sm" type="button" [disabled]="answering()" (click)="answerInvitation(invite, 'approve')">Aprobar</button>
+                        }
+                        <button class="btn btn-secondary btn-sm" type="button" [disabled]="answering()" (click)="answerInvitation(invite, 'revoke')">Anular invitación</button>
+                      </div>
+                    }
                   </div>
                 }
               </div>

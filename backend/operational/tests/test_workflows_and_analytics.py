@@ -270,7 +270,7 @@ class WorkflowsAndAnalyticsTests(PostgresCase):
             self.assertIsNotNone(notif)
             self.assertEqual(notif.status, "delivered")
 
-            # 4. KPIs reconcile AI usage (excluding simulations) + workflow counts.
+            # 4. KPIs reconcile AI usage (excluding simulations) + workflow counts. The window ends today.
             record_ai_usage(
                 db,
                 tenant,
@@ -281,7 +281,6 @@ class WorkflowsAndAnalyticsTests(PostgresCase):
                 latency_ms=80,
                 estimated_cost_usd=Decimal("0.002000"),
                 is_simulation=False,
-                now=T0,
             )
             record_ai_usage(
                 db,
@@ -293,7 +292,6 @@ class WorkflowsAndAnalyticsTests(PostgresCase):
                 latency_ms=120,
                 estimated_cost_usd=Decimal("0.010000"),
                 is_simulation=True,
-                now=T0,
             )
             kpis = analytics_kpis(db, tenant)
             self.assertEqual(kpis.ai_usage.requests, 1)

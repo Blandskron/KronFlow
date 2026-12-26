@@ -5,6 +5,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '@domains/auth/data-access/auth-api.service';
 import { AuditEventFilters, AuditEventPage, AuditEventsApiService } from '@domains/settings/data-access/audit-events-api.service';
+import { TenantService } from '@domains/auth/data-access/tenant.service';
+import { RecordListComponent } from '@domains/settings/ui/record-list.component';
 import { Subject, catchError, combineLatest, map, of, shareReplay, startWith, switchMap } from 'rxjs';
 
 type AuditState = { status: 'loading' } | { status: 'error'; statusCode: number } | { status: 'ready'; page: AuditEventPage };
@@ -12,14 +14,14 @@ type AuditState = { status: 'loading' } | { status: 'error'; statusCode: number 
 @Component({
   selector: 'kronflow-audit-events-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RecordListComponent, RouterLink],
   templateUrl: './audit-events-page.component.html',
   styles: `
     .page-section { padding: clamp(18px, 3vw, 32px); }
     form, .pagination { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-block: 16px; }
     label { display: grid; gap: 4px; }
     .event { margin-block: 12px; overflow-wrap: anywhere; }
-    .event h2 { margin: 0 0 8px; font-size: 1.1rem; }
+    .event h3 { margin: 0 0 8px; font-size: 1.1rem; }
     .event p { margin: 4px 0; }
     time { display: block; margin-block: 6px; }
   `
@@ -29,7 +31,9 @@ export class AuditEventsPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly reload = new Subject<void>();
+  private readonly tenants = inject(TenantService);
   readonly auth = inject(AuthService);
+  readonly loadCompanyEvents = (before?: number) => this.tenants.listEvents(before);
   readonly eventLabels: Record<string, string> = {
     'contact.created': 'Contacto creado', 'contact.renamed': 'Nombre de contacto editado',
     'contact.points.changed': 'Datos de contacto editados', 'lead.created': 'Lead creado',

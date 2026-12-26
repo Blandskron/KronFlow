@@ -11,10 +11,12 @@ from app.core.external_identity import validate_settings
 
 
 class Settings(BaseSettings):
-    product_privacy_token: str = ""
-    contact_mode: str = "auth"
+    # "paused" refuses new messages while the operator restores or moves them.
+    contact_mode: str = "product"
     contact_notify_to: str = ""
-    contact_internal_token: str = ""
+    contact_retention_days: int = Field(default=180, ge=1)
+    # Messages of the public site per client address and minute.
+    contact_rate_limit_per_minute: int = Field(default=5, ge=1)
     app_name: str = "KronFlow Operational Service"
     environment: str = "local"
     debug: bool = True
@@ -29,7 +31,6 @@ class Settings(BaseSettings):
     metrics_enabled: bool = True
     # One credential per pair of services. The ones received may hold two, separated by a space,
     # while a rotation is in progress.
-    internal_token: str = ""  # Received from Auth.
     agent_caller_token: str = ""  # Received from Agent.
     baileys_internal_token: str = ""  # Received from Baileys.
     mail_caller_token: str = ""  # Received from Mail.
@@ -37,16 +38,8 @@ class Settings(BaseSettings):
     operator_token: str = ""  # Metrics and maintenance.
     agent_service_token: str = ""  # Sent to Agent.
     baileys_service_token: str = ""  # Sent to Baileys.
-    jwt_public_key: str = ""
-    jwt_public_key_path: str = ""
-    jwt_algorithm: str = "RS256"
-    jwt_audience: str = "kronflow"
-    jwt_issuer: str = "kronflow-auth"
-    # Accepted (never emitted) until tokens minted before the KronFlow rename expire.
-    jwt_legacy_issuers: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron-auth-service"])
-    jwt_legacy_audiences: Annotated[List[str], NoDecode] = Field(default_factory=lambda: ["flowkron"])
 
-    # KronIAM pilot. Disabled by default, and Compose does not enable it: Auth is the only authority.
+    # KronIAM. Disabled by default; Compose enables it: nothing else identifies a person.
     external_identity_enabled: bool = False
     external_identity_issuer: str = ""
     external_identity_introspection_url: str = ""
@@ -57,9 +50,11 @@ class Settings(BaseSettings):
     external_identity_organization: str = ""
     external_identity_client_id: str = ""
     external_identity_client_secret: SecretStr = SecretStr("")
-    external_identity_context_url: str = ""
-    external_identity_context_token: SecretStr = SecretStr("")
     external_identity_max_token_seconds: int = Field(default=600, gt=0, le=3600)
+    # Whoever first signs in with this verified email administers the installation. Only once.
+    initial_admin_email: str = ""
+    # Origin of the CRM, for the links of the invitations.
+    app_public_url: str = ""
     default_page_size: int = 50
     max_page_size: int = 200
     tenant_migration_version: str = "tenant_schema_v22"
@@ -69,9 +64,6 @@ class Settings(BaseSettings):
     # Proxies in front of this service that set X-Forwarded-For. 0 ignores the header.
     trusted_proxy_count: int = Field(default=0, ge=0)
     redis_url: str = ""
-    # Redis where auth writes JWT revocation markers (PRV-007). Empty: use redis_url.
-    jwt_revocation_redis_url: str = ""
-    jwt_revocation_required: bool = False
     app_encryption_keys: str = ""
     app_blind_index_key: str = ""
     attachment_storage_dir: str = ""
@@ -81,8 +73,7 @@ class Settings(BaseSettings):
     mail_internal_api_key: str = ""
     mail_sender_key: str = "kronflow"
     baileys_service_url: str = ""
-    tenant_lifecycle_purge_token: str = ""
-    tenant_lifecycle_enabled: bool = False
+    tenant_lifecycle_enabled: bool = True
     tenant_lifecycle_paused: bool = False
     tenant_lifecycle_demo: bool = False
     worker_poll_interval_seconds: float = 2.0
@@ -102,7 +93,7 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    @field_validator("cors_allowed_origins", "jwt_legacy_issuers", "jwt_legacy_audiences", mode="before")
+    @field_validator("cors_allowed_origins", mode="before")
     @classmethod
     def split_origins(cls, value):
         if isinstance(value, (list, tuple, set)):

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.ai_proposal import (
     AIProposalCreateIn,
     AIProposalExecuteIn,
@@ -33,7 +33,7 @@ def proposals_list(
     status_filter: Literal["pending", "approved", "rejected", "executed", "expired"] | None = Query(default=None, alias="status"),
     resource_type: Literal["contact", "lead", "opportunity", "conversation"] | None = None,
     resource_id: int | None = Query(default=None, ge=1),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -73,7 +73,7 @@ def proposals_create(
 @router.get("/{proposal_id}", response_model=AIProposalOut)
 def proposals_get(
     proposal_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return get_ai_proposal(db, tenant, proposal_id)

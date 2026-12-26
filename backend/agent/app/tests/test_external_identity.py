@@ -1,13 +1,11 @@
-"""Task 22: the agent validates its own audience and asks Operational for the context."""
+"""The agent validates its own audience and asks Operational for the context."""
 
+import hashlib
 import json
 import time
 from types import SimpleNamespace
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
 from starlette.requests import Request
 
@@ -19,13 +17,12 @@ from app.core.tenant import tenant_with_permission
 ISSUER = "https://id.example.test"
 RESOURCE = "https://agent.example.test"
 ORGANIZATION = "00000000-0000-4000-8000-0000000000aa"
-KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-PUBLIC = KEY.public_key().public_bytes(
-    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-).decode()
+# Shaped as the ones that KronFlow issued by itself before KronIAM.
+OWN = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJrcm9uZmxvdy1hdXRoIn0.synthetic"
 CONTEXT = {
     "actor_id": 9, "tenant_id": 1, "membership_id": 1, "roles": ["MANAGER"],
     "permissions": ["agents.create"], "subscription": {"plan": "free"},
+    "second_factor_required": False, "second_factor_at": None,
 }
 
 
@@ -33,14 +30,14 @@ CONTEXT = {
 def pilot(monkeypatch):
     state = SimpleNamespace(
         claims={"active": True, "iss": ISSUER, "sub": "subject", "aud": [RESOURCE], "organization": ORGANIZATION, "exp": int(time.time()) + 600},
-        provider=200, context=(200, CONTEXT), auth=(200, {"authority": "auth"}), sent=[],
+        provider=200, context=(200, CONTEXT), sent=[],
         settings=Settings(
-            _env_file=None, jwt_public_key=PUBLIC, jwt_revocation_required=True, internal_token="internal-example",
+            _env_file=None, internal_token="internal-example",
             allow_insecure_tenant_header=True, external_identity_enabled=True, external_identity_issuer=ISSUER,
             external_identity_introspection_url=ISSUER + "/oauth/introspect", external_identity_resource=RESOURCE,
             external_identity_organization=ORGANIZATION,
             external_identity_client_id="agent-example", external_identity_client_secret="client-example",
-            external_identity_context_url="http://localhost:18091", external_identity_context_token="context-example",
+            operational_service_url="http://localhost:18091",
         ),
     )
 
@@ -50,30 +47,23 @@ def pilot(monkeypatch):
             if state.provider != 200:
                 raise TimeoutError
             return 200, state.claims
-        return state.context if url.endswith("/context") else state.auth
+        status, answer = state.context
+        # In the envelope of Operational, and with the credential of this pair.
+        assert url == "http://localhost:18091/internal/identity/v1/context" and headers["X-Internal-Token"] == "internal-example"
+        return status, {"success": True, "data": answer}
 
-    redis = SimpleNamespace(mget=lambda keys: [None] * len(keys))
     monkeypatch.setattr(profile, "_post", transport)
-    monkeypatch.setattr(security, "_get_revocation_redis", lambda url: redis)
     return state
 
 
-def call(state, token="synthetic-opaque-access-token", tenant="1", channel="kroniam"):
+def call(state, token="synthetic-opaque-access-token", tenant="1", channel="kroniam", proofs=()):
     headers = [(b"x-tenant-id", tenant.encode())] if tenant else []
-    # The session backend marks its requests. A token of Auth comes without the mark.
-    if channel and not token.startswith("eyJ"):
+    # The session backend marks its requests.
+    if channel:
         headers.append((b"x-kronflow-identity", channel.encode()))
+    headers += [(b"x-kronflow-sign-in", value.encode()) for value in proofs]
     request = Request({"type": "http", "method": "POST", "path": "/api/v1/agent/chat", "headers": headers})
     return security.get_current_principal(request, f"Bearer {token}", tenant, state.settings)
-
-
-def auth_token(**changes):
-    now = int(time.time())
-    claims = {
-        "user_id": "9", "tenant_id": "1", "jti": "example", "iat": now, "exp": now + 60,
-        "iss": "kronflow-auth", "aud": "kronflow", "token_type": "access",
-    }
-    return jwt.encode({**claims, **changes}, KEY, algorithm="RS256")
 
 
 def denied(code, *args, **kwargs):
@@ -95,22 +85,47 @@ def test_external_context_and_permissions_come_from_operational(pilot, monkeypat
     assert error.value.status_code == 403
 
 
+def test_the_second_factor_is_decided_by_operational(pilot):
+    call(pilot, proofs=("signed",))
+    asked = json.loads(pilot.sent[1][1])
+    # It only passes on what it received, with the digest of the token: it cannot check the signature.
+    digest = hashlib.sha256(b"synthetic-opaque-access-token").hexdigest()
+    assert (asked["sign_in"], asked["token_digest"]) == ("signed", digest)
+    for change, allowed in (
+        ({"second_factor_required": True}, False), ({"second_factor_required": True, "second_factor_at": 1}, True),
+        ({"second_factor_required": True, "second_factor_at": True}, False), ({"second_factor_required": None}, False),
+    ):
+        pilot.context = (200, {**CONTEXT, **change})
+        if allowed:
+            assert call(pilot).user_id == "9"
+        else:
+            denied(403, pilot)
+    pilot.context = (200, CONTEXT)
+    pilot.sent.clear()
+    call(pilot, proofs=("one", "two"))
+    assert json.loads(pilot.sent[1][1])["sign_in"] == ""
+
+
 def test_invalid_tokens_are_401_and_an_outage_is_503(pilot):
     original = dict(pilot.claims)
-    for change in ({"aud": ["https://operational.example.test"]}, {"active": False}, {"iss": "https://other.example.test"}, {"organization": "another"}):
+    for change in ({"aud": ["https://operational.example.test"]}, {"active": False}, {"iss": "https://other.example.test"}):
         pilot.claims = {**original, **change}
         denied(401, pilot)
+    for organization in ("another", None):
+        pilot.claims = {**original, "organization": organization}
+        denied(403, pilot)
     pilot.claims, pilot.provider = original, 503
     denied(503, pilot)
     assert all("/internal/" not in url for url, *_ in pilot.sent)
 
 
-def test_the_channel_chooses_the_issuer(pilot):
+def test_only_the_channel_of_the_session_backend_enters(pilot):
     assert call(pilot, "synthetic.token.with-three-parts").user_id == "9"
     pilot.sent.clear()
     # Without the mark the insecure tenant header of development does not apply either: there is a token.
-    denied(401, pilot, channel=None)
-    denied(401, pilot, channel="auth")
+    for channel in (None, "auth", ""):
+        denied(401, pilot, channel=channel)
+        denied(401, pilot, OWN, channel=channel)
     assert pilot.sent == []
 
 
@@ -124,26 +139,8 @@ def test_foreign_tenant_and_missing_selection_are_403_and_context_outage_is_503(
         denied(code, pilot)
 
 
-def test_auth_tokens_need_auth_authority_and_never_fall_back(pilot):
-    assert call(pilot, auth_token()).tenant_id == "1"
-    assert call(pilot, auth_token(iss="flowkron-auth-service", aud="flowkron")).tenant_id == "1"
-    for code, answer in ((401, (403, None)), (503, (503, None))):
-        pilot.auth = answer
-        denied(code, pilot, auth_token())
-    pilot.sent.clear()
-    denied(401, pilot, auth_token(aud=RESOURCE))
-    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    denied(401, pilot, jwt.encode({"user_id": "9"}, other, algorithm="RS256"))
-    assert pilot.sent == []
-
-
-def test_redis_outage_denies_auth_tokens(pilot, monkeypatch):
-    monkeypatch.setattr(security, "_get_revocation_redis", lambda url: None)
-    denied(401, pilot, auth_token())
-
-
 def test_disabled_profile_makes_no_requests(pilot):
-    pilot.settings = Settings(_env_file=None, jwt_public_key=PUBLIC)
+    pilot.settings = Settings(_env_file=None)
     denied(401, pilot)
-    assert call(pilot, auth_token()).tenant_id == "1"
+    denied(401, pilot, OWN)
     assert pilot.sent == []

@@ -11,7 +11,7 @@ import { IdempotencyCache, IdempotencyConflictError } from "../dist/idempotency.
 import { PipelineHttpError, tenantIngest } from "../dist/ingest.js";
 
 // The same credential for every caller: who may call what has its own test.
-const callers = token => ({ auth: token, operational: token, operator: token });
+const callers = token => ({ operational: token, operator: token });
 
 const token = "t".repeat(40);
 const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };

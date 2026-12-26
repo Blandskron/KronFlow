@@ -46,10 +46,10 @@ class Store:
             return None
         return content if found == slot else None
 
-    def count(self, name, value):
-        """How many times it was seen in this minute."""
-        key = f"{PREFIX}count:{name}:{fingerprint(value)}:{int(time.time() // 60)}"
-        return int(self.redis.eval(COUNT, 1, key, 120))
+    def count(self, name, value, seconds=60):
+        """How many times it was seen in this minute, or in this period."""
+        key = f"{PREFIX}count:{name}:{fingerprint(value)}:{int(time.time() // seconds)}"
+        return int(self.redis.eval(COUNT, 1, key, 2 * seconds))
 
     def put_login(self, state, value, seconds):
         key = PREFIX + "login:" + fingerprint(state)
@@ -78,10 +78,13 @@ class Store:
         pipe.execute()
         return cookie
 
-    def load(self, cookie):
-        return self._load(PREFIX + "session:" + fingerprint(cookie))
+    def key(self, cookie):
+        return PREFIX + "session:" + fingerprint(cookie)
 
-    def _load(self, key):
+    def load(self, cookie):
+        return self.load_key(self.key(cookie))
+
+    def load_key(self, key):
         raw = self.redis.hgetall(key)
         if not raw:
             return None
@@ -116,13 +119,13 @@ class Store:
         return bool(self.redis.eval(SAVE, 2, session["key"], session["key"], "", "tenant", str(tenant_id)))
 
     def reload(self, session):
-        return self._load(session["key"])
+        return self.load_key(session["key"])
 
     def close(self, session, everywhere=False):
         """Delete one session, or all of the person's, and return what is left to revoke."""
         index = self._index(session["meta"]["sub"])
         keys = {session["key"], *(self.redis.smembers(index) if everywhere else ())}
-        closed = [found for found in map(self._load, keys) if found]
+        closed = [found for found in map(self.load_key, keys) if found]
         self.redis.delete(*keys)
         self.redis.srem(index, *keys)
         return closed

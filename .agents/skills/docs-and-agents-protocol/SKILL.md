@@ -11,13 +11,16 @@ Use this skill whenever adding, editing, or auditing markdown files or agent ski
 
 Keep documentation lean, factual, and zero-duplication:
 
-- **Initial / Root docs:** `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, `RELEASE_READINESS.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `NOTICE`, `assets/brand/README.md`.
+- **Initial / Root docs:** `README.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `BENCHMARKS.md`, `AGENTS.md`, `RELEASE_READINESS.md` (with third-party licenses), `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `NOTICE`, and `compliance/DPIA_TEMPLATE_ISO29134.md`, which the tests read.
+- **One place for each thing:**
+  - Pending work: `ROADMAP.md`. Nothing else holds a plan, a backlog or a task status. A finished task leaves the list for its "Hecho" table, and its explanation goes to `CHANGELOG.md`.
+  - Measured numbers: `BENCHMARKS.md`. Replace the figure and its date instead of adding a copy.
+  - Current design and decisions: `ARCHITECTURE.md`, without history or evidence.
+  - Interface and brand: `frontend/design-system/DESIGN_SYSTEM.md`.
 - **Per backend microservice (1 file each):** `backend/<service>/README.md`.
 - **Per frontend app (1 file each):** `frontend/<app>/README.md`.
-- **Design System docs:** `frontend/design-system/{DESIGN_SYSTEM,DESIGN_TOKENS,ATOMIC_DESIGN,BRAND_GUIDELINES,UX_UI_GUIDELINES,COMPONENT_CATALOG}.md`.
-- **Audit evidence, updated in place (never add dated copies):**
-  - One consolidated file per backend service: `backend/<service>/AUDIT.md` (summary, findings, plan, endpoints, integrations, tests, proposals).
-  - Frontend: `frontend/audit/{FRONTEND_AUDIT,FRONTEND_ARCHITECTURE,LANDING_STRATEGY,ACCESSIBILITY_REPORT,PERFORMANCE_REPORT,TEST_REPORT,ROADMAP,FINAL_REPORT}.md`.
+- **Audits and rehearsals leave no report.** Their findings become roadmap rows, their numbers go to `BENCHMARKS.md`, and the evidence is the test that pins each fix. To cite a deleted document, link its permalink in GitHub.
+- **Product content, not documentation:** `backend/agent/app/resources/context_templates/*.md` are the templates that customers download. Never delete them as documentation.
 - **Deployment (1 file):** `deploy/README.md`.
 - **Agent skills:** `.agents/skills/<skill-name>/SKILL.md` (and root `.github/copilot-instructions.md` pointing to `AGENTS.md`).
 - **Static assets only in `docs/`:** `docs/screenshots/` (referenced by `README.md` and `index.html`; regenerate them from the real app with the fictitious data of `frontend/app/tests/visual/synthetic-api.mjs`, never real personal data).

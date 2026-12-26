@@ -8,7 +8,7 @@ services:
       dockerfile: Dockerfile
       args:
         APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8081}
-        CONTACT_API_BASE_URL: ${CONTACT_API_BASE_URL:-http://localhost:8000}
+        CONTACT_API_BASE_URL: ${CONTACT_API_BASE_URL:-/product}
         SALES_WHATSAPP_NUMBER: ${SALES_WHATSAPP_NUMBER:-}
         LANDING_PUBLIC_URL: ${LANDING_PUBLIC_URL:-http://localhost:8080}
     container_name: kronflow-landing

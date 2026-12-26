@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_audit_reader, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_audit_reader, resolve_crm_editor, resolve_tenant_member
 from app.schemas.contact import (
     ContactCreateIn,
     ContactCreateOut,
@@ -53,7 +53,7 @@ def list_contacts(
     source: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=50, ge=1),
     offset: int = Query(default=0, ge=0),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -84,7 +84,7 @@ def list_contacts(
 
 @router.get("/sources", response_model=list[str])
 def list_contact_sources(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt), db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(resolve_tenant_member), db: Session = Depends(get_db),
 ):
     source = Cliente.canal_origen
     statement = select(source).where(func.btrim(source) != "", func.length(source) <= 120).distinct().order_by(source).limit(100)
@@ -119,7 +119,7 @@ def create_contact(
 @router.get("/{contact_id}", response_model=ContactDetailOut)
 def get_contact(
     contact_id: int = Path(ge=1, le=9223372036854775807),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt), db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(resolve_tenant_member), db: Session = Depends(get_db),
 ):
     statement = select(*contact_fields).where(Cliente.id == contact_id)
     contact = execute_for_tenant(db, tenant.schema_name, statement).mappings().one_or_none()

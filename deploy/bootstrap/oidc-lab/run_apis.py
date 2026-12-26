@@ -1,4 +1,4 @@
-"""Task 22 lab: real KronIAM tokens against Auth, Operational and Agent. Synthetic data only."""
+"""Real KronIAM tokens against Operational and Agent. Synthetic data only."""
 
 import base64
 import io
@@ -46,8 +46,8 @@ for entry in pathlib.Path('/proc').iterdir():
 
 def build():
     names = subprocess.run(
-        ["git", "ls-files", "-co", "--exclude-standard", "-z", "backend/auth", "backend/operational",
-         "backend/agent", "backend/bff", "deploy/bootstrap"],
+        ["git", "ls-files", "-co", "--exclude-standard", "-z", "backend/operational", "backend/agent",
+         "backend/bff", "deploy/bootstrap"],
         cwd=ROOT, stdout=subprocess.PIPE, check=True,
     ).stdout.decode().split("\0")
     context = io.BytesIO()

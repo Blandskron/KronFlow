@@ -2,12 +2,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { API_BASE_URL } from '@core/config/api.config';
+import { OPERATIONAL_API_BASE_URL } from '@core/config/api.config';
 import { vi } from 'vitest';
 import { WhatsAppPageComponent } from './whatsapp-page.component';
 
 describe('WhatsAppPageComponent', () => {
-  const url = `${API_BASE_URL}/tenants/5/whatsapp/`;
+  const url = `${OPERATIONAL_API_BASE_URL}/company/whatsapp`;
   const disconnected = {
     status: 'disconnected',
     diagnostics: {
@@ -24,7 +24,6 @@ describe('WhatsAppPageComponent', () => {
   }
 
   function setup() {
-    localStorage.setItem('kronflow.tenant_id', '5');
     TestBed.configureTestingModule({
       imports: [WhatsAppPageComponent],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
@@ -35,7 +34,6 @@ describe('WhatsAppPageComponent', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    localStorage.clear();
   });
 
   it('keeps the last state and explains a workspace that is not ready when linking fails', () => {
@@ -47,7 +45,7 @@ describe('WhatsAppPageComponent', () => {
     expect(component.nextAction()).toBe('connect');
 
     component.update('POST');
-    const { status, statusText, body } = problem(409, 'AUTH_409_WHATSAPP_WORKSPACE_NOT_READY');
+    const { status, statusText, body } = problem(409, 'OPERATIONAL_409_WHATSAPP_WORKSPACE_NOT_READY');
     httpMock.expectOne({ method: 'POST', url }).flush(body, { status, statusText });
 
     expect(component.error()).toContain('todavía se está preparando');
@@ -67,7 +65,7 @@ describe('WhatsAppPageComponent', () => {
     vi.useFakeTimers();
     fixture.detectChanges();
     vi.advanceTimersByTime(0);
-    const { status, statusText, body } = problem(503, 'AUTH_503_WHATSAPP_DISABLED');
+    const { status, statusText, body } = problem(503, 'OPERATIONAL_503_WHATSAPP_DISABLED');
     httpMock.expectOne({ method: 'GET', url }).flush(body, { status, statusText });
 
     expect(component.error()).toContain('no está habilitado');
@@ -82,7 +80,7 @@ describe('WhatsAppPageComponent', () => {
     vi.useFakeTimers();
     fixture.detectChanges();
     vi.advanceTimersByTime(0);
-    const { status, statusText, body } = problem(503, 'AUTH_503_WHATSAPP_UNAVAILABLE');
+    const { status, statusText, body } = problem(503, 'OPERATIONAL_503_WHATSAPP_UNAVAILABLE');
     httpMock.expectOne({ method: 'GET', url }).flush(body, { status, statusText });
 
     expect(component.error()).toBe('No pudimos consultar el conector. Reintenta en unos segundos.');

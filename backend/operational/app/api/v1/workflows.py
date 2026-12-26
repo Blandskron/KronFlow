@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.workflow import (
     WorkflowCreateIn,
     WorkflowDraftUpdateIn,
@@ -39,14 +39,14 @@ router = APIRouter(prefix="/api/v1", tags=["Workflows"])
 
 
 @router.get("/workflows/templates", response_model=list[WorkflowTemplateOut])
-def workflow_templates_endpoint(tenant: TenantContext = Depends(resolve_tenant_from_jwt)):
+def workflow_templates_endpoint(tenant: TenantContext = Depends(resolve_tenant_member)):
     _ = tenant
     return list_workflow_templates()
 
 
 @router.get("/workflows", response_model=list[WorkflowOut])
 def list_workflows_endpoint(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_workflows(db, tenant)
@@ -73,7 +73,7 @@ def process_workflows_tick_endpoint(
 @router.get("/workflows/{workflow_id}", response_model=WorkflowOut)
 def get_workflow_endpoint(
     workflow_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return get_workflow(db, tenant, workflow_id)
@@ -129,7 +129,7 @@ def publish_workflow_endpoint(
 @router.get("/workflows/{workflow_id}/revisions", response_model=list[WorkflowRevisionOut])
 def list_workflow_revisions_endpoint(
     workflow_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_workflow_revisions(db, tenant, workflow_id)
@@ -140,7 +140,7 @@ def list_workflow_runs_endpoint(
     workflow_id: int | None = Query(default=None, ge=1),
     status_filter: str | None = Query(default=None, alias="status", max_length=24),
     limit: int = Query(default=50, ge=1, le=100),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_workflow_runs(db, tenant, workflow_id=workflow_id, status_filter=status_filter, limit=limit)
@@ -149,7 +149,7 @@ def list_workflow_runs_endpoint(
 @router.get("/workflow-runs/{run_id}", response_model=WorkflowRunOut)
 def get_workflow_run_endpoint(
     run_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return get_workflow_run(db, tenant, run_id)

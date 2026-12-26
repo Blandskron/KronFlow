@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.payloads import parse_json_object
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.integrations import (
     ChannelWebhookRouteCreateIn,
     ChannelWebhookRouteOut,
@@ -38,7 +38,7 @@ router = APIRouter(prefix="/api/v1", tags=["Omnichannel & Sync Integrations"])
 
 @router.get("/integrations/webhook-routes", response_model=list[ChannelWebhookRouteOut])
 def webhook_routes_list(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_webhook_routes(db, tenant)
@@ -67,7 +67,7 @@ def webhook_routes_deactivate(
 def external_mappings_list(
     sync_state: str | None = Query(default=None, max_length=24),
     limit: int = Query(default=50, ge=1, le=100),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_external_mappings(db, tenant, sync_state=sync_state, limit=limit)
@@ -96,7 +96,7 @@ def external_mappings_resolve(
 
 @router.get("/integrations/cursors", response_model=list[SyncCursorOut])
 def sync_cursors_list(
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_sync_cursors(db, tenant)

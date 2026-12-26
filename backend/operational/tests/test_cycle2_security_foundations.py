@@ -4,7 +4,6 @@ from pathlib import Path
 import unittest
 
 import app.public_models  # noqa: F401
-from app.core.config import Settings
 from app.core.crypto import (
     ENCRYPTED_PREFIX,
     compute_blind_index,
@@ -14,21 +13,9 @@ from app.core.crypto import (
     rotate_ciphertext,
 )
 from app.core.database import Base
-from app.core.security import REVOCATION_KEY_PREFIX, is_jwt_revoked
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-class _FakeRedis:
-    def __init__(self, store: dict[str, str] | None = None, *, fail: bool = False):
-        self.store = dict(store or {})
-        self.fail = fail
-
-    def mget(self, keys: list[str]) -> list[str | None]:
-        if self.fail:
-            raise ConnectionError("synthetic redis outage")
-        return [self.store.get(k) for k in keys]
 
 
 class Cycle2SecurityFoundationsTests(unittest.TestCase):
@@ -45,54 +32,6 @@ class Cycle2SecurityFoundationsTests(unittest.TestCase):
                 2,
                 f"CSP must be present in both server and /index.html blocks in {rel}",
             )
-
-    def test_prv007_jwt_fast_revocation_via_redis_and_safe_fallback(self):
-        settings = Settings(_env_file=None, redis_url="")
-        claims = {"jti": "jti-1", "session_id": "42", "user_id": "7", "tenant_id": "99", "iat": 1000}
-
-        # Clean Redis -> not revoked.
-        self.assertFalse(is_jwt_revoked(claims, settings, redis_client=_FakeRedis({})))
-
-        # Revoked by jti.
-        self.assertTrue(
-            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{REVOCATION_KEY_PREFIX}jti:jti-1": "1"}))
-        )
-        # Revoked by session_id.
-        self.assertTrue(
-            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{REVOCATION_KEY_PREFIX}session:42": "1"}))
-        )
-        # Revoked by user epoch (iat <= revoked_at).
-        self.assertTrue(
-            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{REVOCATION_KEY_PREFIX}user:7": "1000"}))
-        )
-        # Token issued AFTER user epoch is allowed.
-        self.assertFalse(
-            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{REVOCATION_KEY_PREFIX}user:7": "999"}))
-        )
-        # Revoked by tenant suspension epoch.
-        self.assertTrue(
-            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{REVOCATION_KEY_PREFIX}tenant:99": "1005"}))
-        )
-        # Safe fallback when Redis is unreachable.
-        self.assertFalse(is_jwt_revoked(claims, settings, redis_client=_FakeRedis(fail=True)))
-
-    def test_legacy_revocation_prefix_and_claims_stay_honoured_during_rename_window(self):
-        from app.core.security import LEGACY_REVOCATION_KEY_PREFIX, accepted_claim_values
-
-        settings = Settings(_env_file=None, redis_url="")
-        claims = {"jti": "jti-legacy", "user_id": "7", "iat": 1000}
-        self.assertEqual(LEGACY_REVOCATION_KEY_PREFIX, "flowkron:jwt_revoked:")
-        self.assertTrue(
-            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{LEGACY_REVOCATION_KEY_PREFIX}jti:jti-legacy": "1"}))
-        )
-        self.assertTrue(
-            is_jwt_revoked(claims, settings, redis_client=_FakeRedis({f"{LEGACY_REVOCATION_KEY_PREFIX}user:7": "1000"}))
-        )
-        self.assertEqual(
-            accepted_claim_values(settings.jwt_issuer, settings.jwt_legacy_issuers),
-            ["kronflow-auth", "flowkron-auth-service"],
-        )
-        self.assertEqual(accepted_claim_values(settings.jwt_audience, []), ["kronflow"])
 
     def test_prv008_envelope_encryption_rotation_and_blind_index(self):
         key_v1 = "synthetic-test-key-v1"

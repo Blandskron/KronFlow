@@ -45,8 +45,6 @@ services:
     command: ["nginx", "-c", "/etc/nginx/conf.d/nginx.conf", "-g", "daemon off;"]
     environment:
       NGINX_ENVSUBST_FILTER: ^GATEWAY_
-      # /bff/ is open only while its service is started: one switch for both.
-      GATEWAY_PROFILES: ${COMPOSE_PROFILES:-}
       GATEWAY_LANDING_HOST: ${GATEWAY_LANDING_HOST:-kronflow.localhost}
       GATEWAY_CRM_HOST: ${GATEWAY_CRM_HOST:-crm.kronflow.localhost}
       GATEWAY_API_HOST: ${GATEWAY_API_HOST:-api.kronflow.localhost}

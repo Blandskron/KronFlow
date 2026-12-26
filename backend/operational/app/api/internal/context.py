@@ -26,6 +26,7 @@ from app.schemas.context import (
     SetupSessionCreateIn,
     SetupSessionOut,
 )
+from app.schemas.tenant import TenantRuntimeResponse
 from app.services.agent_service import resolve_runtime_agent
 from app.services.ai_extensions_service import record_ai_usage
 from app.services.ai_proposal_service import create_ai_proposal
@@ -57,12 +58,17 @@ router = APIRouter(
     tags=["Internal Context"],
     dependencies=[Depends(internal_caller("agent"))],
 )
-# Auth reads and creates documents to seed the demo workspace.
-shared_router = APIRouter(
-    prefix="/internal/tenants/{tenant_id}/context",
-    tags=["Internal Context"],
-    dependencies=[Depends(internal_caller("agent", "auth"))],
+runtime_router = APIRouter(
+    prefix="/internal/tenants", tags=["Internal Tenants"], dependencies=[Depends(internal_caller("agent"))],
 )
+
+
+@runtime_router.get("/{tenant_id}/runtime", response_model=TenantRuntimeResponse)
+def get_runtime(tenant_id: int, db: Session = Depends(get_db)):
+    runtime = db.scalar(select(TenantRuntime).where(TenantRuntime.auth_tenant_id == tenant_id))
+    if not runtime:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant runtime not found")
+    return runtime
 
 
 def resolve_internal_tenant(tenant_id: int, db: Session) -> TenantContext:
@@ -80,13 +86,13 @@ def resolve_internal_tenant(tenant_id: int, db: Session) -> TenantContext:
     )
 
 
-@shared_router.post("/documents", response_model=ContextDocumentRead, status_code=status.HTTP_201_CREATED)
+@router.post("/documents", response_model=ContextDocumentRead, status_code=status.HTTP_201_CREATED)
 def create_document(tenant_id: int, payload: ContextDocumentCreate, db: Session = Depends(get_db)):
     tenant = resolve_internal_tenant(tenant_id, db)
     return create_context_document(db, tenant, payload)
 
 
-@shared_router.get("/documents", response_model=list[ContextDocumentRead])
+@router.get("/documents", response_model=list[ContextDocumentRead])
 def list_documents(tenant_id: int, db: Session = Depends(get_db)):
     tenant = resolve_internal_tenant(tenant_id, db)
     return list_context_documents(db, tenant)

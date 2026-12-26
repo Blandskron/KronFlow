@@ -1,12 +1,8 @@
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import jwt
 from datetime import datetime, timezone
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives import serialization
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
@@ -32,27 +28,11 @@ def request(path="/api/v1/leads", method="GET"):
 
 
 class SecurityTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        cls.settings = Settings(_env_file=None, jwt_public_key=cls.key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode())
-
-    def bearer(self, **changes):
-        claims = {"user_id": "1", "tenant_id": "1", "jti": "test", "iat": int(time.time()), "exp": int(time.time()) + 60, "iss": self.settings.jwt_issuer, "aud": self.settings.jwt_audience, "token_type": "access", "permissions": ["crm.manage"]}
-        claims.update(changes)
-        return "Bearer " + jwt.encode(claims, self.key, algorithm="RS256")
-
-    def test_access_works_and_refresh_expired_wrong_audience_and_missing_claims_fail(self):
-        self.assertEqual(get_current_principal(request(), self.bearer(), self.settings).tenant_id, 1)
-        for change in ({"token_type": "refresh"}, {"token_type": None}, {"exp": 1}, {"aud": "other"}, {"tenant_id": "invalid"}):
-            with self.subTest(change=change), self.assertRaises(HTTPException):
-                get_current_principal(request(), self.bearer(**change), self.settings)
-
     def test_empty_internal_token_never_authenticates(self):
         for supplied in (None, "", "change-me-local-internal-token"):
             with self.assertRaises(HTTPException):
-                internal_caller("auth")(request(), supplied, Settings(_env_file=None, internal_token=""))
-        internal_caller("auth")(request(), "synthetic-only", Settings(_env_file=None, internal_token="synthetic-only"))
+                internal_caller("agent")(request(), supplied, Settings(_env_file=None, agent_caller_token=""))
+        internal_caller("agent")(request(), "synthetic-only", Settings(_env_file=None, agent_caller_token="synthetic-only"))
 
     def test_viewer_cannot_write_crm_or_agents_but_may_read_crm(self):
         runtime = SimpleNamespace(auth_tenant_id=1, tenant_slug="test", schema_name="tenant_test", tenant_code="test", plan="free", status="active")

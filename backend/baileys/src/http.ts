@@ -19,12 +19,12 @@ const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,200}$/;
 const TENANT_ROUTE = /^\/internal\/baileys\/tenants\/([1-9][0-9]{0,14})\/(session|messages)$/;
 
 /** Credentials accepted from each caller: one, or two separated by a space during a rotation. */
-export type Callers = Record<"auth" | "operational" | "operator", string>;
+export type Callers = Record<"operational" | "operator", string>;
 
 /** Who may use each route, and its name for the log: never the URL, which holds the tenant. */
 function routeOf(path: string): { name: string; allowed: (keyof Callers)[] } {
   const tenant = TENANT_ROUTE.exec(path);
-  if (tenant?.[2] === "session") return { name: "/internal/baileys/tenants/{tenant_id}/session", allowed: ["auth", "operational"] };
+  if (tenant?.[2] === "session") return { name: "/internal/baileys/tenants/{tenant_id}/session", allowed: ["operational"] };
   if (tenant) return { name: "/internal/baileys/tenants/{tenant_id}/messages", allowed: ["operational"] };
   const known = ["/internal/baileys/metrics", "/internal/baileys/session", "/internal/baileys/session/start"];
   return { name: known.includes(path) ? path : "unmatched", allowed: ["operator"] };

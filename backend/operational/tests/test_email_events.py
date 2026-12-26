@@ -28,7 +28,7 @@ import test_outbox_worker_and_unsubscribe as outbox
 
 T0, FakeOutboxTransport = outbox.T0, outbox.FakeOutboxTransport
 ADDRESS = "misma@example.test"
-SETTINGS = Settings(_env_file=None, internal_token="auth-example", mail_caller_token="mail-example", agent_caller_token="agent-example")
+SETTINGS = Settings(_env_file=None, mail_caller_token="mail-example", agent_caller_token="agent-example")
 
 
 class EmailEventTests(PostgresCase):
@@ -153,8 +153,7 @@ class EmailEventTests(PostgresCase):
         self.campaign(tenant, connection, "Una", "re-s-1", T0)
         self.assertEqual(self.event("never-sent-here").json()["data"], {"status": "unknown"})
         self.assertEqual(self.event("re-s-1", token="").status_code, 401)
-        for token in ("auth-example", "agent-example"):
-            self.assertEqual(self.event("re-s-1", token=token).status_code, 403)
+        self.assertEqual(self.event("re-s-1", token="agent-example").status_code, 403)
         self.assertEqual(self.event("re-s-1", "clicked").status_code, 422)
         self.assertEqual(self.http.post("/internal/email-events", json={"event_type": "bounced", "to": ADDRESS}, headers={"X-Internal-Token": "mail-example"}).status_code, 422)
 

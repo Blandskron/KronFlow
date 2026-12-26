@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.payloads import parse_json_object
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.commerce import CommerceOrderCreateIn, CommerceRefundIn
 from app.services.commerce_service import (
     create_checkout_link,
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/v1", tags=["Commerce"])
 def list_commerce_orders_endpoint(
     status: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     _principal: CurrentPrincipal = Depends(require_permission("users.read")),
     db: Session = Depends(get_db),
 ):
@@ -68,7 +68,7 @@ def record_commerce_refund_endpoint(
 @router.get("/commerce/orders/{order_id}/events")
 def list_order_events_endpoint(
     order_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     _principal: CurrentPrincipal = Depends(require_permission("users.read")),
     db: Session = Depends(get_db),
 ):

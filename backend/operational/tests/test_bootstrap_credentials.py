@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy/bootstrap/initialize.py"
 SERVICES = (
-    "postgres", "iam", "operational", "agent", "channel", "redis", "mail", "bff",
+    "postgres", "operational", "agent", "channel", "redis", "mail", "bff",
     "kroniam", "kroniam-postgres", "kroniam-clients",
 )
 
@@ -36,7 +36,7 @@ class InitCase(unittest.TestCase):
             self.script.initialize(self.root)
         return {
             name: (self.root / name).read_text(encoding="utf-8")
-            for name in ("iam/redis_url", "operational/redis_url", "operational/jwt_revocation_redis_url", "agent/redis_url", "mail/redis_url", "bff/bff_redis_url")
+            for name in ("operational/redis_url", "mail/redis_url", "bff/bff_redis_url")
         }
 
 
@@ -44,14 +44,24 @@ class RedisCredentialTests(InitCase):
     def test_each_service_gets_its_own_user_and_keeps_it(self):
         urls = self.run_init()
         parsed = {name: urlsplit(value) for name, value in urls.items()}
-        self.assertEqual([url.username for url in parsed.values()], ["auth", "operational", "operational", "agent", "mail", "bff"])
-        self.assertEqual([url.path for url in parsed.values()], ["/0", "/2", "/0", "/0", "/1", "/3"])
+        self.assertEqual([url.username for url in parsed.values()], ["operational", "mail", "bff"])
+        self.assertEqual([url.path for url in parsed.values()], ["/2", "/1", "/3"])
         acl = (self.root / "redis/users.acl").read_text(encoding="utf-8")
         self.assertIn("user default off\n", acl)
         for url in parsed.values():
             self.assertIn(f"user {url.username} on #{hashlib.sha256(url.password.encode()).hexdigest()} ", acl)
             self.assertNotIn(url.password, acl)
         self.assertEqual(self.run_init(), urls)
+
+    def test_what_auth_needed_disappears(self):
+        self.run_init()
+        for path in self.script.RETIRED_REDIS:
+            (self.root / path).write_text("redis://previous", encoding="utf-8")
+        self.run_init()
+        self.assertFalse([path for path in self.script.RETIRED_REDIS if (self.root / path).exists()])
+        acl = (self.root / "redis/users.acl").read_text(encoding="utf-8")
+        self.assertNotIn("revoked", acl)
+        self.assertNotIn("user agent", acl)
 
     def test_the_key_of_the_browser_sessions_is_kept(self):
         self.run_init()
@@ -66,7 +76,7 @@ class RedisCredentialTests(InitCase):
     def test_the_old_example_address_is_ignored_but_an_own_redis_is_kept(self):
         default = self.run_init()
         for old in ("redis://redis:6379/0", "redis://kronflow-redis:6379/0", "redis://flowkron-redis:6379/0"):
-            self.assertEqual(self.run_init(REDIS_URL=old, JWT_REVOCATION_REDIS_URL=old), default)
+            self.assertEqual(self.run_init(REDIS_URL=old), default)
         own = "rediss://someone:synthetic@cache.example.test:6380/3"
         urls = self.run_init(REDIS_URL=own)
         for bundled in ("mail/redis_url", "bff/bff_redis_url"):
@@ -105,19 +115,22 @@ class PairCredentialTests(InitCase):
         for path in self.root.rglob("*"):
             path.chmod(0o755)
         # What the previous version writes at every start.
-        shared, bridge = before["auth", "operational"][0], before["baileys", "operational"][0]
+        shared, bridge = "synthetic-shared-credential", before["baileys", "operational"][0]
         for name in ("operational", "agent"):
             (self.root / name / "internal_token").write_text(shared, encoding="utf-8")
-        for name in ("iam", "operational", "agent"):
+        for name in ("operational", "agent"):
             (self.root / name / "baileys_internal_token").write_text(bridge, encoding="utf-8")
+        (self.root / "channel/auth_caller_token").write_text("synthetic-of-auth", encoding="utf-8")
         self.run_init()
         after = self.values()
         self.assertEqual(len({sent for sent, _ in after.values()}), len(after))
         for pair, (sent, accepted) in after.items():
             self.assertEqual(accepted[0], sent)
-            # The two that were shared stay with one pair only.
-            for old, owner in ((shared, ("auth", "operational")), (bridge, ("baileys", "operational"))):
-                self.assertEqual(old in accepted, pair == owner, pair)
+            # What was shared stays with one pair only, and what Auth sent with none.
+            self.assertEqual(bridge in accepted, pair == ("baileys", "operational"), pair)
+            self.assertNotIn(shared, accepted, pair)
+        for path in self.script.RETIRED:
+            self.assertFalse((self.root / path).exists(), path)
 
     def test_a_rotation_accepts_both_until_the_old_one_is_retired(self):
         self.run_init()
@@ -184,14 +197,26 @@ class KronIamTests(InitCase):
         self.run_init()
         for client in self.script.CLIENTS:
             (self.root / "kroniam-clients" / client).write_text(f"local-{client}", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            self.script.connect_clients(self.root)
+        local, remote = (f"00000000-0000-4000-8000-00000000000{n}" for n in (1, 2))
+        (self.root / "kroniam-clients/organization").write_text(local, encoding="utf-8")
         self.script.connect_clients(self.root)
         self.assertEqual(self.read("bff/bff_agent_client_id"), "local-agent-web")
         self.assertEqual(self.read("operational/external_identity_client_id"), "local-operational-api")
-        self.run_init(KRONIAM_CLIENT_IDS=", ".join(f"{client}=remote-{client}" for client in self.script.CLIENTS))
+        self.assertEqual({self.read(path) for path in self.script.ORGANIZATION}, {local})
+        # What the version with Auth finds there after going back to it.
+        self.assertEqual({path.name for path in (self.root / "kroniam-clients").iterdir()}, set(self.script.CLIENTS))
+        clients = ", ".join(f"{client}=remote-{client}" for client in self.script.CLIENTS)
+        self.run_init(KRONIAM_CLIENT_IDS=clients, KRONIAM_ORGANIZATION=remote)
         self.assertEqual(self.read("bff/bff_agent_client_id"), "remote-agent-web")
+        self.assertEqual({self.read(path) for path in self.script.ORGANIZATION}, {remote})
         for wrong in ("agent-web=one", "agent-web", ",".join(f"{client}=" for client in self.script.CLIENTS)):
             with self.assertRaises(SystemExit):
-                self.run_init(KRONIAM_CLIENT_IDS=wrong)
+                self.run_init(KRONIAM_CLIENT_IDS=wrong, KRONIAM_ORGANIZATION=remote)
+        for wrong in ("", "principal"):
+            with self.assertRaises(SystemExit):
+                self.run_init(KRONIAM_CLIENT_IDS=clients, KRONIAM_ORGANIZATION=wrong)
 
     def test_a_rotation_changes_one_client_only(self):
         self.run_init()

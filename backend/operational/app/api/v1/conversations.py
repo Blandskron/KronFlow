@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import CurrentPrincipal, require_permission
-from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_from_jwt
+from app.core.tenant_resolver import TenantContext, resolve_crm_editor, resolve_tenant_member
 from app.schemas.conversation import (
     AgentHandoffIn,
     AgentHandoffItemOut,
@@ -60,7 +60,7 @@ def list_endpoint(
     contact_id: int | None = Query(default=None, ge=1, le=9223372036854775807),
     before_at: AwareDatetime | None = None,
     before_id: int | None = Query(default=None, gt=0),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -82,13 +82,13 @@ def list_endpoint(
 def handoff_history(
     limit: int = Query(default=25, ge=1, le=50),
     before_id: int | None = Query(default=None, ge=1, le=2147483647),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt), db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(resolve_tenant_member), db: Session = Depends(get_db),
 ):
     return list_handoff_history(db, tenant, limit, before_id)
 
 
 @router.get("/{conversation_id}", response_model=ConversationOut)
-def retrieve(conversation_id: int, tenant: TenantContext = Depends(resolve_tenant_from_jwt), db: Session = Depends(get_db)):
+def retrieve(conversation_id: int, tenant: TenantContext = Depends(resolve_tenant_member), db: Session = Depends(get_db)):
     conversation = get_conversation(db, tenant, conversation_id)
     if not conversation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
@@ -113,7 +113,7 @@ def messages(
     offset: int = Query(default=0, ge=0),
     order: Literal["chronological", "recent"] = "chronological",
     before_id: int | None = Query(default=None, gt=0),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
@@ -126,7 +126,7 @@ def messages(
 @router.get("/{conversation_id}/control", response_model=ConversationControlOut)
 def get_control(
     conversation_id: int,
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return get_conversation_control(db, tenant, conversation_id)
@@ -230,7 +230,7 @@ def resolve(
 def conversation_agent_handoffs(
     conversation_id: int,
     _principal: CurrentPrincipal = Depends(require_permission("users.read")),
-    tenant: TenantContext = Depends(resolve_tenant_from_jwt),
+    tenant: TenantContext = Depends(resolve_tenant_member),
     db: Session = Depends(get_db),
 ):
     return list_conversation_agent_handoffs(db, tenant, conversation_id)

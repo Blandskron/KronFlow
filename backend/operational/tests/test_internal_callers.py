@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.main import app
 from test_trace_and_signals import captured_lines
 
-TOKENS = {"auth": "synthetic-auth", "agent": "synthetic-agent", "mail": "synthetic-mail", "operator": "synthetic-operator",
+TOKENS = {"agent": "synthetic-agent", "mail": "synthetic-mail", "operator": "synthetic-operator",
           "bff": "synthetic-bff"}
 OTHERS = {"baileys": "synthetic-baileys", "to-agent": "synthetic-to-agent", "to-baileys": "synthetic-to-baileys", "none": ""}
 
@@ -19,11 +19,9 @@ def allowed_for(method, path):
         return {"operator"}
     if path == "/internal/email-events":
         return {"mail"}
-    if path.startswith("/internal/identity/"):
+    if path.startswith("/internal/identity/") and path != "/internal/identity/v1/context":
         return {"bff"}
-    if path == "/internal/tenants/{tenant_id}/runtime" or path == "/internal/tenants/{tenant_id}/context/documents":
-        return {"auth", "agent"}
-    return {"agent"} if "/context/" in path else {"auth"}
+    return {"agent"}
 
 
 class Reached(Exception):
@@ -33,7 +31,7 @@ class Reached(Exception):
 class InternalCallerTests(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(
-            _env_file=None, internal_token=TOKENS["auth"], agent_caller_token=TOKENS["agent"], operator_token=TOKENS["operator"], mail_caller_token=TOKENS["mail"],
+            _env_file=None, agent_caller_token=TOKENS["agent"], operator_token=TOKENS["operator"], mail_caller_token=TOKENS["mail"],
             bff_caller_token=TOKENS["bff"],
             baileys_internal_token=OTHERS["baileys"], agent_service_token=OTHERS["to-agent"],
             baileys_service_token=OTHERS["to-baileys"],
@@ -50,7 +48,7 @@ class InternalCallerTests(unittest.TestCase):
     def status(self, method, path, token):
         """None when the request got past the credential, to its database or its validation."""
         try:
-            response = self.client.request(method, path.replace("{action}", "read").replace("{tenant_id}", "1"),
+            response = self.client.request(method, path.replace("{tenant_id}", "1"),
                                            headers={"X-Internal-Token": token})
         except Reached:
             return None
@@ -62,16 +60,13 @@ class InternalCallerTests(unittest.TestCase):
             for method in item
         ]
         self.assertGreater(len(routes), 25)
-        hidden = [("POST", "/internal/landing/{action}"), ("POST", "/internal/product-privacy/{action}")]
-        for method, path in routes + hidden:
+        for method, path in routes:
             # Numbers for every other parameter of the route.
             url = path
             for name in ("document_id", "rule_id", "trace_id", "conversation_id", "session_id"):
                 url = url.replace("{" + name + "}", "1")
             for caller, token in TOKENS.items():
                 expected = None if caller in allowed_for(method, path) else 403
-                if (method, path) in hidden and expected is None:
-                    continue  # These also ask for a second credential.
                 self.assertEqual(self.status(method, url, token), expected, (method, path, caller))
             for name, token in OTHERS.items():
                 self.assertEqual(self.status(method, url, token), 401, (method, path, name))

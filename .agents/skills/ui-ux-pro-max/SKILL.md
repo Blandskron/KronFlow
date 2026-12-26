@@ -9,7 +9,7 @@ Searchable local UI/UX guidance: 80 searchable styles (51 active), 194 product p
 
 ## KronFlow project overrides (take precedence over database recommendations)
 
-KronFlow already has a design system: **do not generate a new palette, font pairing or style for it.** Work on top of `frontend/design-system/`. Its docs are `DESIGN_SYSTEM.md`, `DESIGN_TOKENS.md`, `BRAND_GUIDELINES.md`, `UX_UI_GUIDELINES.md` and `COMPONENT_CATALOG.md`.
+KronFlow already has a design system: **do not generate a new palette, font pairing or style for it.** Work on top of `frontend/design-system/`. Its only document is `DESIGN_SYSTEM.md`: tokens, pieces, interface rules and brand.
 
 - **Color split:** neutrals first (about 85 %), a teal accent (`--kf-accent`, about 10 %) and semantic colors (about 5 %).
   - Light: backgrounds #FFFFFF/#FAFAFA/#F5F5F5, borders #E5E5E5, text #171717/#525252/#737373, black primary action.

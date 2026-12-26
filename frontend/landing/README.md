@@ -5,13 +5,14 @@ Landing pública de **KronFlow — Intelligent CRM** (*Smart conversations. Seam
 ## Alcance funcional
 
 - Rutas públicas `/` y `/politica-privacidad`, con redirección wildcard a `/`.
-- Narrativa limitada a capacidades verificadas (`domains/landing/domain/landing-content.ts`, protegida por `landing-content.spec.ts`): hero con captura real de la bandeja, Producto, Cómo funciona, Seguridad, Open source y Contacto. Estrategia en [frontend/audit/LANDING_STRATEGY.md](../audit/LANDING_STRATEGY.md).
+- Narrativa limitada a capacidades verificadas (`domains/landing/domain/landing-content.ts`, protegida por `landing-content.spec.ts`): hero con captura real de la bandeja, Producto, Cómo funciona, Seguridad, Open source y Contacto. Está pensada para pymes que atienden por WhatsApp y equipos técnicos que buscan un CRM open source, y lleva a dos acciones: crear cuenta y ver el código. El spec rechaza porcentajes, importes y testimonios.
 - Capturas del producto en `public/screens/*.webp` (claro/oscuro, 1440 y 800 px), generadas desde la app con datos ficticios.
+- Rendimiento: las secciones bajo el pliegue cargan con `@defer (on idle)` y altura reservada, y el hero no se anima para no retrasar el LCP ([mediciones](../../BENCHMARKS.md#interfaz)).
 - SEO: canonical, Open Graph/Twitter (`kronflow-og.png`), JSON-LD `SoftwareApplication` + `WebSite`, `robots.txt`, `sitemap.xml` y `llms.txt`.
 - Enlaces dinámicos hacia `${appUrl}/login` y `${appUrl}/registrarse`.
 - Tema según el sistema operativo (`public/theme-init.js`, antes de Angular) y selector claro/oscuro persistido en `localStorage['theme']` con sincronización de `<meta name="theme-color">`.
 - Modal nativo `<dialog>` accesible (`Escape` y gestión de foco) para términos de uso.
-- Formulario de contacto reactivo accesible (`aria-invalid`, `aria-describedby`, `role="status"`/`role="alert"`). La fachada mantiene cookie y token CSRF (`POST /api/v1/contact/messages/` con `X-CSRFToken`). En el piloto, un reintento sin editar el formulario conserva `submission_id` en memoria hasta recibir confirmación. Recargar la página inicia otro envío.
+- Formulario de contacto reactivo accesible (`aria-invalid`, `aria-describedby`, `role="status"`/`role="alert"`). Usa cookie y token CSRF (`POST /api/v1/contact/messages/` con `X-CSRFToken`). Un reintento sin editar el formulario conserva `submission_id` en memoria hasta recibir confirmación. Recargar la página inicia otro envío.
 
 ## Desarrollo local
 
@@ -41,7 +42,7 @@ Nginx endurecido sirve la SPA, en Compose detrás del gateway, con fallback SPA,
 | Build arg | Default Docker | Uso |
 | --- | --- | --- |
 | `APP_PUBLIC_URL` | `http://localhost:8081` | Base URL para `/login` y `/registrarse` |
-| `CONTACT_API_BASE_URL` | `/product` en Compose raíz, `http://localhost:8000` en desarrollo individual | Base de CSRF y contacto. Nginx de Compose reenvía solo las dos rutas públicas a la fachada. La ruta administrativa DSAR se mantiene fuera de este proxy. |
+| `CONTACT_API_BASE_URL` | `/product` | Base de CSRF y contacto. El gateway solo publica sus dos rutas y las lleva a Operational. |
 | `SALES_WHATSAPP_NUMBER` | `""` | Botón flotante de WhatsApp (oculto si está vacío) |
 | `LANDING_PUBLIC_URL` | `http://localhost:8080` | URL pública para canonical, Open Graph, `robots.txt`, `sitemap.xml` y `llms.txt` (sustituida en build) |
 
@@ -56,4 +57,4 @@ El stack integrado los rellena con las direcciones del [gateway](../../deploy/RE
 
 ## Protocolo y arquitectura
 
-Las fronteras HTTP con IAM están en [ARCHITECTURE.md](../../ARCHITECTURE.md). Las reglas agénticas y skills viven en [AGENTS.md](../../AGENTS.md), [.agents/skills/angular-frontend/SKILL.md](../../.agents/skills/angular-frontend/SKILL.md) y [.agents/skills/ui-ux-pro-max/SKILL.md](../../.agents/skills/ui-ux-pro-max/SKILL.md).
+Las fronteras HTTP están en [ARCHITECTURE.md](../../ARCHITECTURE.md). Las reglas agénticas y skills viven en [AGENTS.md](../../AGENTS.md), [.agents/skills/angular-frontend/SKILL.md](../../.agents/skills/angular-frontend/SKILL.md) y [.agents/skills/ui-ux-pro-max/SKILL.md](../../.agents/skills/ui-ux-pro-max/SKILL.md).

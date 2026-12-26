@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote, urlsplit
+from uuid import UUID
 
 
 def write(path: Path, value: str) -> str:
@@ -45,16 +46,9 @@ def identity(path: Path, variable: str, default: str, legacy: str, legacy_volume
 
 
 # What each service may do in Redis: only its own prefixes and only the commands its code uses.
-# "%R~" is read only.
 TRANSACTION = "+multi +exec +discard"
-REVOCATIONS = ("kronflow:jwt_revoked:*", "flowkron:jwt_revoked:*")
-READ_REVOCATIONS = " ".join(f"%R~{pattern}" for pattern in REVOCATIONS)
 REDIS_RULES = {
-    # :1:* is Django's cache: throttling, single-use codes and sign-in nonces.
-    "auth": f"~:1:* ~{REVOCATIONS[0]} ~{REVOCATIONS[1]} +get +mget +set +mset +del +unlink +exists "
-    f"+expire +persist +ttl +pttl +incrby +decrby {TRANSACTION}",
-    "operational": f"~kronflow:ingest_rl:* {READ_REVOCATIONS} +get +mget +zadd +zcard +zremrangebyscore +expire {TRANSACTION}",
-    "agent": f"{READ_REVOCATIONS} +get +mget",
+    "operational": f"~kronflow:ingest_rl:* +zadd +zcard +zremrangebyscore +expire {TRANSACTION}",
     "mail": "~email-gateway:* +get +set +del +eval",
     # Browser sessions, encrypted with a key that only this service has.
     "bff": f"~kronflow:bff:* +get +getdel +set +del +exists +expire +hset +hgetall +sadd +srem +smembers +eval {TRANSACTION}",
@@ -70,8 +64,14 @@ def external_redis(variable: str) -> str:
     return "" if url.hostname in BUNDLED_REDIS and not url.password else value
 
 
+# For the revocation marks of Auth. The version that had it writes them again.
+RETIRED_REDIS = ("operational/jwt_revocation_redis_url", "agent/redis_url", "redis/agent_password")
+
+
 def initialize_redis(root: Path):
     redis = root / "redis"
+    for path in RETIRED_REDIS:
+        (root / path).unlink(missing_ok=True)
 
     def user(name: str, rules: str) -> str:
         password = credential(redis / f"{name}_password")
@@ -86,33 +86,32 @@ def initialize_redis(root: Path):
         return f"redis://{name}:{quote(password, safe='')}@redis:6379/{database}"
 
     external = external_redis("REDIS_URL")
-    revocations = external_redis("JWT_REVOCATION_REDIS_URL") or external
-    write(root / "iam/redis_url", external or url("auth", 0))
     write(root / "operational/redis_url", external or url("operational", 2))
-    # Revocation markers live where auth writes them.
-    write(root / "operational/jwt_revocation_redis_url", revocations or url("operational", 0))
-    write(root / "agent/redis_url", revocations or url("agent", 0))
     write(root / "mail/redis_url", url("mail", 1))
     write(root / "bff/bff_redis_url", url("bff", 3))
 
 
 # (who calls, who answers): the file the caller sends, the file the receiver accepts and the
-# operator's variable. The first two keep the files and values that used to be shared.
+# operator's variable. The first one keeps the file and the value that used to be shared.
 PAIRS = {
-    ("auth", "operational"): ("iam/operational_internal_token", "operational/internal_token", "OPERATIONAL_INTERNAL_TOKEN"),
     ("baileys", "operational"): ("channel/internal_token", "operational/baileys_internal_token", "BAILEYS_INTERNAL_TOKEN"),
     ("agent", "operational"): ("agent/internal_token", "operational/agent_caller_token", ""),
     ("operational", "agent"): ("operational/agent_service_token", "agent/operational_caller_token", ""),
     ("baileys", "agent"): ("channel/agent_service_token", "agent/baileys_internal_token", ""),
-    ("auth", "baileys"): ("iam/baileys_internal_token", "channel/auth_caller_token", ""),
     ("mail", "operational"): ("mail/operational_internal_token", "operational/mail_caller_token", ""),
     ("bff", "operational"): ("bff/bff_context_token", "operational/bff_caller_token", ""),
     ("operational", "baileys"): ("operational/baileys_service_token", "channel/operational_caller_token", ""),
 }
 
 
+# What Operational and Baileys accepted from Auth. The version that had it writes them again.
+RETIRED = ("operational/internal_token", "channel/auth_caller_token")
+
+
 def initialize_pairs(root: Path):
-    used = set()
+    used = {(root / path).read_text(encoding="utf-8") for path in RETIRED if (root / path).is_file()}
+    for path in RETIRED:
+        (root / path).unlink(missing_ok=True)
     for sent, accepted, variable in PAIRS.values():
         sent, accepted = root / sent, root / accepted
         if not variable and sent.is_file() and sent.read_text(encoding="utf-8") in used:
@@ -154,6 +153,8 @@ CLIENTS = {
     "operational-api": "operational/external_identity_client",
     "agent-api": "agent/external_identity_client",
 }
+# Identifier of the only organization of KronIAM whose people enter KronFlow.
+ORGANIZATION = ("bff/bff_organization", "operational/external_identity_organization", "agent/external_identity_organization")
 
 
 def initialize_kroniam(root: Path):
@@ -184,16 +185,27 @@ def initialize_kroniam(root: Path):
         write_identifiers(root, dict(item.strip().partition("=")[::2] for item in remote.split(",")))
 
 
-def write_identifiers(root: Path, identifiers: dict[str, str]):
+def write_identifiers(root: Path, identifiers: dict[str, str], organization: str = ""):
     if set(identifiers) != set(CLIENTS) or not all(identifiers.values()):
         raise SystemExit(f"KronIAM must give one identifier to each client: {', '.join(CLIENTS)}")
+    organization = os.environ.get("KRONIAM_ORGANIZATION", "").strip() or organization
+    try:
+        organization = str(UUID(organization))
+    except ValueError:
+        raise SystemExit("KRONIAM_ORGANIZATION must be the identifier (UUID) of the organization of KronIAM") from None
     for client, path in CLIENTS.items():
         write(root / f"{path}_id", identifiers[client])
+    for path in ORGANIZATION:
+        write(root / path, organization)
 
 
 def connect_clients(root: Path = Path("/bootstrap")):
     """After the registration in the local KronIAM."""
-    write_identifiers(root, {path.name: path.read_text(encoding="utf-8") for path in (root / "kroniam-clients").iterdir()})
+    folder = root / "kroniam-clients"
+    found = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+    write_identifiers(root, organization=found.pop("organization", ""), identifiers=found)
+    # The version with Auth accepts only the four clients in this folder, and somebody may go back to it.
+    (folder / "organization").unlink(missing_ok=True)
 
 
 def rotate_client(client: str, root: Path = Path("/bootstrap")):
@@ -220,7 +232,6 @@ def change_pair(action: str, caller: str, receiver: str, root: Path = Path("/boo
 
 def initialize(root: Path = Path("/bootstrap")):
     postgres = root / "postgres"
-    iam = root / "iam"
     operational = root / "operational"
     initialize_redis(root)
 
@@ -235,15 +246,10 @@ def initialize(root: Path = Path("/bootstrap")):
         password = credential(postgres / f"{service}_password")
         return f"{role}:{quote(password, safe='')}@postgres:5432/{quote(database_name, safe='')}"
 
-    auth_target, operational_target = target("auth"), target("operational")
-    write(iam / "database_url", os.environ.get("DATABASE_URL") or f"postgresql://{auth_target}")
     write(
         operational / "database_url",
-        os.environ.get("OPERATIONAL_DATABASE_URL") or f"postgresql+psycopg://{operational_target}",
+        os.environ.get("OPERATIONAL_DATABASE_URL") or f"postgresql+psycopg://{target('operational')}",
     )
-    credential(iam / "django_secret_key", "DJANGO_SECRET_KEY")
-    credential(iam / "signing_key_encryption_key", "SIGNING_KEY_ENCRYPTION_KEY")
-    credential(iam / "bootstrap_admin_password")
     # Fernet key. To rotate it, put the new one first and a comma: see backend/bff/README.md.
     keys = root / "bff/bff_session_keys"
     if not keys.is_file():

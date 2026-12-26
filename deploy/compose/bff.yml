@@ -1,12 +1,12 @@
-# Session of the browser for KronIAM (backend/bff). Off by default: COMPOSE_PROFILES=bff starts it and
-# opens /bff/ in the gateway. It has no database. It asks Operational who the person is, with its own credential.
+# Session of the browser for KronIAM (backend/bff), behind /bff/ of the CRM. It has no database. It asks
+# Operational who the person is, with its own credential.
 services:
   bff:
-    profiles: ["bff"]
     build:
       context: ../../backend/bff
     environment:
-      # init writes here its Redis, its session keys, its credential for Operational and its two clients of KronIAM.
+      # init writes here its Redis, its session keys, its credential for Operational, its two clients of
+      # KronIAM and the only organization that may enter.
       KRONFLOW_SETTINGS_DIR: /run/kronflow
       BFF_PUBLIC_ORIGIN: ${BFF_PUBLIC_ORIGIN:-https://${GATEWAY_CRM_HOST:-crm.kronflow.localhost}:${GATEWAY_PORT:-8443}}
       BFF_ISSUER: ${KRONIAM_ISSUER:-https://${GATEWAY_IDENTITY_HOST:-id.kronflow.localhost}:${GATEWAY_PORT:-8443}}
@@ -14,8 +14,6 @@ services:
       BFF_INTERNAL_ISSUER_URL: ${KRONIAM_ISSUER:-http://kroniam:8000}
       # The only names it may call without TLS, and only inside these networks.
       BFF_PRIVATE_HOSTS: kroniam,operational,agent
-      # Identifier of the only organization of KronIAM that may enter. Without it the BFF does not start.
-      BFF_ORGANIZATION: ${KRONIAM_ORGANIZATION:-}
       BFF_CONTEXT_URL: http://operational:8001
       # The gateway writes the address of the person.
       BFF_TRUSTED_PROXY_COUNT: 1
@@ -32,6 +30,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      kroniam-clients:
+        condition: service_completed_successfully
     stop_grace_period: 35s
     restart: unless-stopped
     networks: [edge, services, cache, egress, identity]

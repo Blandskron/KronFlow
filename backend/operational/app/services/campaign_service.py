@@ -260,7 +260,7 @@ def create_campaign(
     if conn.status != "active" or not conn.verified:
         raise HTTPException(status_code=422, detail="Channel connection must be active and verified")
     if norm_channel == "whatsapp" and conn.provider != "stub":
-        # Per 04-campaigns.md: real WhatsApp campaigns remain disabled until official adapter gate passes.
+        # Real WhatsApp campaigns remain disabled until the official adapter passes its gate.
         raise HTTPException(status_code=422, detail="WhatsApp campaigns are restricted to stub demo mode")
 
     campaign = Campaign(

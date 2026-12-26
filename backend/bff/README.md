@@ -57,7 +57,7 @@ No arranca si falta un valor. Cada variable puede venir de un archivo con su nom
 
 ## Compose
 
-Arranca con el resto y no hay nada que rellenar: `init` y `kroniam-clients` le dan sus [dos clientes](../../deploy/README.md#clientes-de-kronflow), la organización de KronIAM y la credencial hacia Operational. El CRM solo llama a `/bff`. El recorrido completo se prueba en su [laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+Arranca con el resto y no hay nada que rellenar: `init` y `kroniam-clients` le dan sus [dos clientes](../../deploy/README.md#clientes-de-kronflow), la organización de KronIAM y la credencial hacia Operational. El CRM solo llama a `/bff`. El recorrido completo se prueba en su [laboratorio](../../deploy/README.md#sesión-del-navegador).
 
 - **Rotar la clave de sesión:** en el archivo `bff_session_keys` del volumen `kronflow-bff-config`, poner la nueva delante, una coma y la anterior. Reiniciar `bff` y retirar la anterior pasadas ocho horas.
 

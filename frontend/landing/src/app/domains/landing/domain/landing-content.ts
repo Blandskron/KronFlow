@@ -1,6 +1,6 @@
 /**
- * Commercial copy of the public landing. Every claim maps to a capability verified in the backend
- * audits (backend/<service>/audit/FINAL_REPORT.md) and in frontend/app; see frontend/audit/LANDING_STRATEGY.md.
+ * Commercial copy of the public landing. Every claim maps to a capability verified in the code of the
+ * services and of frontend/app; see frontend/landing/README.md.
  * Do not add metrics, prices, customer names or testimonials here.
  */
 export interface LandingFeature {

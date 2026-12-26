@@ -142,7 +142,7 @@ En la demo, cambiar `compose.yaml` por `compose.demo.yaml`. Para cerrarlos, repe
 | `app`, `landing` | Sí | — | — | — | — | — |
 | `operational` | Sí | Sí | Sí | Sí | Sí | Sí |
 | `operational-worker` | — | Sí | Sí | Sí | — | Sí |
-| `agent` | — | Sí | — | Sí | Sí | Sí |
+| `agent` | — | Sí | — | — | Sí | Sí |
 | `bff` | Sí | Sí | — | Sí | Sí | Sí |
 | `mail` | Sí | Sí | — | Sí | — | Sí |
 | `baileys` | — | Sí | — | — | — | Sí |
@@ -240,7 +240,7 @@ docker compose -f compose.demo.yaml --env-file .env.example config --quiet
 - **Restauración de backups y tombstones (`FK-15` / `PRV-028`):** tras cualquier `pg_restore`, ejecuta `python backend/operational/scripts/reapply_erasure_tombstones.py` para reaplicar `public.privacy_erasure_tombstones` y garantizar cero resurrección de PII suprimida.
 - **Seguridad:** nunca ejecutes `docker compose config` sin `--quiet` en logs compartidos (puede exponer secretos), y recuerda que los defaults incluidos están pensados para desarrollo en loopback. Antes de producción revisa [RELEASE_READINESS.md](../RELEASE_READINESS.md), [AGENTS.md](../AGENTS.md) y [.agents/skills/compose-deploy-and-ci/SKILL.md](../.agents/skills/compose-deploy-and-ci/SKILL.md).
 
-## Laboratorio OIDC de la tarea 21
+## Laboratorio OIDC
 
 El [ejecutor](bootstrap/oidc-lab/run.py) requiere Docker, Python 3.11 o posterior y la imagen oficial indicada en [kroniam.yml](compose/kroniam.yml). Usa una instancia desechable, no la del stack. Desde la raíz del repositorio, con Docker activo, ejecutar lo siguiente.
 
@@ -263,7 +263,7 @@ Al final, [contract.mjs](bootstrap/oidc-lab/contract.mjs) comprueba `amr`, `acr`
 
 Para revertir, detener el ensayo. En una terminación normal el ejecutor retira los contenedores y la red que creó. Los datos se descartan con tmpfs. Ante interrupción revisar los recursos del proyecto con prefijo kf21 y retirar únicamente los del ensayo. En modo remoto retirar los tres clientes y el usuario sintético en el proveedor de ensayo. La imagen del cliente puede eliminarse cuando se deje de utilizar. El CRM no cambia.
 
-## Laboratorio de APIs de la tarea 22
+## Laboratorio de APIs
 
 [run_apis.py](bootstrap/oidc-lab/run_apis.py) comprueba tokens reales de KronIAM contra Operational y Agent. Requiere Docker, Git y Python 3.11 o posterior. Desde la raíz del repositorio, ejecutar lo siguiente.
 
@@ -291,7 +291,7 @@ Cada petición necesita además la cabecera `X-KronFlow-Identity: kroniam`, que 
 
 Ante una interrupción, retirar solo los recursos con prefijo kf22.
 
-## Sesión del navegador de la tarea 23
+## Sesión del navegador
 
 [run_bff.py](bootstrap/oidc-lab/run_bff.py) recorre en Chromium la entrada, la renovación y la salida con KronIAM, la build de Angular y los servicios reales. Requiere lo mismo que el laboratorio anterior. La primera ejecución construye la imagen de Angular y puede tardar varios minutos.
 

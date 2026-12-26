@@ -6,7 +6,7 @@ Microservicio FastAPI de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) que 
 
 KronIAM dice quién es la persona. Su empresa, su rol y su plan son de este servicio y viven en `product_admin`. La identidad es la pareja `(issuer, sub)`: un correo igual no une dos cuentas ni da acceso a nada.
 
-**Qué emisor vale.** En Compose, solo KronIAM: la petición debe llevar `X-KronFlow-Identity: kroniam`, que añade el BFF. Sin esa cabecera, `401`. Un token no válido o de otra organización se rechaza; si KronIAM no responde, `503`. Los roles se leen en cada petición: retirar uno rige en la siguiente. [Variables](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22).
+**Qué emisor vale.** En Compose, solo KronIAM: la petición debe llevar `X-KronFlow-Identity: kroniam`, que añade el BFF. Sin esa cabecera, `401`. Un token no válido o de otra organización se rechaza; si KronIAM no responde, `503`. Los roles se leen en cada petición: retirar uno rige en la siguiente. [Variables](../../deploy/README.md#laboratorio-de-apis).
 
 | Ruta | Quién | Uso |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ KronIAM dice quién es la persona. Su empresa, su rol y su plan son de este serv
 - **Reparto de roles:** nadie da ni cambia un rol con más permisos que el suyo, ni toca su propio acceso, y siempre queda una persona propietaria.
 - **Primer administrador:** la primera persona que entra con `INITIAL_ADMIN_EMAIL` verificado en KronIAM administra la instalación, una sola vez. No ve los datos de ninguna empresa.
 - **Segundo factor:** quien tiene `tenants.manage`, `members.manage`, `users.create` o `roles.assign` recibe `403` si entró sin él. Cambiar el equipo o un plan, exportar o borrar datos de una persona, aplicar la retención y cambiar su política exigen además haberlo usado en los últimos 15 minutos. Una ruta nueva de ese tipo usa `require_critical_permission` y se añade a la lista cerrada de `test_external_identity.py`. La prueba la firma el BFF y se verifica con `BFF_CALLER_TOKEN`: sin esa variable, nadie tiene segundo factor.
-- **Cambio de escritor:** la primera empresa de KronIAM fija a este servicio como escritor de `product_admin`. Una instalación que activó el piloto de la tarea 12 debe terminarlo antes.
+- **Cambio de escritor:** la primera empresa de KronIAM fija a este servicio como escritor de `product_admin`.
 - **Datos propios:** la persona descarga o borra lo que KronFlow guarda de ella en `/bff/me/*`. Borrar la quita de sus empresas y anula su vínculo: si vuelve, es alguien nuevo. Los registros de cada empresa se conservan sin su nombre ni su correo. La cuenta de KronIAM no cambia y se borra allí. KronIAM no avisa cuando alguien borra su cuenta: deja de poder entrar y sus datos aquí los retira el equipo de su empresa.
 
 ### Administración de la instalación
@@ -170,7 +170,7 @@ Para tenants existentes, despues de agregar nuevas tablas tenant activas se debe
 
 ## Protocolo y licencia
 
-La auditoría integral del servicio (inventario de endpoints, integraciones, roadmap y evidencias) está en [AUDIT.md](AUDIT.md). Las fronteras entre servicios están en [ARCHITECTURE.md](../../ARCHITECTURE.md); las reglas agénticas y de validación viven en [AGENTS.md](../../AGENTS.md) y [.agents/skills/backend-multitenant/SKILL.md](../../.agents/skills/backend-multitenant/SKILL.md). Distribuido bajo [Apache License 2.0](../../LICENSE). No incluyas secretos, ingest keys ni datos personales en documentación o logs.
+El inventario de rutas está en `/openapi.json` y lo pendiente, en el [roadmap](../../ROADMAP.md). Las fronteras entre servicios están en [ARCHITECTURE.md](../../ARCHITECTURE.md); las reglas agénticas y de validación viven en [AGENTS.md](../../AGENTS.md) y [.agents/skills/backend-multitenant/SKILL.md](../../.agents/skills/backend-multitenant/SKILL.md). Distribuido bajo [Apache License 2.0](../../LICENSE). No incluyas secretos, ingest keys ni datos personales en documentación o logs.
 
 ## Ciclo de vida de tenants
 

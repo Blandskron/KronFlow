@@ -2,7 +2,7 @@
 
 Canonical Message: app.tenant_models.operations.Message (mensajes_dashboard).
 Do not import this module into runtime metadata or migrate its separate table.
-See docs/MESSAGE_IDENTITY.md for the FK-01 decision.
+It is the FK-01 decision.
 """
 
 from datetime import datetime

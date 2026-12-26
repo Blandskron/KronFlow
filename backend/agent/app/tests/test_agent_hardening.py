@@ -1,4 +1,4 @@
-"""Regression tests for the agent audit (AGT-* in backend/agent/AUDIT.md)."""
+"""Regression tests for the agent audit of December 2026 (AGT-*)."""
 
 import json
 

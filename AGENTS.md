@@ -2,7 +2,7 @@
 
 Fuente única de contexto, reglas operativas y validación para agentes de IA y desarrolladores humanos en **KronFlow — Intelligent CRM** (*by Blandskron*, Apache-2.0, `tenant_schema_v22`).
 
-> **Regla de oro:** El código ejecutable, los esquemas OpenAPI/SQLAlchemy/Django y `.github/workflows/validate.yml` prevalecen siempre sobre cualquier resumen textual. No asumas capacidades no verificadas en el código.
+> **Regla de oro:** El código ejecutable, los esquemas OpenAPI/SQLAlchemy y `.github/workflows/validate.yml` prevalecen siempre sobre cualquier resumen textual. No asumas capacidades no verificadas en el código.
 
 ---
 
@@ -12,7 +12,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 
 | Dominio | Ruta | Stack | Puerto | Documentación |
 | --- | --- | --- | --- | --- |
-| Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
+| Raíz / Arquitectura | `/` | Monorepo | — | [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [ROADMAP.md](ROADMAP.md) · [BENCHMARKS.md](BENCHMARKS.md) · [RELEASE_READINESS.md](RELEASE_READINESS.md) |
 | CRM, empresas, equipos y planes | `backend/operational` | FastAPI / PG 18 (`tenant_schema_v22`) + Worker | `8001` (interno) | [backend/operational/README.md](backend/operational/README.md) |
 | Runtime IA & RAG | `backend/agent` | FastAPI / RAG / Groq opcional | `8002` (interno) | [backend/agent/README.md](backend/agent/README.md) |
 | Correo transaccional | `backend/mail` | FastAPI / Redis / Resend HTTPS | `8000` (interno) | [backend/mail/README.md](backend/mail/README.md) |
@@ -22,7 +22,7 @@ Cada microservicio backend, cada frontend y el stack de despliegue mantienen **u
 | Gateway | `deploy/gateway` | NGINX sin privilegios, TLS y lista cerrada de rutas. Única entrada: el resto no publica puertos | `8443` | [deploy/README.md](deploy/README.md#gateway) |
 | CRM Web App | `frontend/app` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/app/README.md](frontend/app/README.md) |
 | Landing Pública | `frontend/landing` | Angular 21.2 Zoneless (`OnPush`) | `80` (interno; `4200` dev) | [frontend/landing/README.md](frontend/landing/README.md) |
-| Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) · [Auditoría frontend](frontend/audit/FINAL_REPORT.md) |
+| Design System | `frontend/design-system` | Tokens CSS `--kf-*` + piezas Angular compartidas (copiadas con `npm run ds:sync`) | — | [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md) |
 | Despliegue local | `deploy/` | Docker Compose modular + smoke E2E | — | [deploy/README.md](deploy/README.md) |
 
 ---
@@ -99,4 +99,5 @@ Ejecuta solo las comprobaciones aplicables al alcance modificado y reporta expl�
 ## 6. Política de documentación y Definición de Terminado
 
 - **Sin proliferación documental:** no crear carpetas `docs/*.md` por servicio ni duplicar `AGENTS.md` en subdirectorios. Todo documento de servicio vive en su `README.md`; los flujos repetibles viven en `.agents/skills/`.
+- **Un solo sitio para cada cosa:** lo pendiente, en [ROADMAP.md](ROADMAP.md); las cifras medidas, en [BENCHMARKS.md](BENCHMARKS.md); la interfaz y la marca, en [DESIGN_SYSTEM.md](frontend/design-system/DESIGN_SYSTEM.md); los cambios, en [CHANGELOG.md](CHANGELOG.md). Una auditoría o un ensayo no deja informe propio: sus tareas y cifras van ahí, y la evidencia queda en las pruebas y en Git.
 - **Terminado significa:** diff acotado al alcance, invariantes multi-tenant y de seguridad intactas, cero enlaces rotos, cero secretos expuestos, validaciones relevantes ejecutadas y reportadas con honestidad.

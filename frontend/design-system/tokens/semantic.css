@@ -2,7 +2,7 @@
  * KronFlow Design System — Level 2: semantic tokens.
  * Every UI decision reads these names. Light is the default; `.dark` on <html> switches the theme
  * (ThemeService and theme-init.js keep localStorage['theme'] = 'light' | 'dark').
- * Contrast ratios are documented in frontend/design-system/DESIGN_TOKENS.md.
+ * Contrast ratios are documented in frontend/design-system/DESIGN_SYSTEM.md.
  */
 :root {
   color-scheme: light;
@@ -129,7 +129,7 @@
 
 /*
  * Legacy aliases (pre-2026-12 token names). Existing component styles keep compiling and inherit the
- * neutral palette. New code must use --kf-* names; aliases are retired per frontend/audit/ROADMAP.md.
+ * neutral palette. New code must use --kf-* names; aliases are retired in FE-03 of ROADMAP.md.
  */
 :root,
 .dark {

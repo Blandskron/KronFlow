@@ -18,16 +18,28 @@ SPA privada de **KronFlow — Intelligent CRM** (*By BLANDSKRON*) construida con
 
 El frontend nunca invoca rutas `/internal/*` ni envía `schema_name`. Para Contexto Empresarial y Simulación consume `agent`; para lo demás, `operational`. Todo pasa por `/bff/`, en su mismo origen.
 
-**Sesión.** El navegador solo tiene una cookie `HttpOnly`: el interceptor envía Operational y Agent a `/bff/api/*`, y no guarda tokens ni tenant en `localStorage`. La CSP solo permite llamadas al mismo origen, y fuera de él solo fuentes tipográficas. `/invitation` recibe el enlace, guarda su código en `sessionStorage` mientras la persona se identifica y lo borra al responder. El CRM vigila la sesión en cada pestaña: si se retira el acceso, vuelve a la entrada, y si cambian el rol o el plan, los aplica sin recargar. `/second-factor` guía a quien debe configurar un segundo factor o volver a identificarse. [Laboratorio](../../deploy/README.md#sesión-del-navegador-de-la-tarea-23).
+**Sesión.** El navegador solo tiene una cookie `HttpOnly`: el interceptor envía Operational y Agent a `/bff/api/*`, y no guarda tokens ni tenant en `localStorage`. La CSP solo permite llamadas al mismo origen, y fuera de él solo fuentes tipográficas. `/invitation` recibe el enlace, guarda su código en `sessionStorage` mientras la persona se identifica y lo borra al responder. El CRM vigila la sesión en cada pestaña: si se retira el acceso, vuelve a la entrada, y si cambian el rol o el plan, los aplica sin recargar. `/second-factor` guía a quien debe configurar un segundo factor o volver a identificarse. [Laboratorio](../../deploy/README.md#sesión-del-navegador).
 
 ## Interfaz
 
-- **Estructura por capas:** `core/` (config, guards UX, interceptor, servicios transversales), `layouts/` (`app-shell`, `auth-layout`), `shared/ui/` (organismos) y `domains/<x>/{domain,application,data-access,features,ui}`. Detalle en [frontend/audit/FRONTEND_ARCHITECTURE.md](../audit/FRONTEND_ARCHITECTURE.md).
+- **Estructura por capas:** `core/` (config, guards UX, interceptor, servicios transversales), `layouts/` (`app-shell`, `auth-layout`), `shared/ui/` (organismos) y `domains/<x>/{domain,application,data-access,features,ui}`. Ver [capas](#capas).
 - **Estados de cada vista:** `loading`, `empty`, `error`, `forbidden`, `offline` y `ready` con `kronflow-state-view` y `classifyHttpError()`. Si la carga falla, no se muestra un estado vacío.
 - **Shell:** sidebar agrupada con indicador activo no cromático, cajón móvil por debajo de 960 px y aviso sin conexión.
 - **Catálogo vivo** del Design System en la ruta pública `/design-system`.
 - **Idioma:** `LOCALE_ID = 'es-CL'` (fechas y números en español).
 - **Design System sincronizado:** `src/styles/kronflow-ds/`, `public/theme-init.js`, `core/services/theme.service*.ts` y `shared/ui/theme-toggle.component.ts` son copias generadas. Edita `frontend/design-system/` y ejecuta `npm run ds:sync`; `npm run lint` falla si se desincronizan.
+
+## Capas
+
+| Desde | Puede importar |
+| --- | --- |
+| `features/` (páginas enrutadas) | `application/`, `data-access/`, `domain/` y `ui/` de su dominio; `shared/`, `core/` y `layouts/` |
+| `application/` (stores de signals) | `data-access/` y `domain/` de cualquier dominio; `core/` |
+| `data-access/` (único acceso HTTP) | `domain/`, `core/config` y `HttpClient` |
+| `domain/` (tipos e invariantes) | nada: TypeScript puro |
+| `shared/ui/` | `core/`, nunca dominios |
+
+Alias: `@core/*`, `@shared/*`, `@domains/*`, `@layouts/*`. El estado usa signals, sin librerías, y RxJS solo para llamadas. Un store se provee en su componente, no de forma global. Si combina varias fuentes, cada una captura su error y se conservan los resultados parciales: el ejemplo es `domains/dashboard/application/workspace-overview.store.ts`.
 
 ## Desarrollo local
 

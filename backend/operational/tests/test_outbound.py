@@ -1,4 +1,4 @@
-"""One outbound policy for worker, connectors, MCP clients and webchat (ARCHITECTURE.md, A-01)."""
+"""One outbound policy for worker, connectors, MCP clients and webchat (A-01)."""
 
 import ast
 from datetime import datetime, timedelta, timezone

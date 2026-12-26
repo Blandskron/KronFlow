@@ -15,7 +15,7 @@ Use this skill whenever editing `frontend/app` (CRM) or `frontend/landing` (publ
   - `src/app/layouts/`: page frames (`app-shell`, `auth-layout`), alias `@layouts/*`.
   - `src/app/domains/<domain>/`: `domain/` (pure TS models), `application/` (component-provided signal stores, e.g. `WorkspaceOverviewStore`), `data-access/` (typed HTTP services), `features/` (routed pages), `ui/` (presentational components).
   - `src/app/shared/ui/`: domain-free organisms (`kronflow-page-header`, `kronflow-state-view`, `kronflow-empty-state`, `kronflow-alert`, `kronflow-tabs`, `kronflow-dialog`…).
-  - Dependency rules: `frontend/audit/FRONTEND_ARCHITECTURE.md`.
+  - Dependency rules: `frontend/app/README.md` ("Capas").
 - **Design System (single source of truth):** `frontend/design-system/` holds the `--kf-*` tokens, the base layer, atom/molecule CSS and the shared theme service and toggle. The apps hold **generated copies** (`src/styles/kronflow-ds/`, `public/theme-init.js`, `core/services/theme.service*.ts`, `shared/ui/theme-toggle.component.ts`).
   - Never edit the copies: edit the source, run `npm run ds:sync` in **both** apps and commit everything together. `npm run lint` fails on drift.
   - Visual direction: neutral palette with a teal accent, `Inter` + `JetBrains Mono`. The theme follows the OS until the user toggles it (`localStorage['theme']`).

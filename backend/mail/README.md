@@ -21,7 +21,7 @@ Resend ─ webhook firmado (Svix) ─> gateway ─> mail ─ rebotes y quejas �
 | POST | `/api/v1/webhooks/resend` | Firma Svix | [Eventos de Resend](#rebotes-y-quejas), deduplicados por `svix-id`. |
 | POST | `/mail` | Bearer interno | Legacy deprecated; `404` salvo `ENABLE_LEGACY_MAIL_ENDPOINT=true`. |
 
-OpenAPI en `/docs` y `/openapi.json`. Inventario detallado en [AUDIT.md](AUDIT.md#4-endpoints).
+OpenAPI en `/docs` y `/openapi.json`.
 
 ### Contrato de envío
 
@@ -87,7 +87,7 @@ python -m pytest -q
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Las pruebas no llaman a Resend. Cubren autenticación, autorización, validación, idempotencia (incluida concurrencia y Redis), proveedor (reintentos, presupuesto de tiempo, mapeo de errores), webhooks, configuración y el contrato con Operational. Resultados en [AUDIT.md](AUDIT.md#6-pruebas).
+Las pruebas no llaman a Resend. Cubren autenticación, autorización, validación, idempotencia (incluida concurrencia y Redis), proveedor (reintentos, presupuesto de tiempo, mapeo de errores), webhooks, configuración y el contrato con Operational.
 
 CLI de prueba con el mismo proveedor (envía un correo real; usa solo direcciones de prueba como `delivered@resend.dev`):
 

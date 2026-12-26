@@ -1,6 +1,6 @@
 # KronFlow Agent (`backend/agent`)
 
-Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). Recibe turnos normalizados de los canales (WhatsApp vía `baileys`, webchat vía `operational`, el CRM a través del BFF), arma la respuesta con el contexto empresarial del tenant y devuelve un contrato estándar: respuesta, fuentes, confianza, acciones propuestas y si requiere una persona. También sirve la página **Contexto empresarial** del CRM: documentos, plantillas, asistente de configuración, reglas y simulador. Consulta [AGENTS.md](../../AGENTS.md) para el protocolo del monorepo; la auditoría vigente está en [`AUDIT.md`](AUDIT.md).
+Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). Recibe turnos normalizados de los canales (WhatsApp vía `baileys`, webchat vía `operational`, el CRM a través del BFF), arma la respuesta con el contexto empresarial del tenant y devuelve un contrato estándar: respuesta, fuentes, confianza, acciones propuestas y si requiere una persona. También sirve la página **Contexto empresarial** del CRM: documentos, plantillas, asistente de configuración, reglas y simulador. Consulta [AGENTS.md](../../AGENTS.md) para el protocolo del monorepo.
 
 > Antes se llamaba `backend/agent-core`. En Compose el servicio es `agent` (alias `kronflow-agent`) y la URL interna `http://agent:8002`. Hasta el 2027-01-31 también resuelven `agent-core`, `kronflow-agent-core` y `flowkron-agent-core`. Se conservan, por ser contrato: el prefijo de los códigos de error (`AGENT_CORE_<status>_…`) y los nombres de variables `AGENT_CORE_*` de Compose y del frontend.
 
@@ -14,7 +14,7 @@ Runtime conversacional omnicanal de **KronFlow — Intelligent CRM** (FastAPI). 
 
 ## API
 
-Rutas de personas con un token de KronIAM y la cabecera `X-KronFlow-Identity`, que añade el [BFF](../bff/README.md). El gateway no publica este servicio. Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}` y no solo 7 a 15 dígitos), si no se generan, y se propagan a Operational. Los registros usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas), y `GET /internal/metrics` (con `X-Internal-Token`) devuelve respuestas y latencia por ruta; `METRICS_ENABLED=false` lo desactiva. Inventario completo, permisos y consumidores en [AUDIT.md](AUDIT.md#4-endpoints).
+Rutas de personas con un token de KronIAM y la cabecera `X-KronFlow-Identity`, que añade el [BFF](../bff/README.md). El gateway no publica este servicio. Toda respuesta usa el sobre estándar (`success/status/data/meta` o problema `type/title/status/detail/error_code/errors/meta`) y lleva `X-Request-ID` y `X-Correlation-ID`: se reflejan si son seguros (`[A-Za-z0-9._:-]{1,128}` y no solo 7 a 15 dígitos), si no se generan, y se propagan a Operational. Los registros usan el [formato JSON común](../operational/README.md#registros-latido-y-métricas), y `GET /internal/metrics` (con `X-Internal-Token`) devuelve respuestas y latencia por ruta; `METRICS_ENABLED=false` lo desactiva. El inventario completo está en `/openapi.json`.
 
 | Grupo | Rutas | Consumidor |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ En el monorepo se levanta con `docker compose up --build --wait` desde la raíz 
 | `OPERATIONAL_CALLER_TOKEN` | — | Credencial que recibe de Operational para los turnos del webchat |
 | `BAILEYS_INTERNAL_TOKEN` | — | Credencial que recibe de Baileys en `X-Baileys-Token` |
 | `OPERATOR_TOKEN` | — | Credencial del operador para `/internal/metrics` |
-| `EXTERNAL_IDENTITY_*` | desactivado, activo en Compose | Acepta tokens de KronIAM con audiencia y organización propias, solo con la cabecera `X-KronFlow-Identity` que añade el BFF. Operational resuelve el contexto en `OPERATIONAL_SERVICE_URL`, con `INTERNAL_TOKEN`. [Laboratorio](../../deploy/README.md#laboratorio-de-apis-de-la-tarea-22) |
+| `EXTERNAL_IDENTITY_*` | desactivado, activo en Compose | Acepta tokens de KronIAM con audiencia y organización propias, solo con la cabecera `X-KronFlow-Identity` que añade el BFF. Operational resuelve el contexto en `OPERATIONAL_SERVICE_URL`, con `INTERNAL_TOKEN`. [Laboratorio](../../deploy/README.md#laboratorio-de-apis) |
 | `CORS_ALLOWED_ORIGINS` | `localhost:4200,8080` | Lista JSON o separada por comas |
 | `MAX_UPLOAD_BYTES`, `ALLOWED_UPLOAD_EXTENSIONS`, `LOW_CONFIDENCE_THRESHOLD` | 5 MiB, ver arriba, `0.35` | Contexto y umbral de derivación |
 | `CHAT_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL` | `auto`, —, `openai/gpt-oss-20b` | Proveedor de chat |

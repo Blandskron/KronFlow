@@ -19,7 +19,7 @@
 
 | ID | Tarea | Prioridad y estado | Qué falta |
 | --- | --- | --- | --- |
-| R-01 | Publicar la versión mayor sin Auth | P1 · `Decisión` | Promover `develop` a `main` y etiquetarla. **Antes, cambiar los trabajos de CI que `main` exige:** sigue pidiendo `python (backend/auth…)`, que ya no existe y bloquearía el PR. Quitarlo y añadir los de `backend/bff` y `oidc-lab`. Las notas deben decir que una instalación ajena con usuarios no conserva sus accesos |
+| R-01 | Publicar la versión mayor sin Auth | P1 · `Decisión` | Fusionar el PR de `develop` a `main` y etiquetar la versión. Las notas deben decir que una instalación ajena con usuarios no conserva sus accesos |
 | F9-05 | Destruir los datos y claves que dejó Auth | P2 · `Decisión` | Schema `auth_`, volúmenes `kronflow-jwt-keys`, `kronflow-jwt-public`, `kronflow-auth-media` y `kronflow-iam-config`, y claves de firma. **Irreversible:** antes, copia final restaurable, comprobar que no hay datos sujetos a retención y aprobación propia. Después, arranque completo sin esos recursos y acta sin datos personales |
 | R-02 | Retirar los nombres anteriores | P2 · desde el **31 de enero de 2027** | Cabeceras `X-Flowkron-*` que se aceptan y las que el worker aún emite en webhooks, alias de red heredados, `POST /mail` y `ENABLE_LEGACY_MAIL_ENDPOINT`. Avisar a los receptores de webhooks |
 

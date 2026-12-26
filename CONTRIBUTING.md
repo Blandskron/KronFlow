@@ -5,7 +5,7 @@
 This repository follows the **Blandskron Git Flow standard (`BLK-ENG-001` v1.0)** under **Profile A (Individual maintainer)**:
 
 - **Two permanent branches (since v2.0.0):**
-  - `main` — released code only; always buildable and releasable, and the only source of release tags. It is protected: Pull Request required, the 12 `Validate` jobs must pass, linear history, no force-push or deletion.
+  - `main` — released code only; always buildable and releasable, and the only source of release tags. It is protected: Pull Request required, the 13 `Validate` jobs must pass, linear history, no force-push or deletion.
   - `develop` — integration branch where finished work accumulates before the next release.
   - `qa` and `staging` branches are not used.
 - **Profile A (current — single maintainer):** Every change originates in a short-lived branch from up-to-date `origin/develop` and integrates into `develop` via Pull Request with self-review of the diff and green CI (`Validate`). A release is promoted with a Pull Request from `develop` to `main`. Zero external approvals are required while maintained solo; never simulate an independent review. When additional maintainers join, promote this repository to **Profile B** (minimum 1 independent human approval + `CODEOWNERS`).
